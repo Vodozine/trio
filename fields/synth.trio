@@ -1,0 +1,21 @@
+field: synth
+
+there:   the workspace
+that:    a voice of three waves — sine, square, and saw
+result:  the voice — sound from numbers
+
+there:   above the voice
+that:    a slider named hz — Pitch, from 110 to 880 Hz, starting at 220
+result:  hz — how high the voice sings
+
+there:   above the voice
+that:    a slider named vol — Loudness, from 0 to 100 %, starting at 40
+result:  vol — how loud the voice sings
+
+there:   the chosen wave
+that:    sounding while the hand holds play
+result:  the sounding — the speakers as proof
+
+there:   the store
+that:    a short phrase kept as sound when asked
+result:  the keeping — a note that survives

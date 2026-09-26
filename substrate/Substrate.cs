@@ -1,0 +1,2194 @@
+// Trio substrate — first Windows port of the settling engine.
+// Reads a field of intentions (there / that / result) and holds them true
+// against what Windows rents us: a window as the workspace, a folder as the
+// store, the mouse as the hand. Intentions this port cannot hold are reported
+// honestly in the status strip, never silently dropped. An intention whose
+// place is outside is witnessed, never held.
+
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+
+namespace Trio
+{
+    class Intention
+    {
+        public string There = "";
+        public string That = "";
+        public string Result = "";
+        public bool Held = false;
+        public bool Outside = false;
+
+        public string ShortName()
+        {
+            string r = Result;
+            int dash = r.IndexOf('—');
+            if (dash < 0) dash = r.IndexOf(" - ", StringComparison.Ordinal);
+            if (dash > 0) r = r.Substring(0, dash);
+            r = r.Trim();
+            if (r.Length == 0) r = There.Trim();
+            return r;
+        }
+    }
+
+    static class FieldParser
+    {
+        public static string FieldName = "field";
+
+        public static List<Intention> Parse(string path)
+        {
+            var field = new List<Intention>();
+            Intention cur = null;
+            foreach (string raw in File.ReadAllLines(path))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0) continue;
+                if (line.StartsWith("field:", StringComparison.OrdinalIgnoreCase))
+                    FieldParser.FieldName = line.Substring(6).Trim();
+                else if (line.StartsWith("there:", StringComparison.OrdinalIgnoreCase))
+                {
+                    cur = new Intention();
+                    cur.There = line.Substring(6).Trim();
+                    field.Add(cur);
+                }
+                else if (line.StartsWith("that:", StringComparison.OrdinalIgnoreCase))
+                { if (cur != null) cur.That = line.Substring(5).Trim(); }
+                else if (line.StartsWith("result:", StringComparison.OrdinalIgnoreCase))
+                { if (cur != null) cur.Result = line.Substring(7).Trim(); }
+                else if (cur != null)
+                {
+                    if (cur.Result.Length > 0) cur.Result += " " + line;
+                    else if (cur.That.Length > 0) cur.That += " " + line;
+                    else cur.There += " " + line;
+                }
+            }
+            return field;
+        }
+    }
+
+    static class Theme
+    {
+        public static readonly Color Back      = Color.FromArgb(20, 20, 32);
+        public static readonly Color Side      = Color.FromArgb(25, 25, 39);
+        public static readonly Color StatusBg  = Color.FromArgb(17, 17, 28);
+        public static readonly Color Pill      = Color.FromArgb(34, 34, 56);
+        public static readonly Color PillEdge  = Color.FromArgb(52, 52, 78);
+        public static readonly Color Line      = Color.FromArgb(38, 38, 58);
+        public static readonly Color Text      = Color.FromArgb(230, 230, 240);
+        public static readonly Color Dim       = Color.FromArgb(134, 134, 158);
+        public static readonly Color Faint     = Color.FromArgb(90, 90, 112);
+        public static readonly Color Purple    = Color.FromArgb(167, 139, 250);
+        public static readonly Color PurpleDk  = Color.FromArgb(124, 92, 196);
+        public static readonly Color Pink      = Color.FromArgb(236, 106, 156);
+        public static readonly Color PinkDeep  = Color.FromArgb(232, 84, 127);
+        public static readonly Color Coral     = Color.FromArgb(224, 90, 109);
+        public static readonly Color TodayFill = Color.FromArgb(29, 26, 49);
+        public static readonly Color TodayEdge = Color.FromArgb(75, 59, 118);
+        public static readonly Color Toggle    = Color.FromArgb(82, 174, 221);
+        public static readonly Color GhostGrn  = Color.FromArgb(62, 142, 90);
+    }
+
+    static class Cals
+    {
+        public static readonly string[] Names = { "Coral", "Purple", "Teal", "Gold", "Pink", "Blue" };
+        public static readonly Color[] Colors = {
+            Color.FromArgb(242, 125, 114),
+            Color.FromArgb(167, 139, 250),
+            Color.FromArgb(79, 209, 197),
+            Color.FromArgb(232, 180, 74),
+            Color.FromArgb(236, 106, 156),
+            Color.FromArgb(106, 155, 245)
+        };
+        public static int IndexOf(string name)
+        {
+            for (int i = 0; i < Names.Length; i++)
+                if (string.Equals(Names[i], name, StringComparison.OrdinalIgnoreCase)) return i;
+            return 1;
+        }
+    }
+
+    class NoteEntry
+    {
+        public string Text;
+        public int Cal;
+        public NoteEntry(string t, int c) { Text = t; Cal = c; }
+    }
+
+    // ---- generic instrument primitives: expressions, sliders, maps ----
+
+    static class Expr
+    {
+        public static Func<Dictionary<string, double>, double> Parse(string s)
+        {
+            int p = 0;
+            return Sum(s, ref p);
+        }
+
+        static void Ws(string s, ref int p) { while (p < s.Length && char.IsWhiteSpace(s[p])) p++; }
+
+        static Func<Dictionary<string, double>, double> Sum(string s, ref int p)
+        {
+            var left = Term(s, ref p);
+            while (true)
+            {
+                Ws(s, ref p);
+                if (p < s.Length && (s[p] == '+' || s[p] == '-'))
+                {
+                    char op = s[p]; p++;
+                    var l = left; var r = Term(s, ref p);
+                    if (op == '+') left = delegate(Dictionary<string, double> v) { return l(v) + r(v); };
+                    else left = delegate(Dictionary<string, double> v) { return l(v) - r(v); };
+                }
+                else return left;
+            }
+        }
+
+        static Func<Dictionary<string, double>, double> Term(string s, ref int p)
+        {
+            var left = Factor(s, ref p);
+            while (true)
+            {
+                Ws(s, ref p);
+                if (p < s.Length && (s[p] == '*' || s[p] == '/'))
+                {
+                    char op = s[p]; p++;
+                    var l = left; var r = Factor(s, ref p);
+                    if (op == '*') left = delegate(Dictionary<string, double> v) { return l(v) * r(v); };
+                    else left = delegate(Dictionary<string, double> v) { return l(v) / r(v); };
+                }
+                else return left;
+            }
+        }
+
+        static Func<Dictionary<string, double>, double> Factor(string s, ref int p)
+        {
+            var b = Unary(s, ref p);
+            Ws(s, ref p);
+            if (p < s.Length && s[p] == '^')
+            {
+                p++;
+                var e = Factor(s, ref p);
+                var bb = b;
+                return delegate(Dictionary<string, double> v) { return Math.Pow(bb(v), e(v)); };
+            }
+            return b;
+        }
+
+        static Func<Dictionary<string, double>, double> Unary(string s, ref int p)
+        {
+            Ws(s, ref p);
+            if (p < s.Length && s[p] == '-')
+            {
+                p++;
+                var e = Unary(s, ref p);
+                return delegate(Dictionary<string, double> v) { return -e(v); };
+            }
+            return Primary(s, ref p);
+        }
+
+        static Func<Dictionary<string, double>, double> Primary(string s, ref int p)
+        {
+            Ws(s, ref p);
+            if (p >= s.Length) return delegate { return 0.0; };
+            char c = s[p];
+            if (c == '(')
+            {
+                p++;
+                var e = Sum(s, ref p);
+                Ws(s, ref p);
+                if (p < s.Length && s[p] == ')') p++;
+                return e;
+            }
+            if (char.IsDigit(c) || c == '.')
+            {
+                int st = p;
+                while (p < s.Length && (char.IsDigit(s[p]) || s[p] == '.')) p++;
+                double num = double.Parse(s.Substring(st, p - st), CultureInfo.InvariantCulture);
+                return delegate { return num; };
+            }
+            if (char.IsLetter(c))
+            {
+                int st = p;
+                while (p < s.Length && (char.IsLetterOrDigit(s[p]) || s[p] == '_')) p++;
+                string name = s.Substring(st, p - st).ToLowerInvariant();
+                Ws(s, ref p);
+                if (p < s.Length && s[p] == '(')
+                {
+                    p++;
+                    var arg = Sum(s, ref p);
+                    Ws(s, ref p);
+                    if (p < s.Length && s[p] == ')') p++;
+                    if (name == "exp") return delegate(Dictionary<string, double> v) { return Math.Exp(arg(v)); };
+                    if (name == "ln" || name == "log") return delegate(Dictionary<string, double> v) { return Math.Log(arg(v)); };
+                    if (name == "sqrt") return delegate(Dictionary<string, double> v) { return Math.Sqrt(arg(v)); };
+                    if (name == "abs") return delegate(Dictionary<string, double> v) { return Math.Abs(arg(v)); };
+                    return delegate { return 0.0; };
+                }
+                return delegate(Dictionary<string, double> v)
+                {
+                    double val;
+                    return v.TryGetValue(name, out val) ? val : 0.0;
+                };
+            }
+            p++;
+            return delegate { return 0.0; };
+        }
+    }
+
+    class SliderSpec
+    {
+        public string Name, Label, Unit;
+        public double Min, Max, Value;
+        public Rectangle Track;
+    }
+
+    class ShaperSpec
+    {
+        public string Name, Unit;
+        public Func<Dictionary<string, double>, double> F;
+    }
+
+    class MapZone { public Color Color; public double UpTo; }
+
+    class MapSpec
+    {
+        public string Shaper;
+        public string XVar; public double X0, X1;
+        public string YVar; public double Y0, Y1;
+        public string FollowVar, FollowRef;
+        public List<MapZone> Zones = new List<MapZone>();
+        public Color Beyond;
+    }
+
+    // ---- generic world primitives: bodies, gravity, the flinging hand ----
+
+    class GBody
+    {
+        public float X, Y, W, H;      // center and size
+        public float VX, VY;
+        public bool Static;
+        public int Kind;              // 0 block, 1 creature, 2 bird
+        public float Mass;
+        public GBody(float x, float y, float w, float h, bool st, int kind)
+        {
+            X = x; Y = y; W = w; H = h; Static = st; Kind = kind;
+            Mass = kind == 2 ? 2.6f : (kind == 1 ? 0.7f : 1.0f);
+        }
+    }
+
+    static class Words
+    {
+        public static int Num(string w)
+        {
+            switch (w.ToLowerInvariant())
+            {
+                case "one": return 1;
+                case "two": return 2;
+                case "three": return 3;
+                case "four": return 4;
+                case "five": return 5;
+                case "six": return 6;
+                default:
+                    int n;
+                    return int.TryParse(w, out n) ? n : 0;
+            }
+        }
+    }
+
+    // ---- generic drawing primitives: shapes on a canvas of one hundred ----
+
+    class ShapeSpec
+    {
+        public int Kind;              // 0 tile, 1 bar, 2 disc, 3 wedge
+        public Color Color;
+        public float X1, Y1, X2, Y2;  // disc: X1,Y1 center, X2 span
+        public float X3, Y3;          // wedge: third corner
+    }
+
+    static class Inks
+    {
+        public static Color Of(string name)
+        {
+            switch (name.ToLowerInvariant())
+            {
+                case "midnight": return Color.FromArgb(26, 26, 34);
+                case "purple": return Color.FromArgb(167, 139, 250);
+                case "gold": return Color.FromArgb(232, 180, 74);
+                case "teal": return Color.FromArgb(79, 209, 197);
+                case "coral": return Color.FromArgb(242, 125, 114);
+                case "pink": return Color.FromArgb(236, 106, 156);
+                case "blue": return Color.FromArgb(106, 155, 245);
+                case "white": return Color.White;
+                case "black": return Color.FromArgb(16, 16, 20);
+                default: return ZoneColors.Of(name);
+            }
+        }
+    }
+
+    // ---- generic tape primitives: capture and playback via the winmm border ----
+
+    static class Mci
+    {
+        [DllImport("winmm.dll", CharSet = CharSet.Auto)]
+        static extern int mciSendString(string cmd, StringBuilder ret, int retLen, IntPtr cb);
+        [DllImport("winmm.dll", CharSet = CharSet.Auto)]
+        static extern bool mciGetErrorString(int code, StringBuilder text, int len);
+
+        public static int Send(string cmd) { return mciSendString(cmd, null, 0, IntPtr.Zero); }
+
+        public static string Query(string cmd)
+        {
+            var sb = new StringBuilder(128);
+            mciSendString(cmd, sb, 128, IntPtr.Zero);
+            return sb.ToString();
+        }
+
+        public static string Err(int code)
+        {
+            var sb = new StringBuilder(256);
+            mciGetErrorString(code, sb, 256);
+            return sb.ToString();
+        }
+    }
+
+    static class ZoneColors
+    {
+        public static Color Of(string name)
+        {
+            switch (name.ToLowerInvariant())
+            {
+                case "blue": return Color.FromArgb(43, 127, 184);
+                case "teal": return Color.FromArgb(35, 166, 154);
+                case "green": return Color.FromArgb(119, 181, 76);
+                case "yellow": return Color.FromArgb(240, 194, 47);
+                case "red": return Color.FromArgb(214, 74, 60);
+                case "purple": return Color.FromArgb(167, 139, 250);
+                case "gray": case "grey": return Color.FromArgb(120, 120, 130);
+                default: return Color.FromArgb(90, 90, 112);
+            }
+        }
+    }
+
+    class BufferedPanel : Panel
+    {
+        public BufferedPanel()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint
+                   | ControlStyles.OptimizedDoubleBuffer
+                   | ControlStyles.UserPaint
+                   | ControlStyles.ResizeRedraw, true);
+        }
+    }
+
+    class NoteDialog : Form
+    {
+        private TextBox box;
+        public string NoteText { get { return box.Text.Trim(); } }
+
+        public NoteDialog(string title, Color accent)
+        {
+            Text = title;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false; MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterParent;
+            ClientSize = new Size(380, 96);
+            BackColor = Theme.Side; ForeColor = Theme.Text;
+            Font = new Font("Segoe UI", 10f);
+
+            box = new TextBox();
+            box.Bounds = new Rectangle(14, 14, 352, 26);
+            box.BackColor = Theme.Pill; box.ForeColor = Theme.Text;
+            box.BorderStyle = BorderStyle.FixedSingle;
+            Controls.Add(box);
+
+            var ok = new Button();
+            ok.Text = "Hold"; ok.DialogResult = DialogResult.OK;
+            ok.Bounds = new Rectangle(202, 54, 78, 30);
+            ok.FlatStyle = FlatStyle.Flat;
+            ok.FlatAppearance.BorderColor = accent;
+            ok.BackColor = Theme.Pill; ok.ForeColor = Theme.Text;
+            Controls.Add(ok);
+
+            var cancel = new Button();
+            cancel.Text = "Release"; cancel.DialogResult = DialogResult.Cancel;
+            cancel.Bounds = new Rectangle(288, 54, 78, 30);
+            cancel.FlatStyle = FlatStyle.Flat;
+            cancel.FlatAppearance.BorderColor = Theme.PillEdge;
+            cancel.BackColor = Theme.Pill; cancel.ForeColor = Theme.Dim;
+            Controls.Add(cancel);
+
+            AcceptButton = ok; CancelButton = cancel;
+        }
+    }
+
+    class SubstrateForm : Form
+    {
+        private List<Intention> field;
+        private List<Intention> unheld = new List<Intention>();
+        private List<Intention> outsideOnes = new List<Intention>();
+
+        private bool holdGrid, holdToday, sundayFirst, holdHeading, holdReturning,
+                     holdViews, holdPlus, holdAsking, holdMemory, holdMarks,
+                     holdMini, holdUpcoming, holdPalettes;
+
+        private List<SliderSpec> sliders = new List<SliderSpec>();
+        private Dictionary<string, ShaperSpec> shapers = new Dictionary<string, ShaperSpec>();
+        private MapSpec mapSpec;
+        private bool holdReadout; private string readoutName;
+        private bool holdMarker2; private string markX, markY;
+        private int activeSlider = -1;
+
+        private List<string> tapeTracks = new List<string>();
+        private bool holdReels, holdCounter, holdTransport, holdTaking, holdSounding, holdKeeping;
+        private int tapeState = 0;              // 0 idle, 1 recording, 2 playing
+        private int recTrack = -1;
+        private double reelAngle = 0;
+        private int counterMs = 0, playMaxMs = 0;
+        private int[] trackMs;
+        private Timer tapeTimer;
+        private Rectangle[] rArm;
+        private Rectangle rPlayBtn, rStopBtn;
+
+        private List<ShapeSpec> shapes = new List<ShapeSpec>();
+        private bool holdFace;
+        private MatterSpec matterSpec;
+
+        private bool holdWorld, holdSling, holdQueue, holdCastle, holdPopping, holdGScore, holdAgain;
+        private int queueBirds = 2, pigTotal = 3;
+        private List<GBody> gBodies = new List<GBody>();
+        private GBody gBird;
+        private int gBirdsLeft, gPopped, gPigsAlive, gStillTicks, gFlyTicks;
+        private int gPhase = -1;              // -1 unbuilt, 0 loaded, 1 dragging, 2 flying, 3 round over
+        private PointF gAnchor, gDrag;
+        private Timer gTimer;
+        private Rectangle rAgain;
+        private float gGround;
+
+        private DateTime shown;
+        private bool weekView = false;
+        private int selectedCal = 1; // Purple
+        private Dictionary<string, List<NoteEntry>> notes = new Dictionary<string, List<NoteEntry>>();
+        private string storeFile;
+
+        private BufferedPanel side, header, grid;
+        private Label status;
+
+        // hit regions
+        private Rectangle rTodayBtn, rPrev, rNext, rMonthPill, rWeekPill, rPlus;
+        private Rectangle rMiniPrev, rMiniNext, rGoogle;
+        private Rectangle[] rCalRows = new Rectangle[Cals.Names.Length];
+
+        private static readonly string[] DayFull = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" };
+        private static readonly string[] DayMini = { "Su", "Mo", "Tu", "We", "Th", "Fr", "Sa" };
+
+        public SubstrateForm(List<Intention> parsedField)
+        {
+            field = parsedField;
+            Settle();
+
+            Text = "Trio — " + FieldParser.FieldName;
+            try
+            {
+                string face = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "store\\icon.ico");
+                if (File.Exists(face)) Icon = new Icon(face);
+            }
+            catch { }
+            BackColor = Theme.Back; ForeColor = Theme.Text;
+            Font = new Font("Segoe UI", 10f);
+            ClientSize = new Size(1180, 740);
+            MinimumSize = new Size(940, 620);
+
+            DateTime now = DateTime.Today;
+            shown = new DateTime(now.Year, now.Month, 1);
+
+            string storeDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "store");
+            storeFile = Path.Combine(storeDir, FieldParser.FieldName + "-memory.tsv");
+            if (holdMemory) { Directory.CreateDirectory(storeDir); LoadNotes(); }
+
+            BuildStatus();
+
+            bool tapeMode = tapeTracks.Count > 0;
+            bool instrument = sliders.Count > 0 || mapSpec != null;
+
+            bool anySidebar = !instrument && !tapeMode && (holdMini || holdUpcoming || holdPalettes || outsideOnes.Count > 0);
+            if (anySidebar)
+            {
+                side = new BufferedPanel();
+                side.Dock = DockStyle.Left;
+                side.Width = 250;
+                side.BackColor = Theme.Side;
+                side.Paint += SidePaint;
+                side.MouseUp += SideMouseUp;
+                Controls.Add(side);
+                side.BringToFront();
+            }
+
+            var main = new Panel();
+            main.Dock = DockStyle.Fill;
+            main.BackColor = Theme.Back;
+            Controls.Add(main);
+            main.BringToFront();
+
+            if (matterSpec != null)
+            {
+                main.Controls.Add(new MatterPanel(matterSpec));
+                return;
+            }
+
+            if (shapes.Count > 0)
+            {
+                BuildDrawing(main);
+                return;
+            }
+
+            if (holdWorld || holdSling || holdCastle)
+            {
+                BuildGame(main);
+                return;
+            }
+
+            if (tapeMode)
+            {
+                BuildTape(main);
+                return;
+            }
+
+            if (instrument)
+            {
+                header = new BufferedPanel();
+                header.Dock = DockStyle.Top;
+                header.Height = 96;
+                header.BackColor = Theme.Back;
+                header.Paint += InstrPaint;
+                header.MouseDown += InstrMouseDown;
+                header.MouseMove += InstrMouseMove;
+                header.MouseUp += InstrMouseUp;
+                main.Controls.Add(header);
+
+                grid = new BufferedPanel();
+                grid.Dock = DockStyle.Fill;
+                grid.BackColor = Theme.Back;
+                grid.Paint += MapPaint;
+                main.Controls.Add(grid);
+                grid.BringToFront();
+                return;
+            }
+
+            if (holdHeading || holdReturning || holdViews || holdPlus)
+            {
+                header = new BufferedPanel();
+                header.Dock = DockStyle.Top;
+                header.Height = 92;
+                header.BackColor = Theme.Back;
+                header.Paint += HeaderPaint;
+                header.MouseUp += HeaderMouseUp;
+                main.Controls.Add(header);
+            }
+
+            grid = new BufferedPanel();
+            grid.Dock = DockStyle.Fill;
+            grid.BackColor = Theme.Back;
+            grid.Paint += GridPaint;
+            grid.MouseUp += GridMouseUp;
+            main.Controls.Add(grid);
+            grid.BringToFront();
+        }
+
+        // ---- settling: match the field against this port's vocabulary ----
+
+        private void Settle()
+        {
+            matterSpec = MatterSpec.Read(field);
+            foreach (var it in field)
+            {
+                string there = it.There.ToLowerInvariant();
+                string that = it.That.ToLowerInvariant();
+
+                if (there.StartsWith("outside"))
+                { it.Outside = true; outsideOnes.Add(it); continue; }
+
+                if (matterSpec != null)
+                {
+                    it.Held = matterSpec.Holds(it);
+                    if (!it.Held) unheld.Add(it);
+                    continue;
+                }
+
+                if (that.Contains("a slider named"))
+                {
+                    var m = Regex.Match(it.That, @"a slider named (\w+)\s*[—-]\s*([^,]+),\s*from\s+(-?[\d.]+)\s+to\s+(-?[\d.]+)\s*([^,]*),\s*starting at\s+(-?[\d.]+)", RegexOptions.IgnoreCase);
+                    if (m.Success)
+                    {
+                        var sl = new SliderSpec();
+                        sl.Name = m.Groups[1].Value.ToLowerInvariant();
+                        sl.Label = m.Groups[2].Value.Trim();
+                        sl.Min = double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+                        sl.Max = double.Parse(m.Groups[4].Value, CultureInfo.InvariantCulture);
+                        sl.Unit = m.Groups[5].Value.Trim();
+                        sl.Value = double.Parse(m.Groups[6].Value, CultureInfo.InvariantCulture);
+                        sliders.Add(sl);
+                        it.Held = true;
+                    }
+                }
+                else if (that.Contains("a shaper"))
+                {
+                    var m = Regex.Match(it.That, @"a shaper of\s+[\w,\s]+?[—-]\s*(.+)$", RegexOptions.IgnoreCase);
+                    var nm = Regex.Match(it.Result, @"\[(\w+)\]");
+                    if (m.Success && nm.Success)
+                    {
+                        var sp = new ShaperSpec();
+                        sp.Name = nm.Groups[1].Value.ToLowerInvariant();
+                        var um = Regex.Match(it.Result, @"in\s+([A-Za-z]+)\s*$");
+                        sp.Unit = um.Success ? um.Groups[1].Value : "";
+                        sp.F = Expr.Parse(m.Groups[1].Value);
+                        shapers[sp.Name] = sp;
+                        it.Held = true;
+                    }
+                }
+                else if (that.Contains("the number ["))
+                {
+                    var nm = Regex.Match(it.That, @"\[(\w+)\]");
+                    if (nm.Success) { holdReadout = true; readoutName = nm.Groups[1].Value.ToLowerInvariant(); it.Held = true; }
+                }
+                else if (that.Contains("a map of ["))
+                {
+                    var nm = Regex.Match(it.That, @"a map of \[(\w+)\]", RegexOptions.IgnoreCase);
+                    var ax = Regex.Match(it.That, @"(\w+) across from (-?[\d.]+) to (-?[\d.]+)", RegexOptions.IgnoreCase);
+                    var ay = Regex.Match(it.That, @"(\w+) down from (-?[\d.]+) to (-?[\d.]+)", RegexOptions.IgnoreCase);
+                    if (nm.Success && ax.Success && ay.Success)
+                    {
+                        var ms = new MapSpec();
+                        ms.Shaper = nm.Groups[1].Value.ToLowerInvariant();
+                        ms.XVar = ax.Groups[1].Value.ToLowerInvariant();
+                        ms.X0 = double.Parse(ax.Groups[2].Value, CultureInfo.InvariantCulture);
+                        ms.X1 = double.Parse(ax.Groups[3].Value, CultureInfo.InvariantCulture);
+                        ms.YVar = ay.Groups[1].Value.ToLowerInvariant();
+                        ms.Y0 = double.Parse(ay.Groups[2].Value, CultureInfo.InvariantCulture);
+                        ms.Y1 = double.Parse(ay.Groups[3].Value, CultureInfo.InvariantCulture);
+                        var fm = Regex.Match(it.That, @"(\w+) following (\w+)", RegexOptions.IgnoreCase);
+                        if (fm.Success) { ms.FollowVar = fm.Groups[1].Value.ToLowerInvariant(); ms.FollowRef = fm.Groups[2].Value.ToLowerInvariant(); }
+                        var pb = Regex.Match(it.That, @"painted (\w+) below ([\d.]+)", RegexOptions.IgnoreCase);
+                        ms.Beyond = Theme.Faint;
+                        if (pb.Success)
+                        {
+                            var z = new MapZone(); z.Color = ZoneColors.Of(pb.Groups[1].Value);
+                            z.UpTo = double.Parse(pb.Groups[2].Value, CultureInfo.InvariantCulture);
+                            ms.Zones.Add(z);
+                            string zs = it.That.Substring(pb.Index);
+                            foreach (Match zm in Regex.Matches(zs, @",\s*(\w+) to ([\d.]+)"))
+                            {
+                                var z2 = new MapZone(); z2.Color = ZoneColors.Of(zm.Groups[1].Value);
+                                z2.UpTo = double.Parse(zm.Groups[2].Value, CultureInfo.InvariantCulture);
+                                ms.Zones.Add(z2);
+                            }
+                            var bm = Regex.Match(zs, @",\s*(\w+) beyond", RegexOptions.IgnoreCase);
+                            if (bm.Success) ms.Beyond = ZoneColors.Of(bm.Groups[1].Value);
+                        }
+                        mapSpec = ms;
+                        it.Held = true;
+                    }
+                }
+                else if (that.Contains("crosshair"))
+                {
+                    var m = Regex.Match(it.That, @"where (\w+) and (\w+)", RegexOptions.IgnoreCase);
+                    if (m.Success) { holdMarker2 = true; markX = m.Groups[1].Value.ToLowerInvariant(); markY = m.Groups[2].Value.ToLowerInvariant(); it.Held = true; }
+                }
+                else if (that.Contains("reels turning"))
+                { it.Held = true; holdReels = true; }
+                else if (that.Contains("a counter of seconds"))
+                { it.Held = true; holdCounter = true; }
+                else if (that.Contains("a track named"))
+                {
+                    var m = Regex.Match(it.That, @"a track named (\w+)", RegexOptions.IgnoreCase);
+                    if (m.Success) { tapeTracks.Add(m.Groups[1].Value.ToLowerInvariant()); it.Held = true; }
+                }
+                else if (that.Contains("play sounding"))
+                { it.Held = true; holdTransport = true; }
+                else if (there.Contains("microphone"))
+                { it.Held = true; holdTaking = true; }
+                else if (there.Contains("speakers"))
+                { it.Held = true; holdSounding = true; }
+                else if (that.Contains("kept as sound"))
+                { it.Held = true; holdKeeping = true; }
+                else if (that.Contains("kept as a picture"))
+                { it.Held = true; holdFace = true; }
+                else if (that.Contains("a rounded tile of") || that.Contains("a rounded bar of") || that.Contains("a disc of") || that.Contains("a wedge of"))
+                {
+                    var sh = new ShapeSpec();
+                    var cm = Regex.Match(it.That, @"(?:tile|bar|disc|wedge) of (\w+)", RegexOptions.IgnoreCase);
+                    sh.Color = Inks.Of(cm.Success ? cm.Groups[1].Value : "white");
+                    bool ok = false;
+                    if (that.Contains("a wedge of"))
+                    {
+                        var m = Regex.Match(it.That, @"at\s+(\d+)\s*,\s*(\d+)\s+and\s+(\d+)\s*,\s*(\d+)\s+and\s+(\d+)\s*,\s*(\d+)", RegexOptions.IgnoreCase);
+                        if (m.Success)
+                        {
+                            sh.Kind = 3;
+                            sh.X1 = float.Parse(m.Groups[1].Value); sh.Y1 = float.Parse(m.Groups[2].Value);
+                            sh.X2 = float.Parse(m.Groups[3].Value); sh.Y2 = float.Parse(m.Groups[4].Value);
+                            sh.X3 = float.Parse(m.Groups[5].Value); sh.Y3 = float.Parse(m.Groups[6].Value);
+                            ok = true;
+                        }
+                    }
+                    else if (that.Contains("a disc of"))
+                    {
+                        var m = Regex.Match(it.That, @"at\s+(\d+)\s*,\s*(\d+).*?spanning\s+(\d+)", RegexOptions.IgnoreCase);
+                        if (m.Success)
+                        {
+                            sh.Kind = 2;
+                            sh.X1 = float.Parse(m.Groups[1].Value); sh.Y1 = float.Parse(m.Groups[2].Value);
+                            sh.X2 = float.Parse(m.Groups[3].Value);
+                            ok = true;
+                        }
+                    }
+                    else
+                    {
+                        var m = Regex.Match(it.That, @"from\s+(\d+)\s*,\s*(\d+)\s+to\s+(\d+)\s*,\s*(\d+)", RegexOptions.IgnoreCase);
+                        if (m.Success)
+                        {
+                            sh.Kind = that.Contains("tile") ? 0 : 1;
+                            sh.X1 = float.Parse(m.Groups[1].Value); sh.Y1 = float.Parse(m.Groups[2].Value);
+                            sh.X2 = float.Parse(m.Groups[3].Value); sh.Y2 = float.Parse(m.Groups[4].Value);
+                            ok = true;
+                        }
+                    }
+                    if (ok) { shapes.Add(sh); it.Held = true; }
+                }
+                else if (that.Contains("gravity pulling"))
+                { it.Held = true; holdWorld = true; }
+                else if (that.Contains("a sling"))
+                { it.Held = true; holdSling = true; }
+                else if (Regex.IsMatch(that, @"\w+ more birds"))
+                {
+                    var m = Regex.Match(that, @"(\w+) more birds");
+                    int n = Words.Num(m.Groups[1].Value);
+                    if (n > 0) queueBirds = n;
+                    it.Held = true; holdQueue = true;
+                }
+                else if (that.Contains("a castle of boxes"))
+                {
+                    var m = Regex.Match(that, @"(\w+) creatures");
+                    if (m.Success) { int n = Words.Num(m.Groups[1].Value); if (n > 0) pigTotal = Math.Min(3, n); }
+                    it.Held = true; holdCastle = true;
+                }
+                else if (that.Contains("popping when struck"))
+                { it.Held = true; holdPopping = true; }
+                else if (that.Contains("count of creatures"))
+                { it.Held = true; holdGScore = true; }
+                else if (that.Contains("round anew"))
+                { it.Held = true; holdAgain = true; }
+                else if (that.Contains("weeks as rows"))
+                {
+                    it.Held = true; holdGrid = true;
+                    sundayFirst = that.Contains("sunday first");
+                    string res = it.Result.ToLowerInvariant();
+                    if (res.Contains("today") || res.Contains("badge")) holdToday = true;
+                }
+                else if (that.Contains("at a glance") && that.Contains("small"))
+                { it.Held = true; holdMini = true; }
+                else if (that.Contains("onward"))
+                { it.Held = true; holdUpcoming = true; }
+                else if (that.Contains("colored dot"))
+                { it.Held = true; holdPalettes = true; }
+                else if (that.Contains("returning to today"))
+                { it.Held = true; holdReturning = true; }
+                else if (that.Contains("name large") || that.Contains("year"))
+                { it.Held = true; holdHeading = true; }
+                else if (that.Contains("month and week") || that.Contains("new note"))
+                {
+                    it.Held = true;
+                    if (that.Contains("month and week")) holdViews = true;
+                    if (that.Contains("new note")) holdPlus = true;
+                }
+                else if (Regex.IsMatch(that, @"\btap\b") || that.Contains("open to the hand"))
+                { it.Held = true; holdAsking = true; }
+                else if (there.Contains("store"))
+                { it.Held = true; holdMemory = true; }
+                else if (that.Contains("beneath the number") || that.Contains("shown small"))
+                { it.Held = true; holdMarks = true; }
+
+                if (!it.Held) unheld.Add(it);
+            }
+        }
+
+        // ---- honesty strip ----
+
+        private void BuildStatus()
+        {
+            status = new Label();
+            status.Dock = DockStyle.Bottom;
+            status.Height = 24;
+            status.BackColor = Theme.StatusBg;
+            status.ForeColor = Theme.Faint;
+            status.Font = new Font("Segoe UI", 8.25f);
+            status.TextAlign = ContentAlignment.MiddleLeft;
+            status.Padding = new Padding(10, 0, 0, 0);
+
+            int holdable = field.Count - outsideOnes.Count;
+            int heldCount = holdable - unheld.Count;
+            var sb = new StringBuilder();
+            sb.Append(string.Format("{0} of {1} intentions held", heldCount, holdable));
+            if (holdMemory) sb.Append("  ·  memory: store\\" + Path.GetFileName(storeFile));
+            else if (holdKeeping) sb.Append("  ·  keeping: store\\" + FieldParser.FieldName + "-*.wav");
+            else if (holdFace) sb.Append("  ·  face kept: store\\" + FieldParser.FieldName + ".png + .ico");
+            else if (holdAsking || holdGrid) sb.Append("  ·  no store held — notes live only this session");
+            foreach (var it in outsideOnes)
+                sb.Append("  ·  outside, not ours to hold: “" + it.ShortName() + "”");
+            if (unheld.Count > 0)
+            {
+                var names = new List<string>();
+                foreach (var it in unheld) names.Add("“" + it.ShortName() + "”");
+                sb.Append("  ·  not holdable by this substrate: " + string.Join(", ", names.ToArray()));
+            }
+            status.Text = sb.ToString();
+            Controls.Add(status);
+        }
+
+        // ---- helpers ----
+
+        private static GraphicsPath Rounded(RectangleF r, float rad)
+        {
+            var p = new GraphicsPath();
+            float d = rad * 2f;
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        private void FillPill(Graphics g, Rectangle r, Color fill, Color edge, float rad)
+        {
+            using (var path = Rounded(new RectangleF(r.X, r.Y, r.Width, r.Height), rad))
+            {
+                using (var b = new SolidBrush(fill)) g.FillPath(b, path);
+                if (edge != Color.Empty)
+                    using (var p = new Pen(edge)) g.DrawPath(p, path);
+            }
+        }
+
+        private void CenterText(Graphics g, string s, Font f, Color c, Rectangle r)
+        {
+            TextRenderer.DrawText(g, s, f, r, c,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+
+        private int FirstDayIndex(DateTime firstOfMonth)
+        {
+            int dow = (int)firstOfMonth.DayOfWeek;           // Sunday = 0
+            return sundayFirst ? dow : (dow + 6) % 7;        // Monday-first shift
+        }
+
+        private static string Key(DateTime d) { return d.ToString("yyyy-MM-dd"); }
+
+        // ---- header ----
+
+        private void HeaderPaint(object sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Theme.Back);
+            int x = 20;
+
+            using (var pillFont = new Font("Segoe UI Semibold", 9.75f))
+            {
+                if (holdReturning)
+                {
+                    rTodayBtn = new Rectangle(x, 29, 78, 34);
+                    FillPill(g, rTodayBtn, Theme.Pill, Theme.PillEdge, 9f);
+                    CenterText(g, "Today", pillFont, Theme.Text, rTodayBtn);
+                    x += 90;
+
+                    rPrev = new Rectangle(x, 29, 34, 34);
+                    FillPill(g, rPrev, Theme.Pill, Theme.PillEdge, 12f);
+                    CenterText(g, "‹", new Font("Segoe UI", 13f), Theme.Text, rPrev);
+                    x += 42;
+                    rNext = new Rectangle(x, 29, 34, 34);
+                    FillPill(g, rNext, Theme.Pill, Theme.PillEdge, 12f);
+                    CenterText(g, "›", new Font("Segoe UI", 13f), Theme.Text, rNext);
+                    x += 56;
+                }
+
+                if (holdHeading)
+                {
+                    string mon = shown.ToString("MMMM ", CultureInfo.InvariantCulture);
+                    string yr = shown.Year.ToString();
+                    using (var big = new Font("Segoe UI Semibold", 21.5f))
+                    {
+                        Size ms = TextRenderer.MeasureText(g, mon, big, Size.Empty, TextFormatFlags.NoPadding);
+                        TextRenderer.DrawText(g, mon, big, new Point(x, 18), Theme.Text, TextFormatFlags.NoPadding);
+                        TextRenderer.DrawText(g, yr, big, new Point(x + ms.Width, 18), Theme.Purple, TextFormatFlags.NoPadding);
+                    }
+                    using (var sub = new Font("Segoe UI", 9.25f))
+                        TextRenderer.DrawText(g, DateTime.Today.ToString("dddd, MMMM d", CultureInfo.InvariantCulture),
+                            sub, new Point(x + 2, 56), Theme.Dim, TextFormatFlags.NoPadding);
+                }
+
+                int right = header.ClientSize.Width - 20;
+                if (holdPlus)
+                {
+                    rPlus = new Rectangle(right - 40, 26, 40, 40);
+                    FillPill(g, rPlus, Theme.PinkDeep, Color.Empty, 11f);
+                    CenterText(g, "+", new Font("Segoe UI", 16f), Color.White, rPlus);
+                    right -= 52;
+                }
+                if (holdViews)
+                {
+                    var box = new Rectangle(right - 152, 29, 152, 34);
+                    FillPill(g, box, Theme.Pill, Theme.PillEdge, 12f);
+                    rMonthPill = new Rectangle(box.X + 3, box.Y + 3, 73, 28);
+                    rWeekPill = new Rectangle(box.X + 76, box.Y + 3, 73, 28);
+                    if (!weekView) FillPill(g, rMonthPill, Theme.Toggle, Color.Empty, 10f);
+                    else FillPill(g, rWeekPill, Theme.Toggle, Color.Empty, 10f);
+                    CenterText(g, "Month", pillFont, weekView ? Theme.Dim : Color.White, rMonthPill);
+                    CenterText(g, "Week", pillFont, weekView ? Color.White : Theme.Dim, rWeekPill);
+                }
+            }
+        }
+
+        private void HeaderMouseUp(object sender, MouseEventArgs e)
+        {
+            var p = e.Location;
+            if (holdReturning && rTodayBtn.Contains(p))
+            { var n = DateTime.Today; shown = new DateTime(n.Year, n.Month, 1); RedrawAll(); }
+            else if (holdReturning && rPrev.Contains(p)) { shown = shown.AddMonths(-1); RedrawAll(); }
+            else if (holdReturning && rNext.Contains(p)) { shown = shown.AddMonths(1); RedrawAll(); }
+            else if (holdViews && rMonthPill.Contains(p)) { weekView = false; RedrawAll(); }
+            else if (holdViews && rWeekPill.Contains(p)) { weekView = true; RedrawAll(); }
+            else if (holdPlus && rPlus.Contains(p)) AskFor(DateTime.Today);
+        }
+
+        // ---- sidebar ----
+
+        private void SidePaint(object sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Theme.Side);
+            int w = side.ClientSize.Width;
+            int y = 18;
+
+            using (var capsFont = new Font("Segoe UI Semibold", 8f))
+            using (var smallFont = new Font("Segoe UI", 8.25f))
+            using (var nameFont = new Font("Segoe UI", 9.5f))
+            {
+                if (holdMini)
+                {
+                    using (var t = new Font("Segoe UI Semibold", 10.5f))
+                        TextRenderer.DrawText(g, shown.ToString("MMMM yyyy", CultureInfo.InvariantCulture),
+                            t, new Point(18, y), Theme.Text, TextFormatFlags.NoPadding);
+                    rMiniPrev = new Rectangle(w - 62, y - 2, 22, 22);
+                    rMiniNext = new Rectangle(w - 38, y - 2, 22, 22);
+                    CenterText(g, "‹", nameFont, Theme.Dim, rMiniPrev);
+                    CenterText(g, "›", nameFont, Theme.Dim, rMiniNext);
+                    y += 30;
+
+                    float cw = (w - 36) / 7f;
+                    for (int c = 0; c < 7; c++)
+                    {
+                        string init = sundayFirst ? DayMini[c] : DayMini[(c + 1) % 7];
+                        var r = new Rectangle(18 + (int)(c * cw), y, (int)cw, 16);
+                        CenterText(g, init, capsFont, Theme.Faint, r);
+                    }
+                    y += 20;
+
+                    int lead = FirstDayIndex(shown);
+                    DateTime d = shown.AddDays(-lead);
+                    for (int row = 0; row < 6; row++)
+                    {
+                        for (int c = 0; c < 7; c++)
+                        {
+                            var r = new Rectangle(18 + (int)(c * cw), y + row * 21, (int)cw, 20);
+                            bool inMonth = d.Month == shown.Month;
+                            bool isToday = d == DateTime.Today;
+                            if (isToday)
+                            {
+                                var badge = new Rectangle(r.X + (r.Width - 22) / 2, r.Y - 1, 22, 21);
+                                FillPill(g, badge, Theme.PurpleDk, Color.Empty, 6f);
+                                CenterText(g, d.Day.ToString(), smallFont, Color.White, badge);
+                            }
+                            else
+                                CenterText(g, d.Day.ToString(), smallFont, inMonth ? Theme.Dim : Theme.Faint, r);
+                            d = d.AddDays(1);
+                        }
+                    }
+                    y += 6 * 21 + 18;
+                }
+
+                if (holdUpcoming)
+                {
+                    TextRenderer.DrawText(g, "UPCOMING", capsFont, new Point(18, y), Theme.Faint, TextFormatFlags.NoPadding);
+                    y += 22;
+                    var coming = Upcoming(4);
+                    if (coming.Count == 0)
+                    {
+                        TextRenderer.DrawText(g, "No upcoming events", smallFont, new Point(18, y), Theme.Dim, TextFormatFlags.NoPadding);
+                        y += 22;
+                    }
+                    else foreach (var kv in coming)
+                    {
+                        using (var b = new SolidBrush(Cals.Colors[kv.Value.Cal]))
+                            g.FillEllipse(b, 18, y + 5, 7, 7);
+                        string label = kv.Key.ToString("d MMM", CultureInfo.InvariantCulture) + "  ·  " + kv.Value.Text;
+                        var r = new Rectangle(32, y, w - 50, 18);
+                        TextRenderer.DrawText(g, label, smallFont, r, Theme.Dim,
+                            TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                        y += 22;
+                    }
+                    y += 14;
+                }
+
+                if (holdPalettes)
+                {
+                    TextRenderer.DrawText(g, "CALENDARS", capsFont, new Point(18, y), Theme.Faint, TextFormatFlags.NoPadding);
+                    y += 24;
+                    for (int i = 0; i < Cals.Names.Length; i++)
+                    {
+                        rCalRows[i] = new Rectangle(10, y - 3, w - 20, 26);
+                        if (i == selectedCal)
+                            FillPill(g, rCalRows[i], Theme.Pill, Color.Empty, 8f);
+                        using (var b = new SolidBrush(Cals.Colors[i]))
+                            g.FillEllipse(b, 22, y + 5, 9, 9);
+                        TextRenderer.DrawText(g, Cals.Names[i], nameFont, new Point(40, y + 1),
+                            i == selectedCal ? Theme.Text : Theme.Dim, TextFormatFlags.NoPadding);
+                        y += 28;
+                    }
+                }
+
+                if (outsideOnes.Count > 0)
+                {
+                    rGoogle = new Rectangle(18, side.ClientSize.Height - 54, w - 36, 38);
+                    FillPill(g, rGoogle, Theme.Side, Theme.GhostGrn, 10f);
+                    CenterText(g, "Connect Google Calendar", smallFont, Theme.GhostGrn, rGoogle);
+                    var r2 = new Rectangle(18, side.ClientSize.Height - 74, w - 36, 16);
+                    CenterText(g, "outside — not held", capsFont, Theme.Faint, r2);
+                }
+            }
+        }
+
+        private void SideMouseUp(object sender, MouseEventArgs e)
+        {
+            var p = e.Location;
+            if (holdMini && rMiniPrev.Contains(p)) { shown = shown.AddMonths(-1); RedrawAll(); return; }
+            if (holdMini && rMiniNext.Contains(p)) { shown = shown.AddMonths(1); RedrawAll(); return; }
+            if (holdPalettes)
+                for (int i = 0; i < rCalRows.Length; i++)
+                    if (rCalRows[i].Contains(p)) { selectedCal = i; side.Invalidate(); return; }
+            if (outsideOnes.Count > 0 && rGoogle.Contains(p))
+                MessageBox.Show(this,
+                    "That place is outside.\n\nThis substrate holds the world and witnesses the border, " +
+                    "but Google's calendar is not ours to hold. The intention “the joining” stands in the " +
+                    "field, unheld and honestly reported, until a border is built.",
+                    "Trio — outside", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private List<KeyValuePair<DateTime, NoteEntry>> Upcoming(int max)
+        {
+            var list = new List<KeyValuePair<DateTime, NoteEntry>>();
+            var keys = new List<string>(notes.Keys);
+            keys.Sort(StringComparer.Ordinal);
+            foreach (string k in keys)
+            {
+                DateTime d;
+                if (!DateTime.TryParseExact(k, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d)) continue;
+                if (d < DateTime.Today) continue;
+                foreach (var n in notes[k])
+                {
+                    list.Add(new KeyValuePair<DateTime, NoteEntry>(d, n));
+                    if (list.Count >= max) return list;
+                }
+            }
+            return list;
+        }
+
+        // ---- the month / the week ----
+
+        private void GridLayout(out Rectangle area, out int headH, out float cw, out float ch, out int rows, out DateTime start)
+        {
+            area = grid.ClientRectangle;
+            area.Inflate(-8, 0);
+            area.Y += 2; area.Height -= 10;
+            headH = 34;
+            cw = area.Width / 7f;
+            int lead = FirstDayIndex(shown);
+            if (weekView && holdViews)
+            {
+                rows = 1;
+                DateTime anchor = (DateTime.Today.Year == shown.Year && DateTime.Today.Month == shown.Month)
+                    ? DateTime.Today : shown;
+                int back = sundayFirst ? (int)anchor.DayOfWeek : ((int)anchor.DayOfWeek + 6) % 7;
+                start = anchor.AddDays(-back);
+            }
+            else
+            {
+                int days = DateTime.DaysInMonth(shown.Year, shown.Month);
+                rows = (int)Math.Ceiling((lead + days) / 7.0);
+                start = shown.AddDays(-lead);
+            }
+            ch = (area.Height - headH) / (float)rows;
+        }
+
+        private void GridPaint(object sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Theme.Back);
+
+            if (!holdGrid)
+            {
+                CenterText(g, "No intention holds a month here.", new Font("Segoe UI", 12f), Theme.Dim, grid.ClientRectangle);
+                return;
+            }
+
+            Rectangle area; int headH; float cw, ch; int rows; DateTime start;
+            GridLayout(out area, out headH, out cw, out ch, out rows, out start);
+
+            using (var capsFont = new Font("Segoe UI Semibold", 8.5f))
+            using (var numFont = new Font("Segoe UI", 10f))
+            using (var badgeFont = new Font("Segoe UI Semibold", 9.5f))
+            using (var noteFont = new Font("Segoe UI", 8f))
+            using (var linePen = new Pen(Theme.Line))
+            {
+                for (int c = 0; c < 7; c++)
+                {
+                    int di = sundayFirst ? c : (c + 1) % 7;
+                    bool weekend = di == 0 || di == 6;
+                    var r = new Rectangle(area.X + (int)(c * cw), area.Y, (int)cw, headH);
+                    CenterText(g, DayFull[di], capsFont, weekend ? Theme.Coral : Theme.Dim, r);
+                }
+                g.DrawLine(linePen, area.X, area.Y + headH, area.Right, area.Y + headH);
+
+                for (int c = 1; c < 7; c++)
+                {
+                    float x = area.X + c * cw;
+                    g.DrawLine(linePen, x, area.Y + headH, x, area.Y + headH + rows * ch);
+                }
+                for (int rw = 1; rw <= rows; rw++)
+                {
+                    float yy = area.Y + headH + rw * ch;
+                    g.DrawLine(linePen, area.X, yy, area.Right, yy);
+                }
+
+                DateTime d = start;
+                for (int row = 0; row < rows; row++)
+                {
+                    for (int c = 0; c < 7; c++)
+                    {
+                        var cell = new RectangleF(area.X + c * cw, area.Y + headH + row * ch, cw, ch);
+                        bool inMonth = d.Month == shown.Month;
+                        bool isToday = holdToday && d == DateTime.Today;
+
+                        if (isToday)
+                        {
+                            var inner = RectangleF.Inflate(cell, -1.5f, -1.5f);
+                            using (var b = new SolidBrush(Theme.TodayFill)) g.FillRectangle(b, inner);
+                            using (var p = new Pen(Theme.TodayEdge, 1.5f))
+                                g.DrawRectangle(p, inner.X, inner.Y, inner.Width, inner.Height);
+                            var badge = new Rectangle((int)cell.X + 10, (int)cell.Y + 8, 28, 24);
+                            FillPill(g, badge, Theme.PinkDeep, Color.Empty, 7f);
+                            CenterText(g, d.Day.ToString(), badgeFont, Color.White, badge);
+                        }
+                        else
+                        {
+                            TextRenderer.DrawText(g, d.Day.ToString(), numFont,
+                                new Point((int)cell.X + 12, (int)cell.Y + 9),
+                                inMonth ? Theme.Text : Theme.Faint, TextFormatFlags.NoPadding);
+                        }
+
+                        if (holdMarks)
+                        {
+                            List<NoteEntry> dayNotes;
+                            if (notes.TryGetValue(Key(d), out dayNotes) && dayNotes.Count > 0)
+                            {
+                                int ny = (int)cell.Y + 36;
+                                int maxLines = Math.Max(1, ((int)ch - 42) / 15);
+                                for (int i = 0; i < dayNotes.Count && i < maxLines; i++)
+                                {
+                                    using (var b = new SolidBrush(Cals.Colors[dayNotes[i].Cal]))
+                                        g.FillEllipse(b, (int)cell.X + 12, ny + 4, 6, 6);
+                                    var nr = new Rectangle((int)cell.X + 23, ny, (int)cw - 32, 14);
+                                    TextRenderer.DrawText(g, dayNotes[i].Text, noteFont, nr,
+                                        inMonth ? Theme.Text : Theme.Dim,
+                                        TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                                    ny += 15;
+                                }
+                                if (dayNotes.Count > maxLines)
+                                    TextRenderer.DrawText(g, "…", noteFont,
+                                        new Point((int)cell.X + 12, ny), Theme.Faint, TextFormatFlags.NoPadding);
+                            }
+                        }
+                        d = d.AddDays(1);
+                    }
+                }
+            }
+        }
+
+        private void GridMouseUp(object sender, MouseEventArgs e)
+        {
+            if (!holdGrid || !holdAsking) return;
+            Rectangle area; int headH; float cw, ch; int rows; DateTime start;
+            GridLayout(out area, out headH, out cw, out ch, out rows, out start);
+
+            int col = (int)((e.X - area.X) / cw);
+            int row = (int)((e.Y - area.Y - headH) / ch);
+            if (col < 0 || col > 6 || row < 0 || row >= rows || e.Y < area.Y + headH) return;
+            DateTime d = start.AddDays(row * 7 + col);
+
+            if (e.Button == MouseButtons.Right)
+            {
+                if (notes.ContainsKey(Key(d)))
+                {
+                    notes.Remove(Key(d));
+                    if (holdMemory) SaveNotes();
+                    RedrawAll();
+                }
+                return;
+            }
+            AskFor(d);
+        }
+
+        private void AskFor(DateTime d)
+        {
+            if (!holdAsking) return;
+            Color accent = holdPalettes ? Cals.Colors[selectedCal] : Theme.Purple;
+            using (var dlg = new NoteDialog(d.ToString("d MMMM yyyy", CultureInfo.InvariantCulture), accent))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK && dlg.NoteText.Length > 0)
+                {
+                    List<NoteEntry> list;
+                    if (!notes.TryGetValue(Key(d), out list))
+                    { list = new List<NoteEntry>(); notes[Key(d)] = list; }
+                    list.Add(new NoteEntry(dlg.NoteText, holdPalettes ? selectedCal : 1));
+                    if (holdMemory) SaveNotes();
+                    RedrawAll();
+                }
+            }
+        }
+
+        // ---- the memory ----
+
+        private void LoadNotes()
+        {
+            if (!File.Exists(storeFile)) return;
+            foreach (string line in File.ReadAllLines(storeFile))
+            {
+                string[] parts = line.Split('\t');
+                if (parts.Length < 2) continue;
+                string k = parts[0];
+                int cal = 1; string text;
+                if (parts.Length >= 3) { cal = Cals.IndexOf(parts[1]); text = parts[2]; }
+                else text = parts[1];
+                List<NoteEntry> list;
+                if (!notes.TryGetValue(k, out list)) { list = new List<NoteEntry>(); notes[k] = list; }
+                list.Add(new NoteEntry(text, cal));
+            }
+        }
+
+        private void SaveNotes()
+        {
+            var lines = new List<string>();
+            foreach (var kv in notes)
+                foreach (var n in kv.Value)
+                    lines.Add(kv.Key + "\t" + Cals.Names[n.Cal] + "\t" +
+                        n.Text.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' '));
+            lines.Sort(StringComparer.Ordinal);
+            File.WriteAllLines(storeFile, lines.ToArray());
+        }
+
+        // ---- the drawing: shapes settled on a canvas, kept as a picture ----
+
+        private void BuildDrawing(Panel main)
+        {
+            grid = new BufferedPanel();
+            grid.Dock = DockStyle.Fill;
+            grid.BackColor = Theme.Back;
+            grid.Paint += DrawingPaint;
+            main.Controls.Add(grid);
+            grid.BringToFront();
+
+            if (holdFace) KeepPicture();
+        }
+
+        private void DrawShapes(Graphics g, float ox, float oy, float s)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            foreach (var sh in shapes)
+            {
+                if (sh.Kind == 3)
+                {
+                    using (var b = new SolidBrush(sh.Color))
+                        g.FillPolygon(b, new PointF[] {
+                            new PointF(ox + sh.X1 * s, oy + sh.Y1 * s),
+                            new PointF(ox + sh.X2 * s, oy + sh.Y2 * s),
+                            new PointF(ox + sh.X3 * s, oy + sh.Y3 * s) });
+                }
+                else if (sh.Kind == 2)
+                {
+                    float r = sh.X2 / 2f * s;
+                    using (var b = new SolidBrush(sh.Color))
+                        g.FillEllipse(b, ox + sh.X1 * s - r, oy + sh.Y1 * s - r, r * 2, r * 2);
+                }
+                else
+                {
+                    var rect = new RectangleF(ox + sh.X1 * s, oy + sh.Y1 * s, (sh.X2 - sh.X1) * s, (sh.Y2 - sh.Y1) * s);
+                    float rad = sh.Kind == 0 ? Math.Min(rect.Width, rect.Height) * 0.22f : rect.Height / 2f;
+                    using (var path = Rounded(rect, rad))
+                    using (var b = new SolidBrush(sh.Color))
+                        g.FillPath(b, path);
+                }
+            }
+        }
+
+        private void DrawingPaint(object sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Theme.Back);
+            int w = grid.ClientSize.Width, h = grid.ClientSize.Height;
+            float side = Math.Min(w, h) - 90;
+            if (side < 40) return;
+            float s = side / 100f;
+            float ox = (w - side) / 2f, oy = (h - side) / 2f - 10;
+            DrawShapes(g, ox, oy, s);
+
+            // the face at hand size, beside the large one
+            DrawShapes(g, ox + side + (w - ox - side - 48) / 2f - 16, oy + side - 72, 0.32f);
+            DrawShapes(g, ox - 90, oy + side - 40, 0.16f);
+        }
+
+        private void KeepPicture()
+        {
+            try
+            {
+                string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "store");
+                Directory.CreateDirectory(dir);
+                string png = Path.Combine(dir, FieldParser.FieldName + ".png");
+                string ico = Path.Combine(dir, FieldParser.FieldName + ".ico");
+                using (var bmp = new Bitmap(256, 256, PixelFormat.Format32bppArgb))
+                {
+                    using (var g = Graphics.FromImage(bmp))
+                    {
+                        g.Clear(Color.Transparent);
+                        DrawShapes(g, 0, 0, 2.56f);
+                    }
+                    bmp.Save(png, ImageFormat.Png);
+                }
+                byte[] data = File.ReadAllBytes(png);
+                using (var bw = new BinaryWriter(new FileStream(ico, FileMode.Create)))
+                {
+                    bw.Write((short)0); bw.Write((short)1); bw.Write((short)1);
+                    bw.Write((byte)0); bw.Write((byte)0);       // 256 x 256
+                    bw.Write((byte)0); bw.Write((byte)0);
+                    bw.Write((short)1); bw.Write((short)32);
+                    bw.Write(data.Length);
+                    bw.Write(22);
+                    bw.Write(data);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "The keeping failed — " + ex.Message, "Trio — " + FieldParser.FieldName);
+            }
+        }
+
+        // ---- the moving world: gravity, castle, sling, round ----
+
+        private void BuildGame(Panel main)
+        {
+            grid = new BufferedPanel();
+            grid.Dock = DockStyle.Fill;
+            grid.BackColor = Theme.Back;
+            grid.Paint += GamePaint;
+            grid.MouseDown += GameMouseDown;
+            grid.MouseMove += GameMouseMove;
+            grid.MouseUp += GameMouseUp;
+            main.Controls.Add(grid);
+            grid.BringToFront();
+
+            gTimer = new Timer();
+            gTimer.Interval = 16;
+            gTimer.Tick += GameTick;
+            gTimer.Start();
+        }
+
+        private void ResetRound()
+        {
+            float w = grid.ClientSize.Width, h = grid.ClientSize.Height;
+            gGround = h - 56;
+            gAnchor = new PointF(150, gGround - 130);
+            gBodies.Clear();
+            gPopped = 0; gPigsAlive = 0;
+
+            if (holdCastle)
+            {
+                float bx = w - 340;
+                gBodies.Add(new GBody(bx, gGround - 24, 48, 48, false, 0));
+                gBodies.Add(new GBody(bx, gGround - 72, 48, 48, false, 0));
+                gBodies.Add(new GBody(bx + 150, gGround - 24, 48, 48, false, 0));
+                gBodies.Add(new GBody(bx + 150, gGround - 72, 48, 48, false, 0));
+                gBodies.Add(new GBody(bx + 75, gGround - 107, 210, 22, false, 0));
+                var pigSpots = new PointF[] {
+                    new PointF(bx + 75, gGround - 17),
+                    new PointF(bx + 75, gGround - 135),
+                    new PointF(bx + 228, gGround - 17)
+                };
+                for (int i = 0; i < pigTotal && i < 3; i++)
+                {
+                    gBodies.Add(new GBody(pigSpots[i].X, pigSpots[i].Y, 34, 34, false, 1));
+                    gPigsAlive++;
+                }
+            }
+
+            gBirdsLeft = holdSling ? 1 + (holdQueue ? queueBirds : 0) : 0;
+            gBird = null;
+            gPhase = 3;
+            LoadBird();
+        }
+
+        private void LoadBird()
+        {
+            if (!holdSling) { gPhase = 3; return; }
+            if (gPigsAlive == 0 && holdCastle) { gPhase = 3; return; }
+            if (gBirdsLeft <= 0) { gPhase = 3; return; }
+            gBirdsLeft--;
+            gBird = new GBody(gAnchor.X, gAnchor.Y, 30, 30, false, 2);
+            gBodies.Add(gBird);
+            gPhase = 0;
+        }
+
+        private void GameMouseDown(object sender, MouseEventArgs e)
+        {
+            if (holdAgain && rAgain.Contains(e.Location)) { ResetRound(); return; }
+            if (gPhase == 0 && gBird != null)
+            {
+                float dx = e.X - gBird.X, dy = e.Y - gBird.Y;
+                if (dx * dx + dy * dy < 45 * 45) { gPhase = 1; gDrag = ClampDrag(e.Location); }
+            }
+        }
+
+        private void GameMouseMove(object sender, MouseEventArgs e)
+        {
+            if (gPhase == 1) { gDrag = ClampDrag(e.Location); grid.Invalidate(); }
+        }
+
+        private void GameMouseUp(object sender, MouseEventArgs e)
+        {
+            if (gPhase != 1) return;
+            gBird.X = gDrag.X; gBird.Y = gDrag.Y;
+            gBird.VX = (gAnchor.X - gDrag.X) * 13f;
+            gBird.VY = (gAnchor.Y - gDrag.Y) * 13f;
+            gPhase = 2; gStillTicks = 0; gFlyTicks = 0;
+        }
+
+        private PointF ClampDrag(Point p)
+        {
+            float dx = p.X - gAnchor.X, dy = p.Y - gAnchor.Y;
+            float d = (float)Math.Sqrt(dx * dx + dy * dy);
+            if (d > 95f) { dx = dx / d * 95f; dy = dy / d * 95f; }
+            return new PointF(gAnchor.X + dx, gAnchor.Y + dy);
+        }
+
+        private void GameTick(object sender, EventArgs e)
+        {
+            if (gPhase == -1)
+            {
+                if (grid.ClientSize.Width > 100) ResetRound();
+                grid.Invalidate();
+                return;
+            }
+
+            float dt = 0.016f;
+            if (holdWorld)
+            {
+                foreach (var b in gBodies)
+                {
+                    if (b.Static) continue;
+                    if (b == gBird && gPhase < 2) continue;
+                    b.VY += 1500f * dt;
+                    b.X += b.VX * dt;
+                    b.Y += b.VY * dt;
+                }
+
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    foreach (var b in gBodies)
+                    {
+                        if (b.Static) continue;
+                        if (b == gBird && gPhase < 2) continue;
+                        if (b.Y + b.H / 2 > gGround)
+                        {
+                            float impact = Math.Abs(b.VY);
+                            b.Y = gGround - b.H / 2;
+                            b.VY = -b.VY * 0.12f;
+                            if (Math.Abs(b.VY) < 30) b.VY = 0;
+                            b.VX *= 0.90f;
+                            if (b.Kind == 1 && holdPopping && impact > 450) PopPig(b);
+                        }
+                        if (b.X - b.W / 2 < 0) { b.X = b.W / 2; b.VX = -b.VX * 0.3f; }
+                        if (b.X + b.W / 2 > grid.ClientSize.Width) { b.X = grid.ClientSize.Width - b.W / 2; b.VX = -b.VX * 0.3f; }
+                    }
+
+                    for (int i = 0; i < gBodies.Count; i++)
+                        for (int j = i + 1; j < gBodies.Count; j++)
+                            Collide(gBodies[i], gBodies[j]);
+                }
+            }
+
+            if (gPhase == 2 && gBird != null)
+            {
+                gFlyTicks++;
+                float sp = Math.Abs(gBird.VX) + Math.Abs(gBird.VY);
+                if (sp < 20f) gStillTicks++; else gStillTicks = 0;
+                bool gone = gBird.X < -60 || gBird.X > grid.ClientSize.Width + 60;
+                if (gone || gStillTicks > 45 || gFlyTicks > 420)
+                {
+                    if (gone) gBodies.Remove(gBird);
+                    else gBird.Kind = 0;
+                    gBird = null;
+                    LoadBird();
+                }
+            }
+
+            grid.Invalidate();
+        }
+
+        private void PopPig(GBody pig)
+        {
+            gBodies.Remove(pig);
+            gPopped++; gPigsAlive--;
+        }
+
+        private void Collide(GBody a, GBody b)
+        {
+            if (a.Static && b.Static) return;
+            if ((a == gBird || b == gBird) && gPhase < 2) return;
+            float px = (a.W + b.W) / 2 - Math.Abs(b.X - a.X);
+            if (px <= 0) return;
+            float py = (a.H + b.H) / 2 - Math.Abs(b.Y - a.Y);
+            if (py <= 0) return;
+
+            float rvx = b.VX - a.VX, rvy = b.VY - a.VY;
+            float hit = (float)Math.Sqrt(rvx * rvx + rvy * rvy);
+            if (holdPopping && hit > 200)
+            {
+                if (a.Kind == 1) { PopPig(a); return; }
+                if (b.Kind == 1) { PopPig(b); return; }
+            }
+
+            float ia = a.Static ? 0f : 1f / a.Mass;
+            float ib = b.Static ? 0f : 1f / b.Mass;
+            float tot = ia + ib;
+            if (tot <= 0f) return;
+
+            if (px < py)
+            {
+                float s = b.X > a.X ? 1f : -1f;
+                a.X -= s * px * (ia / tot); b.X += s * px * (ib / tot);
+                float vn = rvx * s;
+                if (vn < 0)
+                {
+                    float j = -1.35f * vn / tot;
+                    a.VX -= j * ia * s; b.VX += j * ib * s;
+                }
+                a.VY *= 0.97f; b.VY *= 0.97f;
+            }
+            else
+            {
+                float s = b.Y > a.Y ? 1f : -1f;
+                a.Y -= s * py * (ia / tot); b.Y += s * py * (ib / tot);
+                float vn = rvy * s;
+                if (vn < 0)
+                {
+                    float j = -1.35f * vn / tot;
+                    a.VY -= j * ia * s; b.VY += j * ib * s;
+                }
+                a.VX *= 0.92f; b.VX *= 0.92f;
+                if (Math.Abs(a.VY) < 25) a.VY = 0;
+                if (Math.Abs(b.VY) < 25) b.VY = 0;
+            }
+        }
+
+        private void GamePaint(object sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Theme.Back);
+            int w = grid.ClientSize.Width, h = grid.ClientSize.Height;
+
+            using (var b = new SolidBrush(Color.FromArgb(34, 46, 34)))
+                g.FillRectangle(b, 0, gGround, w, h - gGround);
+            using (var p = new Pen(Color.FromArgb(54, 72, 50), 2f))
+                g.DrawLine(p, 0, gGround, w, gGround);
+
+            if (holdSling)
+            {
+                using (var post = new Pen(Color.FromArgb(74, 52, 36), 8f))
+                {
+                    post.StartCap = LineCap.Round; post.EndCap = LineCap.Round;
+                    g.DrawLine(post, gAnchor.X - 12, gGround, gAnchor.X - 8, gAnchor.Y + 6);
+                    g.DrawLine(post, gAnchor.X + 12, gGround, gAnchor.X + 8, gAnchor.Y + 6);
+                }
+                if (gPhase <= 1 && gBird != null)
+                {
+                    PointF bp = gPhase == 1 ? gDrag : new PointF(gBird.X, gBird.Y);
+                    using (var band = new Pen(Color.FromArgb(92, 58, 46), 4f))
+                    {
+                        g.DrawLine(band, gAnchor.X - 8, gAnchor.Y + 6, bp.X, bp.Y);
+                        g.DrawLine(band, gAnchor.X + 8, gAnchor.Y + 6, bp.X, bp.Y);
+                    }
+                }
+                if (gPhase == 1)
+                {
+                    float vx = (gAnchor.X - gDrag.X) * 13f, vy = (gAnchor.Y - gDrag.Y) * 13f;
+                    float tx = gDrag.X, ty = gDrag.Y;
+                    using (var dot = new SolidBrush(Color.FromArgb(120, 255, 255, 255)))
+                        for (int i = 0; i < 18; i++)
+                        {
+                            vx *= 1f; vy += 1500f * 0.05f;
+                            tx += vx * 0.05f; ty += vy * 0.05f;
+                            if (ty > gGround) break;
+                            g.FillEllipse(dot, tx - 2.5f, ty - 2.5f, 5, 5);
+                        }
+                }
+            }
+
+            foreach (var bd in gBodies)
+            {
+                if (bd.Kind == 0)
+                {
+                    var r = new RectangleF(bd.X - bd.W / 2, bd.Y - bd.H / 2, bd.W, bd.H);
+                    using (var fill = new SolidBrush(Color.FromArgb(138, 98, 56))) g.FillRectangle(fill, r);
+                    using (var p = new Pen(Color.FromArgb(94, 67, 38), 2f)) g.DrawRectangle(p, r.X, r.Y, r.Width, r.Height);
+                }
+                else if (bd.Kind == 1)
+                {
+                    var r = new RectangleF(bd.X - 17, bd.Y - 17, 34, 34);
+                    using (var fill = new SolidBrush(Color.FromArgb(124, 191, 77))) g.FillEllipse(fill, r);
+                    using (var p = new Pen(Color.FromArgb(84, 138, 50), 2f)) g.DrawEllipse(p, r);
+                    using (var wb = new SolidBrush(Color.White))
+                    { g.FillEllipse(wb, bd.X - 10, bd.Y - 9, 7, 7); g.FillEllipse(wb, bd.X + 3, bd.Y - 9, 7, 7); }
+                    using (var kb = new SolidBrush(Color.Black))
+                    { g.FillEllipse(kb, bd.X - 8, bd.Y - 7, 3, 3); g.FillEllipse(kb, bd.X + 5, bd.Y - 7, 3, 3); }
+                    using (var sn = new SolidBrush(Color.FromArgb(100, 160, 62)))
+                        g.FillEllipse(sn, bd.X - 6, bd.Y - 1, 12, 9);
+                }
+                else
+                {
+                    var r = new RectangleF(bd.X - 15, bd.Y - 15, 30, 30);
+                    using (var fill = new SolidBrush(Color.FromArgb(214, 74, 60))) g.FillEllipse(fill, r);
+                    using (var p = new Pen(Color.FromArgb(150, 48, 40), 2f)) g.DrawEllipse(p, r);
+                    using (var wb = new SolidBrush(Color.White)) g.FillEllipse(wb, bd.X + 1, bd.Y - 9, 8, 8);
+                    using (var kb = new SolidBrush(Color.Black)) g.FillEllipse(kb, bd.X + 4, bd.Y - 7, 4, 4);
+                    using (var bk = new SolidBrush(Color.FromArgb(232, 160, 60)))
+                        g.FillPolygon(bk, new PointF[] {
+                            new PointF(bd.X + 13, bd.Y - 2), new PointF(bd.X + 24, bd.Y + 2), new PointF(bd.X + 13, bd.Y + 6) });
+                }
+            }
+
+            if (holdQueue)
+                for (int i = 0; i < gBirdsLeft; i++)
+                    using (var fill = new SolidBrush(Color.FromArgb(214, 74, 60)))
+                        g.FillEllipse(fill, 34 + i * 34, gGround - 26, 26, 26);
+
+            using (var f = new Font("Segoe UI Semibold", 10.5f))
+            {
+                if (holdGScore)
+                {
+                    string s = "Popped " + gPopped + " / " + (gPopped + gPigsAlive) + "   ·   Birds " +
+                        (gBirdsLeft + (gBird != null && gPhase < 3 ? 1 : 0));
+                    TextRenderer.DrawText(g, s, f, new Point(20, 18), Theme.Text, TextFormatFlags.NoPadding);
+                }
+                if (holdAgain)
+                {
+                    rAgain = new Rectangle(w - 110, 14, 90, 34);
+                    FillPill(g, rAgain, Theme.Pill, Theme.PillEdge, 9f);
+                    CenterText(g, "Again", f, Theme.Text, rAgain);
+                }
+                if (gPhase == 3)
+                {
+                    string msg = gPigsAlive == 0 ? "The castle is cleared." : "Out of birds.";
+                    using (var big = new Font("Segoe UI Semibold", 20f))
+                        TextRenderer.DrawText(g, msg, big,
+                            new Rectangle(0, (int)(h * 0.32), w, 50), Theme.Text,
+                            TextFormatFlags.HorizontalCenter);
+                    TextRenderer.DrawText(g, "press Again for a new round", f,
+                        new Rectangle(0, (int)(h * 0.32) + 52, w, 30), Theme.Dim,
+                        TextFormatFlags.HorizontalCenter);
+                }
+            }
+        }
+
+        // ---- tape: reels, counter, tracks, transport ----
+
+        private string TrackFile(int i)
+        {
+            return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+                "store\\" + FieldParser.FieldName + "-" + tapeTracks[i] + ".wav");
+        }
+
+        private void BuildTape(Panel main)
+        {
+            Directory.CreateDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "store"));
+            trackMs = new int[tapeTracks.Count];
+            rArm = new Rectangle[tapeTracks.Count];
+            for (int i = 0; i < tapeTracks.Count; i++) trackMs[i] = QueryLengthMs(TrackFile(i));
+
+            grid = new BufferedPanel();
+            grid.Dock = DockStyle.Fill;
+            grid.BackColor = Theme.Back;
+            grid.Paint += TapePaint;
+            grid.MouseUp += TapeMouseUp;
+            main.Controls.Add(grid);
+            grid.BringToFront();
+
+            tapeTimer = new Timer();
+            tapeTimer.Interval = 50;
+            tapeTimer.Tick += TapeTick;
+            tapeTimer.Start();
+
+            FormClosed += delegate { try { StopAll(); } catch { } };
+        }
+
+        private int QueryLengthMs(string path)
+        {
+            if (!File.Exists(path)) return 0;
+            Mci.Send("open \"" + path + "\" type waveaudio alias q");
+            Mci.Send("set q time format ms");
+            string s = Mci.Query("status q length");
+            Mci.Send("close q");
+            int ms; int.TryParse(s, out ms);
+            return ms;
+        }
+
+        private void StartRecord(int i)
+        {
+            if (!holdTaking || tapeState != 0) return;
+            int rc = Mci.Send("open new type waveaudio alias rec");
+            if (rc != 0)
+            {
+                MessageBox.Show(this, "The taking cannot be held — " + Mci.Err(rc), "Trio — " + FieldParser.FieldName);
+                return;
+            }
+            Mci.Send("set rec time format ms");
+            Mci.Send("set rec format tag pcm bitspersample 16 samplespersec 44100 channels 1 bytespersec 88200 alignment 2");
+            rc = Mci.Send("record rec");
+            if (rc != 0)
+            {
+                Mci.Send("close rec");
+                MessageBox.Show(this, "The taking cannot be held — " + Mci.Err(rc), "Trio — " + FieldParser.FieldName);
+                return;
+            }
+            tapeState = 1; recTrack = i; counterMs = 0;
+            grid.Invalidate();
+        }
+
+        private void StopAll()
+        {
+            if (tapeState == 1)
+            {
+                Mci.Send("stop rec");
+                string f = TrackFile(recTrack);
+                try { if (File.Exists(f)) File.Delete(f); } catch { }
+                Mci.Send("save rec \"" + f + "\"");
+                Mci.Send("close rec");
+                if (holdKeeping) trackMs[recTrack] = QueryLengthMs(f);
+                else { try { File.Delete(f); } catch { } }
+                recTrack = -1;
+            }
+            else if (tapeState == 2)
+            {
+                for (int i = 0; i < tapeTracks.Count; i++)
+                { Mci.Send("stop t" + i); Mci.Send("close t" + i); }
+            }
+            tapeState = 0;
+            if (grid != null) grid.Invalidate();
+        }
+
+        private void PlayAll()
+        {
+            if (!holdSounding || tapeState != 0) return;
+            playMaxMs = 0; bool any = false;
+            for (int i = 0; i < tapeTracks.Count; i++)
+            {
+                string f = TrackFile(i);
+                if (!File.Exists(f)) continue;
+                Mci.Send("open \"" + f + "\" type waveaudio alias t" + i);
+                Mci.Send("set t" + i + " time format ms");
+                any = true;
+                if (trackMs[i] > playMaxMs) playMaxMs = trackMs[i];
+            }
+            if (!any) return;
+            for (int i = 0; i < tapeTracks.Count; i++)
+                if (File.Exists(TrackFile(i))) Mci.Send("play t" + i + " from 0");
+            tapeState = 2; counterMs = 0;
+            grid.Invalidate();
+        }
+
+        private void TapeTick(object sender, EventArgs e)
+        {
+            if (tapeState == 0) return;
+            reelAngle += 0.14;
+            if (tapeState == 1)
+            {
+                int ms; int.TryParse(Mci.Query("status rec position"), out ms);
+                counterMs = ms;
+            }
+            else
+            {
+                for (int i = 0; i < tapeTracks.Count; i++)
+                    if (File.Exists(TrackFile(i)))
+                    {
+                        int ms; int.TryParse(Mci.Query("status t" + i + " position"), out ms);
+                        counterMs = ms; break;
+                    }
+                if (counterMs >= playMaxMs - 60) { StopAll(); return; }
+            }
+            grid.Invalidate();
+        }
+
+        private static string FmtMs(int ms)
+        {
+            return string.Format("{0}:{1:00}.{2}", ms / 60000, (ms / 1000) % 60, (ms / 100) % 10);
+        }
+
+        private void TapePaint(object sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Theme.Back);
+            int w = grid.ClientSize.Width, h = grid.ClientSize.Height;
+
+            var face = new Rectangle(30, 20, w - 60, h - 40);
+            using (var path = Rounded(new RectangleF(face.X, face.Y, face.Width, face.Height), 18f))
+            {
+                using (var b = new SolidBrush(Theme.Side)) g.FillPath(b, path);
+                using (var p = new Pen(Color.FromArgb(46, 46, 56), 1.5f)) g.DrawPath(p, path);
+            }
+
+            int cy = 180, R = 100;
+            int cx1 = w / 2 - 190, cx2 = w / 2 + 190;
+
+            if (holdReels)
+            {
+                using (var tapePen = new Pen(Color.FromArgb(58, 42, 28), 3f))
+                {
+                    g.DrawLine(tapePen, cx1, cy + R - 4, w / 2 - 56, cy + R + 34);
+                    g.DrawLine(tapePen, w / 2 - 56, cy + R + 34, w / 2 + 56, cy + R + 34);
+                    g.DrawLine(tapePen, w / 2 + 56, cy + R + 34, cx2, cy + R - 4);
+                }
+                using (var b = new SolidBrush(Color.FromArgb(42, 42, 49)))
+                {
+                    g.FillEllipse(b, w / 2 - 62, cy + R + 28, 12, 12);
+                    g.FillEllipse(b, w / 2 + 50, cy + R + 28, 12, 12);
+                }
+
+                for (int r2 = 0; r2 < 2; r2++)
+                {
+                    int cx = r2 == 0 ? cx1 : cx2;
+                    using (var b = new SolidBrush(Color.FromArgb(18, 18, 24)))
+                        g.FillEllipse(b, cx - R, cy - R, R * 2, R * 2);
+                    using (var p = new Pen(Color.FromArgb(60, 60, 72), 4f))
+                        g.DrawEllipse(p, cx - R, cy - R, R * 2, R * 2);
+                    using (var b = new SolidBrush(Color.FromArgb(46, 34, 24)))
+                        g.FillEllipse(b, cx - 76, cy - 76, 152, 152);
+                    using (var b = new SolidBrush(Color.FromArgb(18, 18, 24)))
+                        g.FillEllipse(b, cx - 34, cy - 34, 68, 68);
+                    using (var pen = new Pen(Color.FromArgb(116, 116, 130), 7f))
+                    {
+                        pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+                        for (int k = 0; k < 3; k++)
+                        {
+                            double a = reelAngle + k * 2.0944 + (r2 == 1 ? 0.8 : 0);
+                            g.DrawLine(pen,
+                                cx + (float)(Math.Cos(a) * 12), cy + (float)(Math.Sin(a) * 12),
+                                cx + (float)(Math.Cos(a) * 66), cy + (float)(Math.Sin(a) * 66));
+                        }
+                    }
+                    using (var b = new SolidBrush(Color.FromArgb(52, 52, 62)))
+                        g.FillEllipse(b, cx - 14, cy - 14, 28, 28);
+                }
+            }
+
+            if (holdCounter)
+            {
+                var box = new Rectangle(w / 2 - 78, cy + R + 54, 156, 44);
+                FillPill(g, box, Color.FromArgb(11, 11, 16), Color.FromArgb(46, 46, 56), 8f);
+                using (var f = new Font("Consolas", 15f, FontStyle.Bold))
+                    CenterText(g, FmtMs(counterMs), f, Cals.Colors[3], box);
+            }
+
+            int laneL = w / 2 - 320, laneR = w / 2 + 320;
+            int y0 = cy + R + 128;
+            using (var lab = new Font("Segoe UI Semibold", 10.5f))
+            using (var dimF = new Font("Segoe UI", 9.5f))
+            {
+                for (int i = 0; i < tapeTracks.Count; i++)
+                {
+                    int y = y0 + i * 56;
+                    rArm[i] = new Rectangle(laneL, y - 17, 34, 34);
+                    bool live = tapeState == 1 && recTrack == i;
+                    if (live)
+                        using (var b = new SolidBrush(Color.FromArgb(214, 74, 60)))
+                            g.FillEllipse(b, rArm[i].X, rArm[i].Y, 34, 34);
+                    else
+                        using (var p = new Pen(Color.FromArgb(214, 74, 60), 2.5f))
+                            g.DrawEllipse(p, rArm[i].X + 3, rArm[i].Y + 3, 28, 28);
+                    using (var b = new SolidBrush(live ? Color.White : Color.FromArgb(214, 74, 60)))
+                        g.FillEllipse(b, rArm[i].X + 12, rArm[i].Y + 12, 10, 10);
+
+                    string nm = "Track " + tapeTracks[i];
+                    TextRenderer.DrawText(g, nm, lab, new Point(laneL + 48, y - 10), Theme.Text, TextFormatFlags.NoPadding);
+
+                    string len = trackMs[i] > 0 ? FmtMs(trackMs[i]) : "empty";
+                    TextRenderer.DrawText(g, len, dimF, new Point(laneR - 60, y - 9),
+                        trackMs[i] > 0 ? Theme.Dim : Theme.Faint, TextFormatFlags.NoPadding);
+
+                    using (var p = new Pen(Theme.Line))
+                        g.DrawLine(p, laneL + 150, y, laneR - 80, y);
+                }
+            }
+
+            if (holdTransport)
+            {
+                int ty = y0 + tapeTracks.Count * 56 + 22;
+                rPlayBtn = new Rectangle(w / 2 - 66, ty, 56, 46);
+                rStopBtn = new Rectangle(w / 2 + 10, ty, 56, 46);
+                FillPill(g, rPlayBtn, tapeState == 2 ? Color.FromArgb(38, 92, 60) : Theme.Pill, Theme.PillEdge, 10f);
+                FillPill(g, rStopBtn, Theme.Pill, Theme.PillEdge, 10f);
+                using (var f = new Font("Segoe UI", 13f))
+                {
+                    CenterText(g, "▶", f, tapeState == 2 ? Color.White : Theme.Text, rPlayBtn);
+                    CenterText(g, "■", f, Theme.Text, rStopBtn);
+                }
+            }
+        }
+
+        private void TapeMouseUp(object sender, MouseEventArgs e)
+        {
+            for (int i = 0; i < tapeTracks.Count; i++)
+                if (rArm[i].Contains(e.Location))
+                {
+                    if (e.Button == MouseButtons.Right)
+                    {
+                        if (tapeState == 0)
+                        {
+                            try { File.Delete(TrackFile(i)); } catch { }
+                            trackMs[i] = 0;
+                            grid.Invalidate();
+                        }
+                        return;
+                    }
+                    if (tapeState == 1 && recTrack == i) StopAll();
+                    else StartRecord(i);
+                    return;
+                }
+            if (holdTransport && rPlayBtn.Contains(e.Location)) PlayAll();
+            else if (holdTransport && rStopBtn.Contains(e.Location)) StopAll();
+        }
+
+        // ---- instrument: sliders, readout, map, crosshair ----
+
+        private Dictionary<string, double> SliderValues()
+        {
+            var v = new Dictionary<string, double>();
+            foreach (var s in sliders) v[s.Name] = s.Value;
+            return v;
+        }
+
+        private void InstrPaint(object sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Theme.Back);
+            int x = 20;
+
+            if (holdReadout && shapers.ContainsKey(readoutName))
+            {
+                var sp = shapers[readoutName];
+                double val = sp.F(SliderValues());
+                string txt = val.ToString("0.00", CultureInfo.InvariantCulture) + (sp.Unit.Length > 0 ? " " + sp.Unit : "");
+                var pill = new Rectangle(x, 30, 118, 38);
+                FillPill(g, pill, Cals.Colors[3], Color.Empty, 9f);
+                using (var f = new Font("Segoe UI Semibold", 11.5f))
+                    CenterText(g, txt, f, Color.FromArgb(40, 34, 12), pill);
+                x += 142;
+            }
+
+            if (sliders.Count > 0)
+            {
+                int w = header.ClientSize.Width;
+                int each = (w - x - 24) / sliders.Count;
+                using (var lab = new Font("Segoe UI", 9f))
+                using (var labB = new Font("Segoe UI Semibold", 9f))
+                {
+                    for (int i = 0; i < sliders.Count; i++)
+                    {
+                        var s = sliders[i];
+                        int sx = x + i * each;
+                        int sw = each - 36;
+                        TextRenderer.DrawText(g, s.Label + ":", lab, new Point(sx, 26), Theme.Dim, TextFormatFlags.NoPadding);
+                        Size ls = TextRenderer.MeasureText(g, s.Label + ":", lab, Size.Empty, TextFormatFlags.NoPadding);
+                        string vt = " " + s.Value.ToString("0.#", CultureInfo.InvariantCulture) + " " + s.Unit;
+                        TextRenderer.DrawText(g, vt, labB, new Point(sx + ls.Width, 26), Theme.Text, TextFormatFlags.NoPadding);
+
+                        var track = new Rectangle(sx, 60, sw, 5);
+                        s.Track = new Rectangle(sx - 6, 48, sw + 12, 32);
+                        FillPill(g, track, Theme.Pill, Color.Empty, 2.5f);
+                        float t = (float)((s.Value - s.Min) / (s.Max - s.Min));
+                        var fill = new Rectangle(sx, 60, Math.Max(4, (int)(sw * t)), 5);
+                        FillPill(g, fill, Theme.Toggle, Color.Empty, 2.5f);
+                        int hx = sx + (int)(sw * t);
+                        using (var b = new SolidBrush(Color.White))
+                            g.FillEllipse(b, hx - 8, 54, 16, 16);
+                    }
+                }
+            }
+        }
+
+        private void InstrMouseDown(object sender, MouseEventArgs e)
+        {
+            for (int i = 0; i < sliders.Count; i++)
+                if (sliders[i].Track.Contains(e.Location)) { activeSlider = i; InstrDrag(e.X); return; }
+        }
+
+        private void InstrMouseMove(object sender, MouseEventArgs e)
+        {
+            if (activeSlider >= 0) InstrDrag(e.X);
+        }
+
+        private void InstrMouseUp(object sender, MouseEventArgs e) { activeSlider = -1; }
+
+        private void InstrDrag(int mx)
+        {
+            var s = sliders[activeSlider];
+            int sx = s.Track.X + 6, sw = s.Track.Width - 12;
+            double t = (mx - sx) / (double)sw;
+            if (t < 0) t = 0; if (t > 1) t = 1;
+            s.Value = Math.Round(s.Min + t * (s.Max - s.Min));
+            header.Invalidate();
+            grid.Invalidate();
+        }
+
+        private void MapPaint(object sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Theme.Back);
+            if (mapSpec == null || !shapers.ContainsKey(mapSpec.Shaper))
+            {
+                using (var f = new Font("Segoe UI", 12f))
+                    CenterText(g, "No intention holds a map here.", f, Theme.Dim, grid.ClientRectangle);
+                return;
+            }
+            var sp = shapers[mapSpec.Shaper];
+            var area = grid.ClientRectangle;
+            var plot = new Rectangle(area.X + 46, area.Y + 24, area.Width - 60, area.Height - 38);
+            if (plot.Width < 20 || plot.Height < 20) return;
+
+            var vars = SliderValues();
+            double follow = 0;
+            if (mapSpec.FollowVar != null)
+            {
+                double fv, fr;
+                vars.TryGetValue(mapSpec.FollowVar, out fv);
+                vars.TryGetValue(mapSpec.FollowRef, out fr);
+                follow = fv - fr;
+            }
+
+            int block = 8;
+            for (int py = 0; py < plot.Height; py += block)
+            {
+                double yv = mapSpec.Y0 + (mapSpec.Y1 - mapSpec.Y0) * ((py + block / 2.0) / plot.Height);
+                for (int px = 0; px < plot.Width; px += block)
+                {
+                    double xv = mapSpec.X0 + (mapSpec.X1 - mapSpec.X0) * ((px + block / 2.0) / plot.Width);
+                    vars[mapSpec.XVar] = xv;
+                    vars[mapSpec.YVar] = yv;
+                    if (mapSpec.FollowVar != null) vars[mapSpec.FollowVar] = yv + follow;
+                    double v = sp.F(vars);
+                    Color c = mapSpec.Beyond;
+                    for (int z = 0; z < mapSpec.Zones.Count; z++)
+                        if (v < mapSpec.Zones[z].UpTo) { c = mapSpec.Zones[z].Color; break; }
+                    using (var b = new SolidBrush(c))
+                        g.FillRectangle(b, plot.X + px, plot.Y + py,
+                            Math.Min(block, plot.Width - px), Math.Min(block, plot.Height - py));
+                }
+            }
+
+            using (var tick = new Font("Segoe UI", 7.5f))
+            {
+                for (int i = 0; i <= 8; i++)
+                {
+                    double xv = mapSpec.X0 + (mapSpec.X1 - mapSpec.X0) * (i / 8.0);
+                    int px = plot.X + (int)(plot.Width * (i / 8.0));
+                    TextRenderer.DrawText(g, Math.Round(xv).ToString(), tick, new Point(px - 8, area.Y + 6), Theme.Dim, TextFormatFlags.NoPadding);
+                    double yv = mapSpec.Y0 + (mapSpec.Y1 - mapSpec.Y0) * (i / 8.0);
+                    int py = plot.Y + (int)(plot.Height * (i / 8.0));
+                    TextRenderer.DrawText(g, Math.Round(yv).ToString(), tick, new Point(area.X + 14, py - 6), Theme.Dim, TextFormatFlags.NoPadding);
+                }
+            }
+
+            if (holdMarker2)
+            {
+                double mxv, myv;
+                var sv = SliderValues();
+                if (sv.TryGetValue(markX, out mxv) && sv.TryGetValue(markY, out myv))
+                {
+                    float fx = (float)((mxv - mapSpec.X0) / (mapSpec.X1 - mapSpec.X0));
+                    float fy = (float)((myv - mapSpec.Y0) / (mapSpec.Y1 - mapSpec.Y0));
+                    if (fx >= 0f && fx <= 1f && fy >= 0f && fy <= 1f)
+                    {
+                        int cx = plot.X + (int)(plot.Width * fx);
+                        int cy = plot.Y + (int)(plot.Height * fy);
+                        using (var pen = new Pen(Color.FromArgb(235, 255, 255, 255), 1.5f))
+                        {
+                            pen.DashStyle = DashStyle.Dash;
+                            g.DrawLine(pen, plot.X, cy, plot.Right, cy);
+                            g.DrawLine(pen, cx, plot.Y, cx, plot.Bottom);
+                        }
+                        using (var b = new SolidBrush(Color.White))
+                            g.FillRectangle(b, cx - 4, cy - 4, 8, 8);
+                    }
+                }
+            }
+        }
+
+        private void RedrawAll()
+        {
+            grid.Invalidate();
+            if (header != null) header.Invalidate();
+            if (side != null) side.Invalidate();
+        }
+    }
+
+    static class Program
+    {
+        [STAThread]
+        static void Main(string[] args)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            string path = args.Length > 0 ? args[0] : Path.Combine(baseDir, "fields\\calendar.trio");
+            if (!File.Exists(path))
+            {
+                MessageBox.Show("No field found at:\n" + path +
+                    "\n\nA substrate with nothing to hold is just an empty frame.",
+                    "Trio", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            var field = FieldParser.Parse(path);
+            var species = SpeciesHost.Read(field);
+            if (species != null) Application.Run(new SpeciesForm(field, species));
+            else Application.Run(new SubstrateForm(field));
+        }
+    }
+}

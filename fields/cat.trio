@@ -1,0 +1,65 @@
+field: cat
+
+there:   the canvas
+that:    a square, one hundred to a side, kept as a picture when it settles
+result:  the portrait — a cat, held in the store
+
+there:   the canvas, beneath all
+that:    a rounded tile of midnight, from 2,2 to 98,98
+result:  the ground — night, where cats live
+
+there:   the left of the head
+that:    a wedge of gray, at 28,42 and 34,14 and 48,34
+result:  the left ear — pricked, listening
+
+there:   the right of the head
+that:    a wedge of gray, at 72,42 and 66,14 and 52,34
+result:  the right ear — pricked, listening
+
+there:   inside the left ear
+that:    a wedge of pink, at 32,38 and 35,22 and 43,33
+result:  the left hollow — the soft inside
+
+there:   inside the right ear
+that:    a wedge of pink, at 68,38 and 65,22 and 57,33
+result:  the right hollow — the soft inside
+
+there:   the middle of the canvas
+that:    a disc of gray at 50,58, spanning 46
+result:  the head — round and unbothered
+
+there:   the face
+that:    a disc of gold at 41,53, spanning 9
+result:  the left eye — lamplight
+
+there:   the face
+that:    a disc of gold at 59,53, spanning 9
+result:  the right eye — lamplight
+
+there:   within the left eye
+that:    a disc of black at 41,53, spanning 4
+result:  the left pupil — the narrow dark
+
+there:   within the right eye
+that:    a disc of black at 59,53, spanning 4
+result:  the right pupil — the narrow dark
+
+there:   the face, centered
+that:    a wedge of pink, at 46,62 and 54,62 and 50,67
+result:  the nose — pink, exact
+
+there:   the left cheek
+that:    a rounded bar of white, from 12,60 to 34,61
+result:  whisker one
+
+there:   the left cheek
+that:    a rounded bar of white, from 14,66 to 34,67
+result:  whisker two
+
+there:   the right cheek
+that:    a rounded bar of white, from 66,60 to 88,61
+result:  whisker three
+
+there:   the right cheek
+that:    a rounded bar of white, from 66,66 to 86,67
+result:  whisker four

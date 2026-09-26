@@ -1,0 +1,25 @@
+field: mix
+
+there:   the workspace
+that:    two lanes of sound, mixed to the speakers
+result:  the mix — two voices as one
+
+there:   the first lane
+that:    a slider named one — Lane one, from 0 to 100 %, starting at 70
+result:  one — how loud the first lane sings
+
+there:   the second lane
+that:    a slider named two — Lane two, from 0 to 100 %, starting at 70
+result:  two — how loud the second lane sings
+
+there:   the first lane
+that:    a slider named ha — Pitch A, from 110 to 880 Hz, starting at 220
+result:  ha — the first lane's note
+
+there:   the second lane
+that:    a slider named hb — Pitch B, from 110 to 880 Hz, starting at 330
+result:  hb — the second lane's note
+
+there:   the speakers
+that:    both lanes sounding together while play is held
+result:  the sounding — the blend heard whole

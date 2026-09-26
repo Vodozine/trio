@@ -1,0 +1,25 @@
+field: spring
+
+there:   the workspace
+that:    a mass on a spring, gravity pulling, the spring pulling back
+result:  the lab — oscillation you can see
+
+there:   the mass
+that:    following the hand while held, flying free when released
+result:  the mass — yours until let go
+
+there:   above the lab
+that:    a slider named k — Stiffness, from 10 to 200 N/m, starting at 80
+result:  k — how hard the spring pulls
+
+there:   above the lab
+that:    a slider named d — Damping, from 0 to 20, starting at 2
+result:  d — how quickly the ringing dies
+
+there:   the corner of the eye
+that:    the stretch and the speed, written plainly
+result:  the reading — the mass as numbers
+
+there:   the corner of the eye, upper right
+that:    a hand-hold beginning the rest anew
+result:  the again — a still spring

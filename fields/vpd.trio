@@ -1,0 +1,29 @@
+field: vpd
+
+there:   above the map, in a row
+that:    a slider named rh — Air RH, from 10 to 100 %, starting at 50
+result:  rh — the moisture of the air, in the hand
+
+there:   above the map, in a row
+that:    a slider named air — Air Temp, from 5 to 45 °C, starting at 25
+result:  air — the warmth of the air, in the hand
+
+there:   above the map, in a row
+that:    a slider named leaf — Leaf Temp, from 5 to 45 °C, starting at 23
+result:  leaf — the warmth of the leaf, in the hand
+
+there:   the store
+that:    a shaper of air, leaf, rh — 0.61078*exp(17.27*leaf/(leaf+237.3)) - 0.61078*exp(17.27*air/(air+237.3))*rh/100
+result:  [vpd] — the pull of dry air on a leaf, in kPa
+
+there:   the corner of the eye, beside the sliders
+that:    the number [vpd], written large and always current
+result:  the readout — the present pull
+
+there:   the wide remain of the workspace
+that:    a map of [vpd] — rh across from 100 to 10, air down from 5 to 45, leaf following air, painted blue below 0.4, teal to 0.8, green to 1.2, yellow to 1.6, red beyond
+result:  the map — every weather at once, the healthy band plain to see
+
+there:   the map
+that:    a crosshair standing where rh and air stand now
+result:  the marker — you are here

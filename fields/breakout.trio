@@ -1,0 +1,29 @@
+field: breakout
+
+there:   the workspace
+that:    a wall of bricks above a paddle and a ball
+result:  the wall — standing until struck
+
+there:   the ground of the court
+that:    the paddle following the hand along the ground
+result:  the paddle — the last line
+
+there:   the court
+that:    the ball bouncing off paddle, walls, and bricks
+result:  the ball — rebounds as proof
+
+there:   every brick
+that:    vanishing when struck
+result:  the breaking — hits that count
+
+there:   the round
+that:    three lives, the ball returning until they are gone
+result:  the lives — three chances
+
+there:   the corner of the eye
+that:    the count of bricks and lives, written plainly
+result:  the score — how the wall stands
+
+there:   the corner of the eye, upper right
+that:    a hand-hold beginning the wall anew
+result:  the again — a new wall

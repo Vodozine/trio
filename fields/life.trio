@@ -1,0 +1,21 @@
+field: life
+
+there:   the workspace
+that:    a grid of cells living by their neighbors
+result:  the grid — life as local law
+
+there:   each cell
+that:    alive with two or three neighbors, born with three, else empty
+result:  the law — Conway's rule, held
+
+there:   under the hand
+that:    a tap flipping a cell, a drag painting life
+result:  the seeding — the hand as genesis
+
+there:   above the grid
+that:    hand-holds — running, stepping once, sweeping empty, scattering life
+result:  the clock — time on demand
+
+there:   the corner of the eye
+that:    the count of living cells and the generation, written plainly
+result:  the census — how many live now
