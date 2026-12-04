@@ -1,0 +1,11 @@
+/dist/
+/artifacts/
+/.vodo/
+/store/*
+!/store/icon.ico
+!/store/icon.png
+/tests/cut/evidence/
+.env
+.env.*
+*.pem
+*.key

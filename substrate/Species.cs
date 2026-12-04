@@ -69,7 +69,11 @@ namespace Trio
         };
 
         public static ISpecies Read(List<Intention> field)
+        { return Read(field, FieldParser.SourcePath(field)); }
+
+        public static ISpecies Read(List<Intention> field, string sourcePath)
         {
+            if (CutSpecies.IsCut(field)) return new CutSpecies(field, sourcePath);
             foreach (var s in All) if (s.Claims(field)) return s;
             return null;
         }
@@ -205,7 +209,7 @@ namespace Trio
     {
         public SpeciesForm(List<Intention> field, ISpecies species)
         {
-            Text = "Trio — " + FieldParser.FieldName;
+            Text = "Trio — " + FieldParser.NameOf(field);
             try
             {
                 string face = Path.Combine(TrioPaths.BaseDir, "store\\icon.ico");
@@ -245,6 +249,8 @@ namespace Trio
                 sb.Append("  ·  not holdable by this substrate: " + string.Join(", ", names.ToArray()));
             }
             status.Text = sb.ToString();
+            if (species is CutSpecies)
+                status.Text = "cut composition loaded — see Checks for model and named promises; loading is not output verification.";
 
             Control body = species.Build();
             body.Dock = DockStyle.Fill;

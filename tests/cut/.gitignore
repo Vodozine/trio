@@ -1,0 +1,5 @@
+fixtures/*.mp4
+fixtures/*.wav
+fixtures/manifest.json
+__pycache__/
+output/

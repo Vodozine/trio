@@ -1,0 +1,73 @@
+field: cut — layers
+
+where global:
+  ground  = track "v1"
+  floater = track "v2"
+  words   = track "t1"
+end where
+
+there:   the cutting room
+that:    cut version=1 width=1920 height=1080 fps=30/1 audio-rate=48000
+result:  promise name="duration" metric=duration-frames expected=120 tolerance=0
+
+there:   the shelf
+that:    asset id="a" path="../tests/cut/fixtures/a.mp4" kind=video
+result:  asset "a" — the wide shot on the shelf
+
+there:   the shelf
+that:    asset id="b" path="../tests/cut/fixtures/b.mp4" kind=video
+result:  asset "b" — the small window on the shelf
+
+there:   the shelf
+that:    asset id="dialogue" path="../tests/cut/fixtures/dialogue.wav" kind=audio
+result:  asset "dialogue" — the spoken line on the shelf
+
+there:   the shelf
+that:    asset id="music" path="../tests/cut/fixtures/music.wav" kind=audio
+result:  asset "music" — the bed beneath everything
+
+there:   ground
+that:    track id="v1" kind=video order=0 muted=false
+result:  lane "v1" — the ground picture
+
+there:   floater
+that:    track id="v2" kind=video order=1 muted=false
+result:  lane "v2" — the floating picture above it
+
+there:   words
+that:    track id="t1" kind=title order=2 muted=false
+result:  lane "t1" — words over everything
+
+there:   the lanes
+that:    track id="a1" kind=audio order=0 muted=false
+result:  lane "a1" — the spoken lane
+
+there:   the lanes
+that:    track id="a2" kind=audio order=1 muted=false
+result:  lane "a2" — the music lane
+
+where:
+  me = clip "base" in ground
+end where
+there:   me
+that:    clip id="base" track="v1" asset="a" start=0 in=0 length=120 link="pair"
+result:  clip "base" — the wide shot, four seconds, tied to its voice
+
+where:
+  me = clip "window" in floater
+end where
+there:   me
+that:    clip id="window" track="v2" asset="b" start=30 in=0 length=60 opacity=0.85 scale=0.4 x=480 y=-240 fade-in=10 fade-out=10
+result:  clip "window" — the second reel, small and high in the corner
+
+there:   lane "t1"
+that:    clip id="caption" track="t1" asset="" text="cut — a field of frames" start=0 in=0 length=60 fade-in=10 fade-out=10
+result:  clip "caption" — words that arrive and leave gently
+
+there:   lane "a1"
+that:    clip id="voice" track="a1" asset="dialogue" start=0 in=0 length=120 gain=1 link="pair"
+result:  clip "voice" — the spoken line, tied to its picture
+
+there:   lane "a2"
+that:    clip id="bed" track="a2" asset="music" start=0 in=0 length=120 gain=0.35 fade-in=20 fade-out=20
+result:  clip "bed" — the music low beneath the voice

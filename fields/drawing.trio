@@ -1,0 +1,25 @@
+field: drawing
+
+there:   the canvas
+that:    a square, one hundred to a side, holding a drawing as time runs
+result:  the drawing — spoken marks with a traveling accent
+
+there:   the canvas
+that:    a rounded tile of midnight, from 2,2 to 98,98, with radius 8
+result:  [ground] — a dark face for the drawing
+
+there:   the canvas, above [ground]
+that:    a rounded bar of purple, from 20,12 to 55,15, with radius 1.5, washing into teal across
+result:  [heading] — the two inks meeting
+
+there:   the canvas, above [ground]
+that:    a stroke of teal through 50,22 and 78,50 and 50,78 and 22,50, closed, with width 1.2, at 80 percent strength, washing into purple down
+result:  [orbit] — four straight sides, spoken in the field
+
+there:   the canvas, above [orbit]
+that:    a wedge of coral, at 45,42 and 58,50 and 45,58
+result:  [heart] — a still sign inside the orbit
+
+there:   the canvas, above [heart]
+that:    a disc of gold spanning 5, traveling [orbit] at 18 hundredths per second
+result:  [accent] — a steady traveler around the spoken stroke

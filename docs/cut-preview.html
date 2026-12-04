@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>cut — Windows editor preview</title>
+<style>
+body{margin:0;background:#12161c;color:#e9eef5;font:16px/1.6 system-ui,Segoe UI,sans-serif}main{max-width:1180px;margin:auto;padding:36px 24px}h1{font-size:42px;margin:0;letter-spacing:-1px}p{max-width:850px;color:#b9c5d5}figure{margin:28px 0}img{display:block;width:100%;height:auto;border:1px solid #465064;border-radius:6px}figcaption{margin-top:10px;color:#a5b3c6;font-size:13px}code{background:#242c38;padding:4px 9px;border-radius:5px;color:#e4f0ff}a{color:#8dbbff}.tag{font-size:12px;text-transform:uppercase;letter-spacing:2px;color:#92c3d8}
+</style>
+<main>
+<div class="tag">Trio · Native Windows application</div><h1>cut</h1>
+<p>A field-driven video editor with a media bin, composition preview, multitrack timeline, inspector and named checks.</p>
+<p>Launch the actual app: <code>dist\cut\launch-cut.cmd</code><br>Inside the package: <code>launch-cut.cmd</code>. This page is a static screenshot preview, not the running editor.</p>
+<figure><img src="cut-preview.png" alt="Actual cut window with four fixture assets, a red decoded composition preview, video and audio timeline lanes, inspector and result checks"><figcaption>Genuine native-host screenshot, copied unchanged from the UI owner's host-fixed.png capture (26 September 2026, 00:56 UTC). No mockup or generated UI. The red image is the decoded opening fixture frame.</figcaption></figure>
+<p>Requires Windows .NET Framework and matching FFmpeg/ffprobe on PATH or in <code>tools\cut-media</code> beside Trio.exe. Backend binaries are not included.</p>
+<p>Automated checks and decoded exports are verified separately from native-input and physical audio/display synchronization. See <a href="CUT-STATUS.md">current status</a> and <a href="CUT-RUN.md">build/run evidence</a> for the exact limits.</p>
+</main></html>

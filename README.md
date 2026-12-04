@@ -15,7 +15,8 @@ This folder is the first living test:
   as the workspace, a folder (`store/`) as the store, the mouse as the hand.
 - `build.cmd` — compiles `Trio.exe` using the C# compiler that ships inside
   every Windows (`%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`).
-  No installs, no SDK, no web engine. One small native .exe.
+  No SDK or web engine required for compilation. A Windows .NET Framework .exe.
+  The cut media editor additionally needs FFmpeg and ffprobe at runtime.
 
 ## Run
 
@@ -41,6 +42,43 @@ This substrate's vocabulary is bootstrap-sized (a handful of nouns). The
 language above it is the permanent part; substrates grow, fields never
 need retargeting.
 
+## Glass, spoken drawing and static glow
+
+`Trio.exe fields\glass.trio` holds a card with spoken radius, see-through ink,
+and a two-ink linear wash. The static picture is kept in `store\glass.png`
+and `store\glass.ico`.
+
+`Trio.exe fields\drawing.trio` holds a drawing made from the four picture
+shapes and a straight, closed stroke. A gold disc travels the stroke at its
+declared speed. Marks live in the field; this window needs no mouse drawing.
+
+`Trio.exe fields\glow.trio` holds four still lights above one midnight ground:
+a white disc, a white rounded bar, a coral tile and a gold wedge, each with a
+named halo spoken as `, with a halo of teal extending 9 hundredths at 70 percent
+strength`. The light fades outward from the filled silhouette by a finite
+quadratic — rounded ends stay round, the wedge lights its edges and tips — and
+reaches zero at the declared extent. The picture is kept in `store\glow.png`
+and `store\glow.ico`. Nothing moves and no timer runs.
+
+All three use the callable holder and painter in `substrate/Picture.cs`.
+Unsupported clauses, oversized halos and unresolved overlaps are named in the
+honesty strip rather than quietly dropped or cropped. See
+[PICTURES](docs/PICTURES.md) for the shared API, exact halo syntax, checks, and
+limits. The test run below writes a local preview page beside its own images at
+`artifacts\pictures\checks\index.html`; `docs/pictures-preview.html` is the
+template it copies, and shows nothing on its own.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-pictures.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-glow-contract.ps1
+```
+
+The first runs 101 picture checks; the second runs 71 independent glow-contract
+checks written against the written contract rather than the implementation.
+Both pass on the current sources. Independent review of this delivery and a
+rebuilt `Trio.exe` for it are still outstanding, so the executable in this
+folder is not yet the glow build.
+
 ## Matter experiment: sand and water
 
 Run `Trio.exe fields\sand.trio` for the shared sand-and-fluid bed.
@@ -60,12 +98,11 @@ levels. Contents live only for this session. Resizing preserves the bed.
 To run the deterministic physics and recognition checks:
 
 ```powershell
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:exe /main:MatterTests /out:tests\MatterTests.exe substrate\Substrate.cs substrate\Matter.cs tests\MatterTests.cs
-.\tests\MatterTests.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/cut-media/test-host.ps1
 ```
 
 
-## Twenty species (15 September 2026)
+## Twenty original species (15 September 2026)
 
 Each is a field in `fields\` plus a take-out module. Open the catalog:
 
@@ -108,6 +145,42 @@ New species are claimed by `SpeciesHost` in `substrate\Species.cs`. Calendar, vp
 To run the species checks:
 
 ```powershell
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:exe /main:SpeciesTests /out:tests\SpeciesTests.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll substrate\*.cs tests\SpeciesTests.cs
-.\tests\SpeciesTests.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/cut-media/test-host.ps1
 ```
+
+## cut: field-driven video editing
+
+`cut` adds a Windows desktop editor whose `.trio` files describe assets, tracks,
+source ranges, clips, titles, transforms, fades, links and named promises.
+Preview, prepared playback and export interpret the same composition. Existing
+apps and their fields remain available.
+
+```powershell
+build.cmd
+python tests/cut/generate_fixtures.py
+.\Trio.exe fields\cut-layers.trio
+```
+
+Install matching FFmpeg and ffprobe on PATH before generating fixtures or using
+media operations. The tested backend is FFmpeg 8.1.2 with libx264/AAC. Python is
+needed for fixture generation and verification, not for editing. Alternative
+examples are `cut-first.trio` and `cut-broken.trio`; the latter deliberately names
+an unmet duration promise. Loading a field does not certify its rendered output.
+
+Create the local runtime package with:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/package-cut.ps1
+.\dist\cut\launch-cut.cmd
+```
+
+The package includes Trio.exe, fields and generated synthetic fixtures. It copies
+no personal store and redistributes no FFmpeg binary. See [CUT-RUN](docs/CUT-RUN.md)
+for prerequisites, evidence and remaining release gates, [CUT-LANGUAGE](docs/CUT-LANGUAGE.md)
+for field semantics, and [CUT-MEDIA](docs/CUT-MEDIA.md) for media/licensing bounds.
+This is a bounded 1080p SDR editor; the verification documents distinguish passing
+automated checks from pending desktop interaction and playback measurements.
+
+For the concise handoff, see [CUT-STATUS](docs/CUT-STATUS.md). The local
+[screenshot preview](docs/cut-preview.html) shows the genuine native editor;
+run `dist\cut\launch-cut.cmd` to use the application itself.

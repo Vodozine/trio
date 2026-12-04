@@ -1,0 +1,50 @@
+field: cut — first cut
+
+where global:
+  room    = workspace
+  picture = track "v1"
+  sound   = track "a1"
+end where
+
+there:   room
+that:    cut version=1 width=1920 height=1080 fps=30/1 audio-rate=48000
+result:  promise name="duration" metric=duration-frames expected=165 tolerance=0
+
+there:   the shelf
+that:    asset id="a" path="../tests/cut/fixtures/a.mp4" kind=video
+result:  asset "a" — the first reel on the shelf
+
+there:   the shelf
+that:    asset id="b" path="../tests/cut/fixtures/b.mp4" kind=video
+result:  asset "b" — the second reel on the shelf
+
+there:   the shelf
+that:    asset id="dialogue" path="../tests/cut/fixtures/dialogue.wav" kind=audio
+result:  asset "dialogue" — the spoken line on the shelf
+
+there:   picture
+that:    track id="v1" kind=video order=0 muted=false
+result:  lane "v1" — the one picture lane
+
+there:   sound
+that:    track id="a1" kind=audio order=0 muted=false
+result:  lane "a1" — the one sound lane
+
+where:
+  me = clip "c1" in picture
+end where
+there:   me
+that:    clip id="c1" track="v1" asset="a" start=0 in=0 length=90 fade-out=15
+result:  clip "c1" — the first reel, three seconds, easing out
+
+there:   lane "v1"
+that:    clip id="c2" track="v1" asset="b" start=75 in=0 length=90 fade-in=15
+result:  clip "c2" — the second reel, easing in over the first: a dissolve
+
+where:
+  voice = clip "c3" in sound
+end where
+there:   voice
+that:    clip id="c3" track="a1" asset="dialogue" start=0 in=0 length=120 gain=0.8 fade-out=30
+result:  clip "c3" — the spoken line, four seconds of source, settling to silence
+         before the second reel ends

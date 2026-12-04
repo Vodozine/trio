@@ -1,0 +1,22 @@
+field: cut — a promise it cannot keep
+
+where global:
+  reel = clip "c1"
+end where
+
+there:   the cutting room
+that:    cut version=1 width=1920 height=1080 fps=30/1 audio-rate=48000
+result:  promise name="two-seconds" metric=duration-frames expected=60 tolerance=0
+
+there:   the shelf
+that:    asset id="a" path="../tests/cut/fixtures/a.mp4" kind=video
+result:  asset "a" — the only reel on the shelf
+
+there:   the lanes
+that:    track id="v1" kind=video order=0 muted=false
+result:  lane "v1" — the one picture lane
+
+there:   reel
+that:    clip id="c1" track="v1" asset="a" start=0 in=0 length=90
+result:  clip "c1" — three seconds where two were promised: the check
+         "two-seconds" must come back unmet, and say so by name

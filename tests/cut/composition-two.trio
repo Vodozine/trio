@@ -1,0 +1,29 @@
+field: distinct rational composition
+
+there: the workspace
+that: cut version=1 width=1920 height=1080 fps=30000/1001 audio-rate=48000
+result: promise name="deliberately unmet second composition" metric=duration-frames expected=99 tolerance=0
+
+there: the assets
+that: asset id="blue" path="fixtures/b.mp4" kind=video
+
+there: the assets
+that: asset id="voice" path="fixtures/dialogue.wav" kind=audio
+
+there: the picture lane
+that: track id="video" kind=video order=0 muted=false
+
+there: the sound lane
+that: track id="audio" kind=audio order=1 muted=false
+
+there: the titles
+that: track id="titles" kind=title order=2 muted=false
+
+there: the picture
+that: clip id="blue-picture" track="video" asset="blue" start=7 in=15 length=53 fade-in=5 fade-out=8 gain=1 opacity=0.75 x=-40 y=20 scale=0.8 link="linked" text=""
+
+there: the sound
+that: clip id="voice-clip" track="audio" asset="voice" start=7 in=15 length=53 fade-in=5 fade-out=8 gain=0.3 opacity=1 x=0 y=0 scale=1 link="linked" text=""
+
+there: the title
+that: clip id="caption" track="titles" asset="" start=10 in=0 length=20 fade-in=2 fade-out=3 gain=1 opacity=0.8 x=15 y=30 scale=1 link="" text="A \"quote\" and \\ path\nsecond line"

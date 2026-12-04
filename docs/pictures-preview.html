@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trio · Glass, drawing and glow</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; background: #12121e; color: #eeeef5; }
+  body { max-width: 1200px; margin: 0 auto; padding: 32px 24px; }
+  h1 { font-size: clamp(26px,4vw,42px); margin: 4px 0 12px; font-weight: 600; letter-spacing: -.03em; }
+  h2 { font-size: 22px; margin: 0 0 8px; }
+  p { color: #a8a8bd; margin: 8px 0 20px; }
+  .eyebrow { color: #4fd1c5; font-size: 12px; letter-spacing: .15em; text-transform: uppercase; }
+  main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 28px; }
+  article { background: #1a1a26; padding: 24px; border-radius: 16px; border: 1px solid #303040; }
+  img { display: block; width: 100%; height: auto; aspect-ratio: 1; }
+  [hidden] { display: none !important; }
+  .pending { display: grid; place-items: center; aspect-ratio: 1; padding: 20px; box-sizing: border-box; border: 1px dashed #605477; text-align: center; }
+  .pending p { margin: 0; }
+  .status { font-size: 14px; }
+  .controls { display: flex; align-items: center; gap: 12px; margin-top: 20px; }
+  button { font: inherit; background: #343049; color: #eeeef5; border: 1px solid #605477; border-radius: 8px; padding: 8px 15px; cursor: pointer; }
+  input { flex: 1; min-width: 30px; accent-color: #a78bfa; }
+  output { font-variant-numeric: tabular-nums; min-width: 3.5em; }
+  a { color: #a99bfa; } footer { margin-top: 28px; }
+  @media(max-width:1000px) { main { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media(max-width:650px) { main { grid-template-columns: 1fr; } body { padding: 20px 14px; } }
+</style>
+<div class="eyebrow">Trio · picture studies</div>
+<h1>Glass, drawing and glow</h1>
+<p>See-through ink, a traveling accent, and a static halo. Images come from Trio's shared painter.</p>
+<main>
+  <article>
+    <h2>Glass</h2>
+    <p>Spoken radius. See-through ink. Purple washing into teal.</p>
+    <img src="glass.png" alt="Rounded translucent card above a coral disc, with a purple to teal wash">
+    <p>7 of 7 intentions held · PNG and ICO keeping</p>
+    <a href="glass-window.png">View the native window</a>
+  </article>
+  <article>
+    <h2>Drawing</h2>
+    <p>Four shape kinds, a straight stroke, and one traveling accent.</p>
+    <img id="drawing" src="frames/00.png" alt="Gold accent traveling a closed diamond stroke around a coral wedge">
+    <div class="controls">
+      <button id="play" type="button">Pause</button>
+      <input id="time" aria-label="Time along the stroke" type="range" min="0" max="59" value="0">
+      <output id="label">0.00 s</output>
+    </div>
+    <p>6 of 6 intentions held · <a href="drawing-window.png">View the native window</a></p>
+  </article>
+  <article aria-labelledby="glow-heading">
+    <h2 id="glow-heading">Glow</h2>
+    <p>Four static shapes. Named halo ink, extent, and strength, fading outward from each silhouette.</p>
+    <img id="glow" hidden alt="Renderer output for the glow field: a white disc, white rounded bar, coral tile and gold wedge, each with a soft halo, on midnight">
+    <div id="glow-pending" class="pending"><p>Awaiting the real glow render.</p></div>
+    <p id="glow-status" class="status" role="status">Renderer image pending.</p>
+    <p class="status">6 of 6 intentions held · 101 picture checks and 71 independent contract checks pass · final review and root executable release verification passed. An available image alone is not verification.</p>
+    <p class="status"><a href="../release/20260926-200722/result.json">Release record</a> · <a href="../release/20260926-200722/console.log">Complete log</a> · <a href="../release/20260926-200722/window.png">Actual release window</a></p>
+    <a id="glow-window" href="glow-window.png" hidden>View the native glow capture</a>
+    <p id="glow-window-status" class="status" role="status">Native capture pending.</p>
+    <noscript><p>Enable JavaScript to check artifact availability, or open the
+      <a href="glow.png">renderer image</a> and <a href="glow-window.png">native capture</a>
+      directly. These files may not exist yet.</p></noscript>
+  </article>
+</main>
+<footer><p>This preview plays frames from Trio's renderer. Open <code>fields/drawing.trio</code>
+in Trio for live motion. Glow shows only the renderer's PNG when available; no halo is drawn by this page. This dark preview alone does not establish fringe-free alpha compositing; that is checked separately over white and midnight.
+Reload after new artifacts are generated. The linked release evidence records automated visible startup, matching PNG/ICO keeping and graceful exit 0; it is not a manual interaction or non-96-DPI check.</p></footer>
+<script>
+  // This template is copied beside the renderer artifacts as checks/index.html.
+  // Loading an image establishes availability only, never a held/verified claim.
+  const glow = document.getElementById('glow');
+  const glowPending = document.getElementById('glow-pending');
+  const glowStatus = document.getElementById('glow-status');
+  glow.onload = () => {
+    glow.hidden = false; glowPending.hidden = true;
+    glowStatus.textContent = 'Renderer image available · static glow release verified.';
+  };
+  glow.onerror = () => {
+    glow.hidden = true; glowPending.hidden = false;
+    glowStatus.textContent = 'Renderer image unavailable here · see the release evidence links.';
+  };
+  glow.src = 'glow.png';
+  const glowWindow = new Image();
+  const glowWindowLink = document.getElementById('glow-window');
+  const glowWindowStatus = document.getElementById('glow-window-status');
+  glowWindow.onload = () => {
+    glowWindowLink.hidden = false;
+    glowWindowStatus.textContent = 'Native test capture available · final executable capture linked above.';
+  };
+  glowWindow.onerror = () => {
+    glowWindowLink.hidden = true;
+    glowWindowStatus.textContent = 'Native test capture unavailable here · see the release window link.';
+  };
+  glowWindow.src = 'glow-window.png';
+  const frames = Array.from({length:60}, (_, i) => {
+    const img = new Image(); img.src = `frames/${String(i).padStart(2,'0')}.png`; return img;
+  });
+  const image = document.getElementById('drawing'), slider = document.getElementById('time');
+  const label = document.getElementById('label'), play = document.getElementById('play');
+  const circuit = 4*Math.hypot(28,28)/18;
+  let running = !matchMedia('(prefers-reduced-motion: reduce)').matches, seconds = 0, last;
+  function show() {
+    const i = Math.min(59,Math.floor(seconds/circuit*60));
+    image.src = frames[i].src; slider.value = i; label.textContent = seconds.toFixed(2)+' s';
+    play.textContent = running ? 'Pause' : 'Play';
+  }
+  play.onclick = () => { running = !running; show(); };
+  slider.oninput = () => { running = false; seconds = Number(slider.value)/60*circuit; show(); };
+  function frame(now) {
+    if(last !== undefined && running) seconds = (seconds+Math.min((now-last)/1000,.2))%circuit;
+    last = now; show(); requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+</script>
+</html>

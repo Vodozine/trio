@@ -1,0 +1,41 @@
+field: independent export
+
+there: the workspace
+that: cut version=1 width=1920 height=1080 fps=30/1 audio-rate=48000
+result: promise name="ninety frames" metric=duration-frames expected=90 tolerance=0
+
+there: the assets
+that: asset id="a" path="fixtures/a.mp4" kind=video
+
+there: the assets
+that: asset id="b" path="fixtures/b.mp4" kind=video
+
+there: the assets
+that: asset id="dialogue" path="fixtures/dialogue.wav" kind=audio
+
+there: the assets
+that: asset id="music" path="fixtures/music.wav" kind=audio
+
+there: the tracks
+that: track id="v1" kind=video order=0 muted=false
+
+there: the tracks
+that: track id="v2" kind=video order=1 muted=false
+
+there: the tracks
+that: track id="dialogue" kind=audio order=2 muted=false
+
+there: the tracks
+that: track id="music" kind=audio order=3 muted=false
+
+there: the clips
+that: clip id="picture" track="v1" asset="a" start=0 in=0 length=90 fade-in=0 fade-out=0 gain=1 opacity=1 x=0 y=0 scale=1 link="" text=""
+
+there: the clips
+that: clip id="overlay" track="v2" asset="b" start=45 in=0 length=30 fade-in=0 fade-out=0 gain=1 opacity=0.5 x=0 y=0 scale=0.5 link="" text=""
+
+there: the clips
+that: clip id="speech" track="dialogue" asset="dialogue" start=0 in=0 length=90 fade-in=0 fade-out=0 gain=0.5 opacity=1 x=0 y=0 scale=1 link="" text=""
+
+there: the clips
+that: clip id="score" track="music" asset="music" start=0 in=0 length=90 fade-in=0 fade-out=0 gain=0.25 opacity=1 x=0 y=0 scale=1 link="" text=""

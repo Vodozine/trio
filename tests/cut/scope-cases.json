@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "feature": "global and per-block local where declarations",
+  "state": "pending-contract",
+  "authority": ".vodo/team/WHERE-CONTRACT.md",
+  "missing_contract_details": [
+    "Declaration and reference grammar, supported place forms, and block identity",
+    "Global/local visibility and precedence rules",
+    "Public model representation and parser/resolver diagnostics",
+    "Serialization rules preserving declarations and there binding through edits"
+  ],
+  "cases": [
+    {"id":"global-shared", "setup":"Two blocks reference one global place", "assert":"Both bind to the same actual target; exactly one target track exists"},
+    {"id":"local-isolation", "setup":"Declare a local only in block A and refer to that name from block B without a global", "assert":"Named dangling/unresolved error for B; A's declaration must not satisfy B"},
+    {"id":"same-local-name", "setup":"Blocks A and B each declare the same local name for different targets", "assert":"Both valid; each resolves its own target without conflict or duplicate materialization"},
+    {"id":"binding-target", "setup":"Two different local declarations and their there references", "assert":"Resolved clip TrackId and actual preview/export placement agree with each declaration"},
+    {"id":"repeated-reference", "setup":"Several clauses reference the same declared place", "assert":"Exactly one target track, multiple intended clips, no accidental duplicate tracks"},
+    {"id":"conflicting-global", "setup":"Conflicting declarations of one global name", "assert":"Error identifies the conflicting name and declaration scope; no silent last-writer result"},
+    {"id":"conflicting-local", "setup":"Conflicting declarations of one local name within one block", "assert":"Error identifies name and block; repeated names in separate blocks remain valid"},
+    {"id":"dangling", "setup":"Reference an undeclared name", "assert":"Error identifies the missing name and referring block"},
+    {"id":"cycle", "setup":"Self-reference and a two-name reference cycle", "assert":"Named cycle error, bounded termination, no partial successful project"},
+    {"id":"unsupported-place", "setup":"Bind a declaration to an unsupported place form", "assert":"Named unsupported-place error; never silently coerce to a default lane"},
+    {"id":"clone-history", "setup":"Clone, mutate, apply, undo, redo a scoped composition", "assert":"Declaration ownership, scope, resolution and target identity survive; no shared mutable declaration aliases"},
+    {"id":"edit-save-reopen", "setup":"Move, trim and split linked scoped clips; save and reopen from foreign cwd", "assert":"Declarations and there targets remain consistent with edited track/range state and exact composition meaning"},
+    {"id":"legacy", "setup":"Load and roundtrip cut-first, cut-layers and cut-broken", "assert":"Legacy meaning unchanged; two-seconds stays named and unmet"},
+    {"id":"scope-export-one", "setup":"New-style global/shared and local composition equivalent to independent composite oracle", "assert":"Save/reopen and decode actual export:90 frames, overlay boundaries/pixels, 440/880Hz mix and marker <=one frame"},
+    {"id":"scope-export-two", "setup":"Meaningfully different new-style rational/trimmed composition with independent block locals", "assert":"Same product engine, no field-specific C#; decode expected frame count, source trim, pixels/audio and marker <=one frame"},
+    {"id":"packaged-foreign-cwd", "setup":"Load new-style packaged fields through packaged executable from unrelated cwd", "assert":"All references resolve inside package; actual export passes independent decoder; recorded source/executable hashes match new feature"}
+  ],
+  "acceptance": "Every case is pending until executable assertions use the published contract and execute against product code. This inventory implements no resolver and is not passing evidence."
+}

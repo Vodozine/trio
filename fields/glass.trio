@@ -1,0 +1,29 @@
+field: glass
+
+there:   the canvas
+that:    a square, one hundred to a side, kept as a picture when it settles
+result:  the glass card — a picture held in the store
+
+there:   the canvas
+that:    a rounded tile of midnight, from 2,2 to 98,98, with radius 8
+result:  [ground] — night behind the glass
+
+there:   the canvas, above [ground]
+that:    a disc of coral at 29,35, spanning 34
+result:  [light] — color visible through the card
+
+there:   the canvas, above [light]
+that:    a rounded tile of purple, from 14,22 to 86,78, with radius 6, at half strength, washing into teal across
+result:  [card] — rounded glass carrying a see-through wash
+
+there:   the canvas, above [card]
+that:    a rounded bar of white, from 24,38 to 65,42, with radius 1, at 80 percent strength
+result:  [heading] — light held on the glass
+
+there:   the canvas, above [card]
+that:    a rounded bar of white, from 24,49 to 53,51, at half strength
+result:  [detail] — a quieter line
+
+there:   the canvas, above [card]
+that:    a wedge of gold, at 70,59 and 77,64 and 70,69, at 80 percent strength
+result:  [mark] — a small warm sign

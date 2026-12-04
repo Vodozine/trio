@@ -1,0 +1,25 @@
+field: glow
+
+there:   the canvas
+that:    a square, one hundred to a side, kept as a picture when it settles
+result:  [glow-study] — four separate lights on one night ground, kept as a still picture
+
+there:   the canvas
+that:    a rounded tile of midnight, from 2,2 to 98,98, with radius 8
+result:  [ground] — night behind four separate lights
+
+there:   the canvas, above [ground]
+that:    a disc of white at 26,32, spanning 12, with a halo of teal extending 9 hundredths at 70 percent strength
+result:  [beacon] — teal light falling smoothly away from a white core
+
+there:   the canvas, above [ground]
+that:    a rounded bar of white, from 54,28 to 78,34, with radius 3, with a halo of purple extending 7 hundredths at 60 percent strength
+result:  [signal] — purple light following the rounded ends of a bright bar
+
+there:   the canvas, above [ground]
+that:    a rounded tile of coral, from 24,65 to 36,77, with radius 3, with a halo of coral extending 7 hundredths at 60 percent strength
+result:  [badge] — warm light following four rounded corners
+
+there:   the canvas, above [ground]
+that:    a wedge of gold, at 58,59 and 76,71 and 58,79, with a halo of gold extending 6 hundredths at 60 percent strength
+result:  [pointer] — gold light following three straight edges and their tips

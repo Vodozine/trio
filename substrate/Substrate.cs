@@ -42,15 +42,29 @@ namespace Trio
     static class FieldParser
     {
         public static string FieldName = "field";
+        sealed class Source { public string Path, Name; }
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<List<Intention>, Source> Sources =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<List<Intention>, Source>();
+        public static string SourcePath(List<Intention> field) { Source source; return Sources.TryGetValue(field, out source) ? source.Path : null; }
+        public static string NameOf(List<Intention> field) { Source source; return Sources.TryGetValue(field, out source) ? source.Name : "field"; }
 
         public static List<Intention> Parse(string path)
         {
+            path = Path.GetFullPath(path);
+            FieldName = "field";
             var field = new List<Intention>();
             Intention cur = null;
+            bool inWhere = false;
             foreach (string raw in File.ReadAllLines(path))
             {
                 string line = raw.Trim();
                 if (line.Length == 0) continue;
+                // where sections (named places, cut fields) are not clause text
+                // for any species; CutField.Load reads them with full fidelity.
+                if (line.Equals("end where", StringComparison.OrdinalIgnoreCase)) { inWhere = false; continue; }
+                if (line.Equals("where:", StringComparison.OrdinalIgnoreCase)
+                    || line.Equals("where global:", StringComparison.OrdinalIgnoreCase)) { inWhere = true; continue; }
+                if (inWhere) continue;
                 if (line.StartsWith("field:", StringComparison.OrdinalIgnoreCase))
                     FieldParser.FieldName = line.Substring(6).Trim();
                 else if (line.StartsWith("there:", StringComparison.OrdinalIgnoreCase))
@@ -70,6 +84,7 @@ namespace Trio
                     else cur.There += " " + line;
                 }
             }
+            Sources.Add(field, new Source { Path = path, Name = FieldName });
             return field;
         }
     }
@@ -307,10 +322,24 @@ namespace Trio
 
     class ShapeSpec
     {
-        public int Kind;              // 0 tile, 1 bar, 2 disc, 3 wedge
+        public int Kind;              // 0 tile, 1 bar, 2 disc, 3 wedge, 4 stroke
         public Color Color;
         public float X1, Y1, X2, Y2;  // disc: X1,Y1 center, X2 span
         public float X3, Y3;          // wedge: third corner
+        public float Radius = -1;    // -1 preserves the original tile/bar defaults
+        public float Strength = 1;
+        public Color Wash;
+        public bool WashDown, Modified;
+        public string Name, Above;
+        public Intention Intention;
+        public PointF[] Points;
+        public float Width, Speed;
+        public bool Closed;
+        public string Travel;
+        public ShapeSpec TravelPath;
+        public Color Halo;            // Empty = no halo
+        public float HaloExtent;      // outward reach in canvas hundredths
+        public float HaloStrength;    // peak strength in percent, independent of Strength
     }
 
     static class Inks
@@ -458,6 +487,9 @@ namespace Trio
         private Rectangle rPlayBtn, rStopBtn;
 
         private List<ShapeSpec> shapes = new List<ShapeSpec>();
+        private PictureSpec picture;
+        private Timer pictureTimer;
+        private readonly System.Diagnostics.Stopwatch pictureClock = new System.Diagnostics.Stopwatch();
         private bool holdFace;
         private MatterSpec matterSpec;
 
@@ -543,7 +575,7 @@ namespace Trio
                 return;
             }
 
-            if (shapes.Count > 0)
+            if (picture != null)
             {
                 BuildDrawing(main);
                 return;
@@ -607,6 +639,8 @@ namespace Trio
         private void Settle()
         {
             matterSpec = MatterSpec.Read(field);
+            picture = PictureSpec.Read(field);
+            if (picture != null) { shapes = picture.Shapes; holdFace = picture.Keep; }
             foreach (var it in field)
             {
                 string there = it.There.ToLowerInvariant();
@@ -618,6 +652,13 @@ namespace Trio
                 if (matterSpec != null)
                 {
                     it.Held = matterSpec.Holds(it);
+                    if (!it.Held) unheld.Add(it);
+                    continue;
+                }
+
+                if (picture != null)
+                {
+                    it.Held = picture.Holds(it);
                     if (!it.Held) unheld.Add(it);
                     continue;
                 }
@@ -718,50 +759,6 @@ namespace Trio
                 { it.Held = true; holdSounding = true; }
                 else if (that.Contains("kept as sound"))
                 { it.Held = true; holdKeeping = true; }
-                else if (that.Contains("kept as a picture"))
-                { it.Held = true; holdFace = true; }
-                else if (that.Contains("a rounded tile of") || that.Contains("a rounded bar of") || that.Contains("a disc of") || that.Contains("a wedge of"))
-                {
-                    var sh = new ShapeSpec();
-                    var cm = Regex.Match(it.That, @"(?:tile|bar|disc|wedge) of (\w+)", RegexOptions.IgnoreCase);
-                    sh.Color = Inks.Of(cm.Success ? cm.Groups[1].Value : "white");
-                    bool ok = false;
-                    if (that.Contains("a wedge of"))
-                    {
-                        var m = Regex.Match(it.That, @"at\s+(\d+)\s*,\s*(\d+)\s+and\s+(\d+)\s*,\s*(\d+)\s+and\s+(\d+)\s*,\s*(\d+)", RegexOptions.IgnoreCase);
-                        if (m.Success)
-                        {
-                            sh.Kind = 3;
-                            sh.X1 = float.Parse(m.Groups[1].Value); sh.Y1 = float.Parse(m.Groups[2].Value);
-                            sh.X2 = float.Parse(m.Groups[3].Value); sh.Y2 = float.Parse(m.Groups[4].Value);
-                            sh.X3 = float.Parse(m.Groups[5].Value); sh.Y3 = float.Parse(m.Groups[6].Value);
-                            ok = true;
-                        }
-                    }
-                    else if (that.Contains("a disc of"))
-                    {
-                        var m = Regex.Match(it.That, @"at\s+(\d+)\s*,\s*(\d+).*?spanning\s+(\d+)", RegexOptions.IgnoreCase);
-                        if (m.Success)
-                        {
-                            sh.Kind = 2;
-                            sh.X1 = float.Parse(m.Groups[1].Value); sh.Y1 = float.Parse(m.Groups[2].Value);
-                            sh.X2 = float.Parse(m.Groups[3].Value);
-                            ok = true;
-                        }
-                    }
-                    else
-                    {
-                        var m = Regex.Match(it.That, @"from\s+(\d+)\s*,\s*(\d+)\s+to\s+(\d+)\s*,\s*(\d+)", RegexOptions.IgnoreCase);
-                        if (m.Success)
-                        {
-                            sh.Kind = that.Contains("tile") ? 0 : 1;
-                            sh.X1 = float.Parse(m.Groups[1].Value); sh.Y1 = float.Parse(m.Groups[2].Value);
-                            sh.X2 = float.Parse(m.Groups[3].Value); sh.Y2 = float.Parse(m.Groups[4].Value);
-                            ok = true;
-                        }
-                    }
-                    if (ok) { shapes.Add(sh); it.Held = true; }
-                }
                 else if (that.Contains("gravity pulling"))
                 { it.Held = true; holdWorld = true; }
                 else if (that.Contains("a sling"))
@@ -823,14 +820,19 @@ namespace Trio
 
         private void BuildStatus()
         {
-            status = new Label();
-            status.Dock = DockStyle.Bottom;
-            status.Height = 24;
-            status.BackColor = Theme.StatusBg;
-            status.ForeColor = Theme.Faint;
-            status.Font = new Font("Segoe UI", 8.25f);
-            status.TextAlign = ContentAlignment.MiddleLeft;
-            status.Padding = new Padding(10, 0, 0, 0);
+            if (status == null)
+            {
+                status = new Label();
+                status.Dock = DockStyle.Bottom;
+                status.Height = 24;
+                status.BackColor = Theme.StatusBg;
+                status.ForeColor = Theme.Faint;
+                status.Font = new Font("Segoe UI", 8.25f);
+                status.TextAlign = ContentAlignment.MiddleLeft;
+                status.Padding = new Padding(10, 0, 0, 0);
+                status.AutoEllipsis = true;
+                Controls.Add(status);
+            }
 
             int holdable = field.Count - outsideOnes.Count;
             int heldCount = holdable - unheld.Count;
@@ -838,18 +840,18 @@ namespace Trio
             sb.Append(string.Format("{0} of {1} intentions held", heldCount, holdable));
             if (holdMemory) sb.Append("  ·  memory: store\\" + Path.GetFileName(storeFile));
             else if (holdKeeping) sb.Append("  ·  keeping: store\\" + FieldParser.FieldName + "-*.wav");
-            else if (holdFace) sb.Append("  ·  face kept: store\\" + FieldParser.FieldName + ".png + .ico");
+            else if (holdFace) sb.Append("  ·  face kept: store\\" + FieldParser.NameOf(field) + ".png + .ico");
             else if (holdAsking || holdGrid) sb.Append("  ·  no store held — notes live only this session");
             foreach (var it in outsideOnes)
                 sb.Append("  ·  outside, not ours to hold: “" + it.ShortName() + "”");
             if (unheld.Count > 0)
             {
                 var names = new List<string>();
-                foreach (var it in unheld) names.Add("“" + it.ShortName() + "”");
+                foreach (var it in unheld) names.Add("“" + it.ShortName() + "”" +
+                    (picture != null && picture.Unheld.ContainsKey(it) ? " (" + picture.Unheld[it] + ")" : ""));
                 sb.Append("  ·  not holdable by this substrate: " + string.Join(", ", names.ToArray()));
             }
             status.Text = sb.ToString();
-            Controls.Add(status);
         }
 
         // ---- helpers ----
@@ -1308,6 +1310,8 @@ namespace Trio
 
         private void BuildDrawing(Panel main)
         {
+            // The window belongs to the held field, not to whichever field parsed last.
+            Text = "Trio — " + FieldParser.NameOf(field);
             grid = new BufferedPanel();
             grid.Dock = DockStyle.Fill;
             grid.BackColor = Theme.Back;
@@ -1316,35 +1320,14 @@ namespace Trio
             grid.BringToFront();
 
             if (holdFace) KeepPicture();
-        }
-
-        private void DrawShapes(Graphics g, float ox, float oy, float s)
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            foreach (var sh in shapes)
+            if (picture.Animated)
             {
-                if (sh.Kind == 3)
-                {
-                    using (var b = new SolidBrush(sh.Color))
-                        g.FillPolygon(b, new PointF[] {
-                            new PointF(ox + sh.X1 * s, oy + sh.Y1 * s),
-                            new PointF(ox + sh.X2 * s, oy + sh.Y2 * s),
-                            new PointF(ox + sh.X3 * s, oy + sh.Y3 * s) });
-                }
-                else if (sh.Kind == 2)
-                {
-                    float r = sh.X2 / 2f * s;
-                    using (var b = new SolidBrush(sh.Color))
-                        g.FillEllipse(b, ox + sh.X1 * s - r, oy + sh.Y1 * s - r, r * 2, r * 2);
-                }
-                else
-                {
-                    var rect = new RectangleF(ox + sh.X1 * s, oy + sh.Y1 * s, (sh.X2 - sh.X1) * s, (sh.Y2 - sh.Y1) * s);
-                    float rad = sh.Kind == 0 ? Math.Min(rect.Width, rect.Height) * 0.22f : rect.Height / 2f;
-                    using (var path = Rounded(rect, rad))
-                    using (var b = new SolidBrush(sh.Color))
-                        g.FillPath(b, path);
-                }
+                pictureTimer = new Timer();
+                pictureTimer.Interval = 16;
+                pictureTimer.Tick += delegate { grid.Invalidate(); };
+                pictureClock.Start();
+                pictureTimer.Start();
+                Disposed += delegate { pictureTimer.Stop(); pictureTimer.Dispose(); pictureClock.Stop(); };
             }
         }
 
@@ -1357,11 +1340,12 @@ namespace Trio
             if (side < 40) return;
             float s = side / 100f;
             float ox = (w - side) / 2f, oy = (h - side) / 2f - 10;
-            DrawShapes(g, ox, oy, s);
+            double seconds = pictureClock.Elapsed.TotalSeconds;
+            PicturePainter.Draw(g, shapes, ox, oy, s, seconds);
 
             // the face at hand size, beside the large one
-            DrawShapes(g, ox + side + (w - ox - side - 48) / 2f - 16, oy + side - 72, 0.32f);
-            DrawShapes(g, ox - 90, oy + side - 40, 0.16f);
+            PicturePainter.Draw(g, shapes, ox + side + (w - ox - side - 48) / 2f - 16, oy + side - 72, 0.32f, seconds);
+            PicturePainter.Draw(g, shapes, ox - 90, oy + side - 40, 0.16f, seconds);
         }
 
         private void KeepPicture()
@@ -1370,15 +1354,10 @@ namespace Trio
             {
                 string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "store");
                 Directory.CreateDirectory(dir);
-                string png = Path.Combine(dir, FieldParser.FieldName + ".png");
-                string ico = Path.Combine(dir, FieldParser.FieldName + ".ico");
-                using (var bmp = new Bitmap(256, 256, PixelFormat.Format32bppArgb))
+                string png = Path.Combine(dir, FieldParser.NameOf(field) + ".png");
+                string ico = Path.Combine(dir, FieldParser.NameOf(field) + ".ico");
+                using (var bmp = PicturePainter.Render(picture, 256))
                 {
-                    using (var g = Graphics.FromImage(bmp))
-                    {
-                        g.Clear(Color.Transparent);
-                        DrawShapes(g, 0, 0, 2.56f);
-                    }
                     bmp.Save(png, ImageFormat.Png);
                 }
                 byte[] data = File.ReadAllBytes(png);
@@ -1395,7 +1374,11 @@ namespace Trio
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "The keeping failed — " + ex.Message, "Trio — " + FieldParser.FieldName);
+                holdFace = false;
+                picture.KeepingFailed("keeping failed: " + ex.Message);
+                foreach (var it in field)
+                    if (it.Held && !picture.Holds(it)) { it.Held = false; unheld.Add(it); }
+                BuildStatus();
             }
         }
 
@@ -2185,10 +2168,20 @@ namespace Trio
                     "Trio", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            var field = FieldParser.Parse(path);
-            var species = SpeciesHost.Read(field);
-            if (species != null) Application.Run(new SpeciesForm(field, species));
-            else Application.Run(new SubstrateForm(field));
+            try
+            {
+                path = Path.GetFullPath(path);
+                var field = FieldParser.Parse(path);
+                var species = SpeciesHost.Read(field, path);
+                if (species != null) Application.Run(new SpeciesForm(field, species));
+                else Application.Run(new SubstrateForm(field));
+            }
+            catch (Exception ex)
+            {
+                Environment.ExitCode = 1;
+                MessageBox.Show("Could not open field:\n" + path + "\n\n" + ex.Message,
+                    "Trio - field error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
     }
 }
