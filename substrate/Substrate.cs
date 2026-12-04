@@ -463,10 +463,11 @@ namespace Trio
         private List<Intention> field;
         private List<Intention> unheld = new List<Intention>();
         private List<Intention> outsideOnes = new List<Intention>();
+        private Dictionary<Intention, string> why = new Dictionary<Intention, string>();
 
         private bool holdGrid, holdToday, sundayFirst, holdHeading, holdReturning,
                      holdViews, holdPlus, holdAsking, holdMemory, holdMarks,
-                     holdMini, holdUpcoming, holdPalettes;
+                     holdMini, holdUpcoming, holdPalettes, holdYear, holdTodayLine;
 
         private List<SliderSpec> sliders = new List<SliderSpec>();
         private Dictionary<string, ShaperSpec> shapers = new Dictionary<string, ShaperSpec>();
@@ -476,6 +477,10 @@ namespace Trio
         private int activeSlider = -1;
 
         private List<string> tapeTracks = new List<string>();
+        private bool turnTaking, turnSounding;
+        private bool holdNeedle, leapTaking;
+        private Ear ear;                 // open only while the needle leaps in a taking
+        private double needleLevel;      // 0..1, the needle's swing
         private bool holdReels, holdCounter, holdTransport, holdTaking, holdSounding, holdKeeping;
         private int tapeState = 0;              // 0 idle, 1 recording, 2 playing
         private int recTrack = -1;
@@ -639,6 +644,8 @@ namespace Trio
         private void Settle()
         {
             matterSpec = MatterSpec.Read(field);
+            var days = Clause.ReadAll(field, Vocabulary.All());
+            var lanes = new SortedDictionary<int, string>();
             picture = PictureSpec.Read(field);
             if (picture != null) { shapes = picture.Shapes; holdFace = picture.Keep; }
             foreach (var it in field)
@@ -660,6 +667,24 @@ namespace Trio
                 {
                     it.Held = picture.Holds(it);
                     if (!it.Held) unheld.Add(it);
+                    continue;
+                }
+
+                // Days: nouns declared in Days.cs, read head-first, modifiers owned by their noun.
+                Reading day;
+                if (days.TryGetValue(it, out day))
+                {
+                    it.Held = day.Held;
+                    string track = null; int lane = -1;
+                    foreach (string f in day.Flags)
+                    {
+                        if (f.StartsWith("track:")) track = f.Substring(6);
+                        else if (f.StartsWith("lane:")) lane = int.Parse(f.Substring(5));
+                    }
+                    if (day.Held && track != null && lanes.ContainsKey(lane))
+                    { day.Why = "track: the " + (lane + 1) + ". lane already holds track " + lanes[lane]; it.Held = false; }
+                    if (day.Held) { foreach (string f in day.Flags) HoldWord(f); if (track != null) lanes[lane] = track; }
+                    else { unheld.Add(it); why[it] = day.Why; }
                     continue;
                 }
 
@@ -742,23 +767,6 @@ namespace Trio
                     var m = Regex.Match(it.That, @"where (\w+) and (\w+)", RegexOptions.IgnoreCase);
                     if (m.Success) { holdMarker2 = true; markX = m.Groups[1].Value.ToLowerInvariant(); markY = m.Groups[2].Value.ToLowerInvariant(); it.Held = true; }
                 }
-                else if (that.Contains("reels turning"))
-                { it.Held = true; holdReels = true; }
-                else if (that.Contains("a counter of seconds"))
-                { it.Held = true; holdCounter = true; }
-                else if (that.Contains("a track named"))
-                {
-                    var m = Regex.Match(it.That, @"a track named (\w+)", RegexOptions.IgnoreCase);
-                    if (m.Success) { tapeTracks.Add(m.Groups[1].Value.ToLowerInvariant()); it.Held = true; }
-                }
-                else if (that.Contains("play sounding"))
-                { it.Held = true; holdTransport = true; }
-                else if (there.Contains("microphone"))
-                { it.Held = true; holdTaking = true; }
-                else if (there.Contains("speakers"))
-                { it.Held = true; holdSounding = true; }
-                else if (that.Contains("kept as sound"))
-                { it.Held = true; holdKeeping = true; }
                 else if (that.Contains("gravity pulling"))
                 { it.Held = true; holdWorld = true; }
                 else if (that.Contains("a sling"))
@@ -782,39 +790,59 @@ namespace Trio
                 { it.Held = true; holdGScore = true; }
                 else if (that.Contains("round anew"))
                 { it.Held = true; holdAgain = true; }
-                else if (that.Contains("weeks as rows"))
-                {
-                    it.Held = true; holdGrid = true;
-                    sundayFirst = that.Contains("sunday first");
-                    string res = it.Result.ToLowerInvariant();
-                    if (res.Contains("today") || res.Contains("badge")) holdToday = true;
-                }
-                else if (that.Contains("at a glance") && that.Contains("small"))
-                { it.Held = true; holdMini = true; }
-                else if (that.Contains("onward"))
-                { it.Held = true; holdUpcoming = true; }
-                else if (that.Contains("colored dot"))
-                { it.Held = true; holdPalettes = true; }
-                else if (that.Contains("returning to today"))
-                { it.Held = true; holdReturning = true; }
-                else if (that.Contains("name large") || that.Contains("year"))
-                { it.Held = true; holdHeading = true; }
-                else if (that.Contains("month and week") || that.Contains("new note"))
-                {
-                    it.Held = true;
-                    if (that.Contains("month and week")) holdViews = true;
-                    if (that.Contains("new note")) holdPlus = true;
-                }
-                else if (Regex.IsMatch(that, @"\btap\b") || that.Contains("open to the hand"))
-                { it.Held = true; holdAsking = true; }
-                else if (there.Contains("store"))
-                { it.Held = true; holdMemory = true; }
-                else if (that.Contains("beneath the number") || that.Contains("shown small"))
-                { it.Held = true; holdMarks = true; }
 
-                if (!it.Held) unheld.Add(it);
+                if (!it.Held)
+                {
+                    unheld.Add(it);
+                    if (!why.ContainsKey(it))
+                    {
+                        var pieces = Clause.Pieces(it.That);
+                        why[it] = "no noun begins with “" + (pieces.Count > 0 ? pieces[0] : "") + "”";
+                    }
+                }
+            }
+            foreach (var l in lanes) tapeTracks.Add(l.Value);
+        }
+
+        private void HoldWord(string flag)
+        {
+            if (flag.StartsWith("track:") || flag.StartsWith("lane:")) return;   // gathered by lane in Settle
+            switch (flag)
+            {
+                case "grid": holdGrid = true; break;
+                case "sunday-first": sundayFirst = true; break;
+                case "today": holdToday = true; break;
+                case "mini": holdMini = true; break;
+                case "upcoming": holdUpcoming = true; break;
+                case "palettes": holdPalettes = true; break;
+                case "returning": holdReturning = true; break;
+                case "heading": holdHeading = true; break;
+                case "views": holdViews = true; break;
+                case "plus": holdPlus = true; break;
+                case "asking": holdAsking = true; break;
+                case "memory": holdMemory = true; break;
+                case "marks": holdMarks = true; break;
+                case "year": holdYear = true; break;
+                case "today-line": holdTodayLine = true; break;
+                case "reels": holdReels = true; break;
+                case "turning": break;                                   // which spans: below
+                case "turning:taking": turnTaking = true; break;
+                case "turning:sounding": turnSounding = true; break;
+                case "counter": holdCounter = true; break;
+                case "transport": holdTransport = true; break;
+                case "taking": holdTaking = true; break;
+                case "sounding": holdSounding = true; break;
+                case "keeping": holdKeeping = true; break;
+                case "keeping:taking": break;                            // a take is kept at the end of its taking
+                case "needle": holdNeedle = true; break;
+                case "leaping": break;                                   // which span: below
+                case "leaping:taking": leapTaking = true; break;
+                default: throw new InvalidOperationException("Days declares a flag the substrate does not hold: " + flag);
             }
         }
+
+        public string StatusText { get { return status == null ? "" : status.Text; } }
+        public int UnheldCount { get { return unheld.Count; } }
 
         // ---- honesty strip ----
 
@@ -848,7 +876,8 @@ namespace Trio
             {
                 var names = new List<string>();
                 foreach (var it in unheld) names.Add("“" + it.ShortName() + "”" +
-                    (picture != null && picture.Unheld.ContainsKey(it) ? " (" + picture.Unheld[it] + ")" : ""));
+                    (picture != null && picture.Unheld.ContainsKey(it) ? " (" + picture.Unheld[it] + ")" :
+                     why.ContainsKey(it) ? " (" + why[it] + ")" : ""));
                 sb.Append("  ·  not holdable by this substrate: " + string.Join(", ", names.ToArray()));
             }
             status.Text = sb.ToString();
@@ -928,8 +957,9 @@ namespace Trio
                     {
                         Size ms = TextRenderer.MeasureText(g, mon, big, Size.Empty, TextFormatFlags.NoPadding);
                         TextRenderer.DrawText(g, mon, big, new Point(x, 18), Theme.Text, TextFormatFlags.NoPadding);
-                        TextRenderer.DrawText(g, yr, big, new Point(x + ms.Width, 18), Theme.Purple, TextFormatFlags.NoPadding);
+                        if (holdYear) TextRenderer.DrawText(g, yr, big, new Point(x + ms.Width, 18), Theme.Purple, TextFormatFlags.NoPadding);
                     }
+                    if (holdTodayLine)
                     using (var sub = new Font("Segoe UI", 9.25f))
                         TextRenderer.DrawText(g, DateTime.Today.ToString("dddd, MMMM d", CultureInfo.InvariantCulture),
                             sub, new Point(x + 2, 56), Theme.Dim, TextFormatFlags.NoPadding);
@@ -1770,6 +1800,11 @@ namespace Trio
                 return;
             }
             tapeState = 1; recTrack = i; counterMs = 0;
+            if (leapTaking)
+            {
+                ear = new Ear();
+                if (ear.Open() != 0) { ear.Dispose(); ear = null; }   // no ear: the needle stays at rest
+            }
             grid.Invalidate();
         }
 
@@ -1782,6 +1817,8 @@ namespace Trio
                 try { if (File.Exists(f)) File.Delete(f); } catch { }
                 Mci.Send("save rec \"" + f + "\"");
                 Mci.Send("close rec");
+                if (ear != null) { ear.Dispose(); ear = null; }
+                needleLevel = 0;
                 if (holdKeeping) trackMs[recTrack] = QueryLengthMs(f);
                 else { try { File.Delete(f); } catch { } }
                 recTrack = -1;
@@ -1815,12 +1852,37 @@ namespace Trio
             grid.Invalidate();
         }
 
+        // A needle beside a track: an arc from quiet to loud, its last fifth red; the needle swings with level 0..1.
+        private static void DrawNeedle(Graphics g, int cx, int cy, double level)
+        {
+            const float R = 24f;
+            var arc = new RectangleF(cx - R, cy - R, R * 2, R * 2);
+            using (var p = new Pen(Color.FromArgb(70, 70, 84), 3f)) g.DrawArc(p, arc, 215f, 88f);
+            using (var p = new Pen(Color.FromArgb(214, 74, 60), 3f)) g.DrawArc(p, arc, 303f, 22f);
+            double a = (215 + 110 * level) * Math.PI / 180;
+            using (var p = new Pen(level > 0.8 ? Color.FromArgb(214, 74, 60) : Theme.Text, 2f))
+            {
+                p.EndCap = LineCap.Round;
+                g.DrawLine(p, cx, cy, cx + (float)(Math.Cos(a) * (R + 2)), cy + (float)(Math.Sin(a) * (R + 2)));
+            }
+            using (var b = new SolidBrush(Color.FromArgb(116, 116, 130))) g.FillEllipse(b, cx - 3, cy - 3, 6, 6);
+        }
+
         private void TapeTick(object sender, EventArgs e)
         {
             if (tapeState == 0) return;
-            reelAngle += 0.14;
+            // the reels turn only in the spans the field names: while [taking], while [sounding]
+            if ((tapeState == 1 && turnTaking) || (tapeState == 2 && turnSounding)) reelAngle += 0.14;
             if (tapeState == 1)
             {
+                if (ear != null)
+                {
+                    // a VU-like swing: loudness in decibels, -48..0 dB across the arc; up fast, down slow
+                    ear.Hear();
+                    double db = ear.Level > 0 ? 20 * Math.Log10(ear.Level) : -96;
+                    double target = Math.Max(0, Math.Min(1, (db + 48) / 48));
+                    needleLevel = target > needleLevel ? target : needleLevel * 0.85 + target * 0.15;
+                }
                 int ms; int.TryParse(Mci.Query("status rec position"), out ms);
                 counterMs = ms;
             }
@@ -1936,6 +1998,8 @@ namespace Trio
 
                     using (var p = new Pen(Theme.Line))
                         g.DrawLine(p, laneL + 150, y, laneR - 80, y);
+
+                    if (holdNeedle) DrawNeedle(g, laneR + 44, y + 12, live ? needleLevel : 0);
                 }
             }
 
@@ -2160,6 +2224,8 @@ namespace Trio
             Application.SetCompatibleTextRenderingDefault(false);
 
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            bool check = args.Length > 0 && args[0] == "--check";
+            if (check) args = args.Length > 1 ? new[] { args[1] } : new string[0];
             string path = args.Length > 0 ? args[0] : Path.Combine(baseDir, "fields\\calendar.trio");
             if (!File.Exists(path))
             {
@@ -2173,6 +2239,18 @@ namespace Trio
                 path = Path.GetFullPath(path);
                 var field = FieldParser.Parse(path);
                 var species = SpeciesHost.Read(field, path);
+                if (check)
+                {
+                    // Headless confession: settle the field, print the honesty strip, show no window.
+                    Console.OutputEncoding = new UTF8Encoding(false);
+                    if (species != null) { Console.WriteLine(FieldParser.NameOf(field) + ": claimed whole by species " + species.Name); return; }
+                    using (var form = new SubstrateForm(field))
+                    {
+                        Console.WriteLine(FieldParser.NameOf(field) + ": " + form.StatusText);
+                        Environment.ExitCode = form.UnheldCount == 0 ? 0 : 2;
+                    }
+                    return;
+                }
                 if (species != null) Application.Run(new SpeciesForm(field, species));
                 else Application.Run(new SubstrateForm(field));
             }

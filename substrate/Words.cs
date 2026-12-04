@@ -1,0 +1,201 @@
+// Words — the shared reader for every species whose vocabulary is declared as nouns.
+//
+// A that-clause is read whole: it is cut into pieces at commas and dashes.
+// The FIRST piece must be a noun's head, matched completely (anchored).
+// Every other piece must be one of THAT noun's own modifiers, matched completely.
+// Any piece no modifier claims is "unread": the intention is unheld and the
+// honesty strip names the unread words.
+//
+// The there-clause never summons a noun (law 2). A noun may *require* a place.
+// A place may refer to other intentions' named results:
+//   inside [x]          — a place in space: stands within x
+//   while [x] or [y]    — a place in time: holds only during x's (or y's) span
+//   after [x]           — a place in time: holds from the edge where x's span ends
+// A reference must name exactly one intention, of a kind the noun accepts, that is held.
+// A place or time that is gone takes what stands in it along.
+// The result-clause never steers behaviour: it is evidence and a name only.
+
+using System;
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+
+namespace Trio
+{
+    sealed class Modifier
+    {
+        public string Pattern;   // whole-piece pattern
+        public string Flag;      // what holding it switches on; null = how this noun always is
+        public Modifier(string pattern, string flag) { Pattern = pattern; Flag = flag; }
+    }
+
+    sealed class Noun
+    {
+        public string Name;
+        public string Head;          // whole-piece pattern for the first piece
+        public string Flag;          // switched on when the noun is held
+        public Func<Match, string> HeadFlag;    // optional: a flag carrying a value from the head
+        public string Place;         // optional: required there-pattern; may capture (?<s>name) and (?<t>name)...
+        public string PlaceWhy;
+        public Func<Match, string> PlaceFlag;   // optional: a flag carrying a value from the place
+        public string[] InsideKinds; // nouns an (?<s>…) reference may name
+        public string[] TimeKinds;   // nouns a (?<t>…) reference may name
+        public Func<Match, string> CheckHead;   // optional: returns a reason when the head's values cannot be held
+        public Modifier[] Mods = new Modifier[0];
+    }
+
+    sealed class Ref
+    {
+        public string Name;          // lower-case result name, without brackets
+        public string Word;          // "place" or "time"
+        public string[] Kinds;
+        public string Kind;          // the noun it resolved to
+    }
+
+    sealed class Reading
+    {
+        public Noun Noun;
+        public List<string> Flags = new List<string>();
+        public List<string> Unread = new List<string>();
+        public List<Ref> Refs = new List<Ref>();
+        public string Why;           // null when held
+        public bool Held { get { return Why == null; } }
+    }
+
+    static class Clause
+    {
+        // Pieces of a that-clause: split at commas and dashes; a leading "and" joins, it does not mean.
+        public static List<string> Pieces(string that)
+        {
+            string s = Regex.Replace(that.Replace('’', '\''), @"\s+", " ").Trim();
+            var pieces = new List<string>();
+            foreach (string raw in Regex.Split(s, @"\s*(?:,|—|–|\s-\s)\s*"))
+            {
+                string p = raw.Trim().TrimEnd('.');
+                if (pieces.Count > 0 && p.StartsWith("and ", StringComparison.OrdinalIgnoreCase)) p = p.Substring(4).Trim();
+                if (p.Length > 0) pieces.Add(p);
+            }
+            return pieces;
+        }
+
+        public static Match Whole(string text, string pattern)
+        {
+            return Regex.Match(text, "^(?:" + pattern + ")$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        }
+
+        static string Join(string[] kinds) { return string.Join(" or ", kinds); }
+
+        // Read one intention against a vocabulary. Null means no noun's head begins this clause.
+        public static Reading Read(Intention it, Noun[] vocabulary)
+        {
+            List<string> pieces = Pieces(it.That);
+            if (pieces.Count == 0) return null;
+            foreach (Noun noun in vocabulary)
+            {
+                Match head = Whole(pieces[0], noun.Head);
+                if (!head.Success) continue;
+
+                var r = new Reading { Noun = noun };
+                if (noun.Flag != null) r.Flags.Add(noun.Flag);
+                if (noun.HeadFlag != null) r.Flags.Add(noun.HeadFlag(head));
+                if (noun.Place != null)
+                {
+                    Match place = Whole(Regex.Replace(it.There, @"\s+", " ").Trim(), noun.Place);
+                    if (!place.Success) { r.Why = noun.Name + ": " + noun.PlaceWhy; return r; }
+                    if (noun.PlaceFlag != null) r.Flags.Add(noun.PlaceFlag(place));
+                    foreach (Capture c in place.Groups["s"].Captures)
+                        r.Refs.Add(new Ref { Name = c.Value.ToLowerInvariant(), Word = "place", Kinds = noun.InsideKinds });
+                    foreach (Capture c in place.Groups["t"].Captures)
+                        r.Refs.Add(new Ref { Name = c.Value.ToLowerInvariant(), Word = "time", Kinds = noun.TimeKinds });
+                }
+                if (noun.CheckHead != null)
+                {
+                    string why = noun.CheckHead(head);
+                    if (why != null) { r.Why = noun.Name + ": " + why; return r; }
+                }
+                var seen = new HashSet<Modifier>();
+                for (int i = 1; i < pieces.Count; i++)
+                {
+                    Modifier hit = null;
+                    foreach (Modifier m in noun.Mods)
+                        if (Whole(pieces[i], m.Pattern).Success) { hit = m; break; }
+                    if (hit == null) { r.Unread.Add(pieces[i]); continue; }
+                    if (!seen.Add(hit)) { r.Unread.Add(pieces[i] + " (said twice)"); continue; }
+                    if (hit.Flag != null) r.Flags.Add(hit.Flag);
+                }
+                if (r.Unread.Count > 0)
+                    r.Why = noun.Name + ": unread — " + string.Join("; ", r.Unread.ToArray());
+                return r;
+            }
+            return null;
+        }
+
+        // The name an intention's result gives it: up to a dash, one bracket pair stripped.
+        public static string NameOf(Intention it)
+        {
+            string r = it.Result;
+            int dash = r.IndexOf('—');
+            if (dash < 0) dash = r.IndexOf(" - ", StringComparison.Ordinal);
+            if (dash > 0) r = r.Substring(0, dash);
+            r = r.Trim();
+            if (r.Length > 1 && r[0] == '[' && r[r.Length - 1] == ']') r = r.Substring(1, r.Length - 2).Trim();
+            return r.ToLowerInvariant();
+        }
+
+        // Read the whole field, then resolve references to other results, in space and time.
+        // A place or time that is gone takes what stands in it along; repeated until nothing
+        // changes, so a chain falls together. Order of intentions never matters.
+        // Each resolved time reference adds the flag "<noun flag>:<kind>", so the substrate
+        // knows which span an intention lives in, not only that it has one.
+        public static Dictionary<Intention, Reading> ReadAll(List<Intention> field, Noun[] vocabulary)
+        {
+            var all = new Dictionary<Intention, Reading>();
+            foreach (var it in field)
+            {
+                if (it.There.Trim().StartsWith("outside", StringComparison.OrdinalIgnoreCase)) continue;
+                var r = Read(it, vocabulary);
+                if (r != null) all[it] = r;
+            }
+            bool changed = true;
+            while (changed)
+            {
+                changed = false;
+                foreach (var pair in all)
+                {
+                    Reading r = pair.Value;
+                    if (!r.Held) continue;
+                    foreach (Ref f in r.Refs)
+                    {
+                        Intention target = null; int named = 0;
+                        foreach (var it in field) if (NameOf(it) == f.Name) { target = it; named++; }
+                        string why = null;
+                        if (named == 0) why = "its " + f.Word + " [" + f.Name + "] is named by no intention";
+                        else if (named > 1) why = "its " + f.Word + " [" + f.Name + "] is named twice";
+                        else if (target == pair.Key) why = "its " + f.Word + " [" + f.Name + "] is itself";
+                        else if (!all.ContainsKey(target) || Array.IndexOf(f.Kinds, all[target].Noun.Name) < 0)
+                            why = "its " + f.Word + " must be a " + Join(f.Kinds) + "; [" + f.Name + "] is not one";
+                        else if (!all[target].Held) why = "its " + f.Word + " [" + f.Name + "] is not held";
+                        if (why != null) { r.Why = r.Noun.Name + ": " + why; changed = true; break; }
+                        f.Kind = all[target].Noun.Name;
+                    }
+                }
+            }
+            foreach (var r in all.Values)
+                if (r.Held && r.Noun.Flag != null)
+                    foreach (Ref f in r.Refs)
+                        if (f.Word == "time") r.Flags.Add(r.Noun.Flag + ":" + f.Kind);
+            return all;
+        }
+    }
+
+    static class Vocabulary
+    {
+        // Every species read as nouns shares one vocabulary, so their names can meet in one field.
+        public static Noun[] All()
+        {
+            var all = new List<Noun>();
+            all.AddRange(DaysWords.Nouns);
+            all.AddRange(TapeWords.Nouns);
+            return all.ToArray();
+        }
+    }
+}

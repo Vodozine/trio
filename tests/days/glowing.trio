@@ -1,0 +1,8 @@
+field: days-glowing
+there:   beside the returning
+that:    the month's name, large
+result:  [heading]
+
+there:   inside [heading], after the name
+that:    the year, glowing red
+result:  [year] — "red" is not a word the year owns

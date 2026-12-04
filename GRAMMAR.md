@@ -230,3 +230,143 @@ Limits learned while paying for this row:
 Static glow earns no pulse, blur radius, shadow offset, gradient stop, curve,
 group or transform vocabulary. Result prose here is still documentation: the
 suites check supported clauses and pixels, not sentences.
+
+## Field notes: days, re-read as nouns (4 December 2026)
+
+The calendar was the first lived field and the last still read by the old
+keyword chain (`that.Contains("year")` and friends). It is now read by the
+grammar pictures earned, declared as data in `substrate/Days.cs`:
+
+- **A clause is cut into pieces** at commas and dashes; a leading `and` joins, it does not mean.
+- **The first piece is a noun's head, matched whole.** Order of the vocabulary no longer decides meaning.
+- **Every other piece must be a modifier that noun owns, matched whole.** A word means
+  something only inside its noun: `the year glowing` is the heading's, nobody else's.
+- **Unread pieces are named**, and the intention is unheld: *heading: unread — the year glowing red*.
+  A modifier said twice is unread too.
+- **The there never summons** (law 2). A noun may require a place: memory is held only in the store.
+- **The result never steers.** `today wearing its badge` moved from the result into the that.
+- **Values the substrate cannot honor are refused, not clamped**: `four calendars` is unheld
+  with *this substrate holds exactly 6*.
+
+Laws paid for: law 1 and law 2 were still broken in the chain (`year`, `onward`, `there … store`);
+both are now structural rather than remembered. The old field confessed one thing under the new
+reading: *views: unread — a hand-hold inviting a new note*, one clause carrying two nouns. It
+became two intentions (views, invitation); the field now holds 11 of 11.
+
+`Trio.exe --check field.trio` settles a field without a window and prints the honesty strip
+(exit 0 all held, 2 something unheld). `tests/days/run.ps1` runs 13 cases, including hostile
+fields for each old bug and a shuffled calendar. The console output appears when built as
+`/target:exe` (the test does this); the windowed `Trio.exe` prints only when redirected.
+
+Still on the old chain: vpd's instruments and birds (including birds' silent clamp to three
+creatures). Tape moved on 4 December 2026 (see places in time). They are the next to move.
+Modifiers marked as standard in `Days.cs` describe how a noun always is; omitting them does not
+yet remove anything (e.g. faint lines, the year). That is honest about what is held, but it is
+not yet a choice the field can make.
+
+## Field notes: places inside places (4 December 2026)
+
+The heading carried "the year glowing" and "today written beneath" as modifiers that changed
+nothing: the year was drawn whenever the heading was. A field said something it could not
+change. The heading's parts are now their own intentions, standing inside it:
+
+```
+there:   beside the returning
+that:    the month's name, large
+result:  [heading] — where you stand in time
+
+there:   inside [heading], after the name
+that:    the year, glowing
+result:  [year] — which year this is
+```
+
+- **A there may stand inside another intention's named result**: `inside [name], …`. The rest
+  of the place (`after the name`) is read whole, like any modifier; an unread place is unheld.
+- **The there locates, it never summons.** The that still decides what the intention is.
+- **A noun says what it may stand inside.** The year stands only inside a heading:
+  `[month]` is refused by name.
+- **A place that is gone takes what stands in it along.** If `[heading]` is unheld, the year
+  and today's line are unheld with *its place [heading] is not held*. Resolved for the whole
+  field until nothing changes, so order of intentions still carries no meaning.
+- **Nothing is drawn without an intention holding it.** Delete the year intention and the
+  year is gone from the window, verified by rendering (`tools/days/Snap.cs`).
+
+The calendar holds 13 of 13. `tests/days/run.ps1` now runs 18 cases, adding: no year (held,
+not drawn), cascade, wrong parent, orphan and an unread position.
+
+This is the space half of "a place is anything with extent". The time half (`while [armed]`,
+`during …`, spans only, instants only as edges) waits for its first lived field: tape.
+Not yet nested: sidebar parts, the month's badge and lines; inside-places are declared per
+noun, not yet general across species.
+
+## Field notes: places in time (4 December 2026)
+
+Read as nouns, the old tape field confessed that time was hidden in its thats five times:
+"turning *while the tape rolls*", "listening *while a track is armed*", "sounding *while the
+tape rolls*" (`tests/tape/old.trio`, 2 of 9 held). A that saying *when* is a that doing a
+there's work. Time now goes in the there, as a place:
+
+```
+there:   the microphone
+that:    the room flowing onto the armed track
+result:  [taking] — the room's sound becomes tape
+
+there:   inside [reels], while [taking] or [sounding]
+that:    the reels turning
+result:  [turning] — motion seen whenever sound moves
+
+there:   the store, after [taking]
+that:    each take kept as sound
+result:  [keeping] — nothing recorded is lost
+```
+
+- **Time words are places, not verbs.** `while [x]` holds only during x's span; `after [x]`
+  holds from the edge where x's span ends. Nothing is commanded and nothing is sequenced; an
+  intention simply stands in a stretch of time, as the year stands in the heading.
+- **Spans only. Instants are edges of spans.** Only a held intention mints a span (`[taking]`
+  is the time the room flows onto tape). "After" names the end of a span; there is no free
+  clock time to point at.
+- **The same reference rules as space.** The name must belong to exactly one intention, of a
+  kind the noun accepts (keeping is after a *taking*: `after [sounding]` is refused by name),
+  and that intention must be held. A span that is gone takes what stands in it along: move
+  the taking off the microphone and turning and keeping fall with *its time [taking] is not
+  held*.
+- **Several spans may be offered with `or`.** The substrate is told which ones resolved
+  (`turning:taking`, `turning:sounding`), so a field holding only `while [sounding]` has reels
+  that stay still while recording, verified with `tools/days/Probe.cs`.
+- **Order comes from places, never from the list.** Tracks stand in named lanes
+  (`below the reels, the first lane`); a shuffled field keeps one above two. Two tracks in
+  one lane is refused by name.
+
+Tape first held 9 of 10: the meter, "a needle leaping with the loudness", was unheld. The
+user's reading of the confession: *the needle is a there, the leaping is the that.* A that
+holding a thing *and* its motion was two intentions folded into one, exactly like the reels
+and their turning:
+
+```
+there:   beside each track
+that:    a needle
+result:  [needle] — where the loudness shows
+
+there:   inside [needle], while [taking]
+that:    the needle leaping, with the loudness
+result:  [leaping] — the room's loudness, seen
+```
+
+- **A thing and its motion are two intentions.** The needle stands at rest without its
+  leaping; the leaping cannot stand without its needle (*its place [needle] is named by no
+  intention*), nor outside a taking (`while [sounding]` is refused: the room's loudness is
+  heard only while it is taken).
+- **The confession named a real border, not only a word.** MCI refuses `status level`
+  (error 322), so "loudness" needed a primitive: `substrate/Ear.cs` opens the microphone a
+  second time beside the recording and keeps only the peak of each 50 ms slice. Verified
+  while recording: the take advances, the needle swings (`Snap.exe … record:2500`).
+
+Tape holds 11 of 11.
+
+`tests/days/run.ps1` now runs 28 cases, adding ten under `tests/tape/`: the old field,
+a misplaced while, after the wrong span, a missing span, a misplaced span, sounding only,
+a shared lane, a shuffled field, a leaping in the wrong span and a leaping with no needle.
+
+Next lived field: cut, where a result is made of results: a list "…, in turn" whose members
+each give the next one's time, so the "then" stays a place and never becomes a verb.

@@ -21,16 +21,28 @@ that:    a hand-hold returning to today, and hand-holds stepping the months
 result:  the returning — today never far
 
 there:   beside the returning
-that:    the month's name large, the year glowing, today written beneath
-result:  the heading — where you stand in time
+that:    the month's name, large
+result:  [heading] — where you stand in time
+
+there:   inside [heading], after the name
+that:    the year, glowing
+result:  [year] — which year this is
+
+there:   inside [heading], beneath the name
+that:    today, written plainly
+result:  [today-line] — the date you are standing on
 
 there:   above the month, at the right
-that:    a choice between month and week, and a hand-hold inviting a new note
+that:    a choice between month and week
 result:  the views — time at two zooms
 
+there:   beside the views
+that:    a hand-hold inviting a new note
+result:  the invitation — a new note is one touch away
+
 there:   the wide remain of the workspace
-that:    the month, weeks as rows, Sunday first, days ruled by faint lines
-result:  the month — today wearing its badge
+that:    the month, weeks as rows, Sunday first, days ruled by faint lines, today wearing its badge
+result:  the month — every day of it in one look
 
 there:   each day
 that:    open to the hand — a tap invites words
