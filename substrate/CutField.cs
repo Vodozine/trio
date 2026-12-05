@@ -33,6 +33,9 @@ namespace Trio
             if (!File.Exists(path))
                 throw new FileNotFoundException("cut field not found: " + path, path);
             string full = Path.GetFullPath(path);
+            // A film told in prose is read as nouns (CutProse.cs), not as tokens.
+            var told = FieldParser.Parse(full);
+            if (CutWords.Begins(told)) return new CutProse(told, Path.GetDirectoryName(full)).Project;
             string fieldName;
             List<CutBinding> globals;
             var blocks = ReadBlocks(File.ReadAllLines(full), out fieldName, out globals);

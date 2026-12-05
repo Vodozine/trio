@@ -61,6 +61,9 @@ namespace Trio
                 InsideKinds = new[] { "needle" }, TimeKinds = new[] { "taking" },
                 PlaceWhy = "the needle leaps inside [a needle], while [a taking]",
                 Mods = new[] { new Modifier("with the loudness", null) } },
+
+            // Copying and keeping the tape's state: shared across every species (Keeping in Words.cs).
+            Keeping.For("reels"),
         };
 
         static readonly string[] Lanes = { "first", "second", "third", "fourth" };

@@ -51,11 +51,19 @@ namespace Trio
         public static List<Intention> Parse(string path)
         {
             path = Path.GetFullPath(path);
-            FieldName = "field";
+            var field = ParseLines(File.ReadAllLines(path), path);
+            FieldName = NameOf(field);
+            return field;
+        }
+
+        // The same reading, of lines not yet on disk (a field about to be frozen, read back first).
+        public static List<Intention> ParseLines(IEnumerable<string> lines, string path)
+        {
+            string fieldName = "field";
             var field = new List<Intention>();
             Intention cur = null;
             bool inWhere = false;
-            foreach (string raw in File.ReadAllLines(path))
+            foreach (string raw in lines)
             {
                 string line = raw.Trim();
                 if (line.Length == 0) continue;
@@ -66,7 +74,7 @@ namespace Trio
                     || line.Equals("where global:", StringComparison.OrdinalIgnoreCase)) { inWhere = true; continue; }
                 if (inWhere) continue;
                 if (line.StartsWith("field:", StringComparison.OrdinalIgnoreCase))
-                    FieldParser.FieldName = line.Substring(6).Trim();
+                    fieldName = line.Substring(6).Trim();
                 else if (line.StartsWith("there:", StringComparison.OrdinalIgnoreCase))
                 {
                     cur = new Intention();
@@ -84,7 +92,7 @@ namespace Trio
                     else cur.There += " " + line;
                 }
             }
-            Sources.Add(field, new Source { Path = path, Name = FieldName });
+            Sources.Add(field, new Source { Path = path, Name = fieldName });
             return field;
         }
     }
@@ -497,6 +505,8 @@ namespace Trio
         private readonly System.Diagnostics.Stopwatch pictureClock = new System.Diagnostics.Stopwatch();
         private bool holdFace;
         private MatterSpec matterSpec;
+        private Dictionary<Intention, Reading> wordReadings;
+        private List<string[]> stateCopies = new List<string[]>();
 
         private bool holdWorld, holdSling, holdQueue, holdCastle, holdPopping, holdGScore, holdAgain;
         private int queueBirds = 2, pigTotal = 3;
@@ -645,7 +655,10 @@ namespace Trio
         {
             matterSpec = MatterSpec.Read(field);
             var days = Clause.ReadAll(field, Vocabulary.All());
+            wordReadings = days;
             var lanes = new SortedDictionary<int, string>();
+            int stateKeepings = 0;
+            var copies = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             picture = PictureSpec.Read(field);
             if (picture != null) { shapes = picture.Shapes; holdFace = picture.Keep; }
             foreach (var it in field)
@@ -683,6 +696,11 @@ namespace Trio
                     }
                     if (day.Held && track != null && lanes.ContainsKey(lane))
                     { day.Why = "track: the " + (lane + 1) + ". lane already holds track " + lanes[lane]; it.Held = false; }
+                    if (day.Held && day.Noun.Name == "state")
+                    {
+                        string refuse = Keeping.Refuse(day, Keeping.NameOf(it), field, copies, ref stateKeepings);
+                        if (refuse != null) { day.Why = "state: " + refuse; it.Held = false; }
+                    }
                     if (day.Held) { foreach (string f in day.Flags) HoldWord(f); if (track != null) lanes[lane] = track; }
                     else { unheld.Add(it); why[it] = day.Why; }
                     continue;
@@ -802,6 +820,54 @@ namespace Trio
                 }
             }
             foreach (var l in lanes) tapeTracks.Add(l.Value);
+            foreach (var it in field)
+            {
+                Reading day;
+                if (!it.Held || !days.TryGetValue(it, out day) || day.Noun.Name != "state" || !Keeping.IsCopy(day)) continue;
+                string name = Keeping.NameOf(it);
+                string at = Keeping.Where(day, field);
+                string frozen = FreezeWords(name);
+                var back = FieldParser.ParseLines(frozen.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None), at);
+                var check = Clause.ReadAll(back, Vocabulary.All());
+                bool ok = back.Count > 0;
+                foreach (var bit in back) if (!check.ContainsKey(bit) || !check[bit].Held) { ok = false; break; }
+                if (!ok) { it.Held = false; unheld.Add(it); why[it] = "state: cannot duplicate: frozen field does not read back whole"; }
+                else stateCopies.Add(new[] { name, at });
+            }
+        }
+
+        private string FreezeWords(string fieldName)
+        {
+            var sb = new StringBuilder();
+            sb.Append("field: ").Append(fieldName).Append("\r\n");
+            foreach (var it in field)
+            {
+                if (!it.Held) continue;
+                Reading r;
+                if (wordReadings != null && wordReadings.TryGetValue(it, out r) && r.Noun.Name == "state" && Keeping.IsCopy(r)) continue;
+                sb.Append(Keeping.Block(it.There, it.That, it.Result));
+            }
+            return sb.ToString();
+        }
+
+        public List<string> Duplicate()
+        {
+            var told = new List<string>();
+            string storeDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "store");
+            string srcName = FieldParser.NameOf(field);
+            foreach (var c in stateCopies)
+            {
+                string name = c[0], at = c[1];
+                var belongings = new Dictionary<string, string>();
+                foreach (string track in tapeTracks)
+                {
+                    string src = Path.Combine(storeDir, srcName + "-" + track + ".wav");
+                    if (File.Exists(src))
+                        belongings[src] = Path.Combine(storeDir, name + "-" + track + ".wav");
+                }
+                told.Add(Keeping.Make(name, at, FreezeWords(name), belongings));
+            }
+            return told;
         }
 
         private void HoldWord(string flag)
@@ -837,6 +903,7 @@ namespace Trio
                 case "needle": holdNeedle = true; break;
                 case "leaping": break;                                   // which span: below
                 case "leaping:taking": leapTaking = true; break;
+                case "state": break;                                     // keeping / copying: handled in Settle & Duplicate
                 default: throw new InvalidOperationException("Days declares a flag the substrate does not hold: " + flag);
             }
         }
@@ -1744,7 +1811,7 @@ namespace Trio
         private string TrackFile(int i)
         {
             return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
-                "store\\" + FieldParser.FieldName + "-" + tapeTracks[i] + ".wav");
+                "store\\" + FieldParser.NameOf(field) + "-" + tapeTracks[i] + ".wav");
         }
 
         private void BuildTape(Panel main)
@@ -2243,6 +2310,14 @@ namespace Trio
                 {
                     // Headless confession: settle the field, print the honesty strip, show no window.
                     Console.OutputEncoding = new UTF8Encoding(false);
+                    var prose = species as CutSpecies;
+                    if (prose != null && prose.Prose != null)
+                        using (var form = new SpeciesForm(field, species))
+                        {
+                            Console.WriteLine(FieldParser.NameOf(field) + ": " + form.Strip);
+                            Environment.ExitCode = form.Unheld == 0 ? 0 : 2;
+                            return;
+                        }
                     if (species != null) { Console.WriteLine(FieldParser.NameOf(field) + ": claimed whole by species " + species.Name); return; }
                     using (var form = new SubstrateForm(field))
                     {
@@ -2251,8 +2326,19 @@ namespace Trio
                     }
                     return;
                 }
-                if (species != null) Application.Run(new SpeciesForm(field, species));
-                else Application.Run(new SubstrateForm(field));
+                if (species != null)
+                {
+                    var shown = new SpeciesForm(field, species);
+                    var cut = species as CutSpecies;
+                    if (cut != null) shown.Shown += delegate { foreach (var told in cut.Duplicate()) shown.Text += "  ·  " + told; };
+                    Application.Run(shown);
+                }
+                else
+                {
+                    var shown = new SubstrateForm(field);
+                    shown.Shown += delegate { foreach (var told in shown.Duplicate()) shown.Text += "  ·  " + told; };
+                    Application.Run(shown);
+                }
             }
             catch (Exception ex)
             {

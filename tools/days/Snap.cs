@@ -6,7 +6,11 @@ static class Snap {
     var asm = Assembly.LoadFrom(a[0]);
     var parse = asm.GetType("Trio.FieldParser").GetMethod("Parse");
     var field = parse.Invoke(null, new object[] { System.IO.Path.GetFullPath(a[1]) });
-    var form = (Form)Activator.CreateInstance(asm.GetType("Trio.SubstrateForm"), new object[] { field });
+    // A field a species claims (cut) opens in the species window, as Trio.exe does.
+    var species = asm.GetType("Trio.SpeciesHost").GetMethod("Read", new[] { field.GetType(), typeof(string) }).Invoke(null, new object[] { field, System.IO.Path.GetFullPath(a[1]) });
+    var form = species != null
+      ? (Form)Activator.CreateInstance(asm.GetType("Trio.SpeciesForm"), BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { field, species }, null)
+      : (Form)Activator.CreateInstance(asm.GetType("Trio.SubstrateForm"), new object[] { field });
     form.StartPosition = FormStartPosition.Manual; form.Location = new Point(-4000, -4000); form.ShowInTaskbar = false;
     form.Show(); Application.DoEvents();
     if (a.Length > 3 && a[3].StartsWith("record:")) {

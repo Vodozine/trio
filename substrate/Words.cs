@@ -11,12 +11,17 @@
 //   inside [x]          — a place in space: stands within x
 //   while [x] or [y]    — a place in time: holds only during x's (or y's) span
 //   after [x]           — a place in time: holds from the edge where x's span ends
+// A that may name results too, in its head:
+//   [x] for 3 seconds   — material: what this intention is made of (group m)
+//   [x], [y], in turn   — members: a list whose result is made of results (group e)
 // A reference must name exactly one intention, of a kind the noun accepts, that is held.
 // A place or time that is gone takes what stands in it along.
 // The result-clause never steers behaviour: it is evidence and a name only.
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Trio
@@ -39,6 +44,9 @@ namespace Trio
         public Func<Match, string> PlaceFlag;   // optional: a flag carrying a value from the place
         public string[] InsideKinds; // nouns an (?<s>…) reference may name
         public string[] TimeKinds;   // nouns a (?<t>…) reference may name
+        public string[] MaterialKinds; // nouns a (?<m>…) reference in the head may name
+        public string[] MemberKinds;   // nouns an (?<e>…) reference in the head may name
+        public bool Whole;           // the head is read across the whole that, commas and all (a list)
         public Func<Match, string> CheckHead;   // optional: returns a reason when the head's values cannot be held
         public Modifier[] Mods = new Modifier[0];
     }
@@ -46,7 +54,7 @@ namespace Trio
     sealed class Ref
     {
         public string Name;          // lower-case result name, without brackets
-        public string Word;          // "place" or "time"
+        public string Word;          // "place", "time", "material" or "member"
         public string[] Kinds;
         public string Kind;          // the noun it resolved to
     }
@@ -57,6 +65,8 @@ namespace Trio
         public List<string> Flags = new List<string>();
         public List<string> Unread = new List<string>();
         public List<Ref> Refs = new List<Ref>();
+        public Match Head, Place;    // kept so a substrate can read the numbers they carry
+        public Dictionary<string, Match> Mods = new Dictionary<string, Match>();   // by modifier flag
         public string Why;           // null when held
         public bool Held { get { return Why == null; } }
     }
@@ -89,18 +99,24 @@ namespace Trio
         {
             List<string> pieces = Pieces(it.That);
             if (pieces.Count == 0) return null;
+            string whole = string.Join(", ", pieces.ToArray());
             foreach (Noun noun in vocabulary)
             {
-                Match head = Whole(pieces[0], noun.Head);
+                Match head = Whole(noun.Whole ? whole : pieces[0], noun.Head);
                 if (!head.Success) continue;
 
-                var r = new Reading { Noun = noun };
+                var r = new Reading { Noun = noun, Head = head };
+                foreach (Capture c in head.Groups["m"].Captures)
+                    r.Refs.Add(new Ref { Name = c.Value.ToLowerInvariant(), Word = "material", Kinds = noun.MaterialKinds });
+                foreach (Capture c in head.Groups["e"].Captures)
+                    r.Refs.Add(new Ref { Name = c.Value.ToLowerInvariant(), Word = "member", Kinds = noun.MemberKinds });
                 if (noun.Flag != null) r.Flags.Add(noun.Flag);
                 if (noun.HeadFlag != null) r.Flags.Add(noun.HeadFlag(head));
                 if (noun.Place != null)
                 {
                     Match place = Whole(Regex.Replace(it.There, @"\s+", " ").Trim(), noun.Place);
                     if (!place.Success) { r.Why = noun.Name + ": " + noun.PlaceWhy; return r; }
+                    r.Place = place;
                     if (noun.PlaceFlag != null) r.Flags.Add(noun.PlaceFlag(place));
                     foreach (Capture c in place.Groups["s"].Captures)
                         r.Refs.Add(new Ref { Name = c.Value.ToLowerInvariant(), Word = "place", Kinds = noun.InsideKinds });
@@ -113,14 +129,17 @@ namespace Trio
                     if (why != null) { r.Why = noun.Name + ": " + why; return r; }
                 }
                 var seen = new HashSet<Modifier>();
-                for (int i = 1; i < pieces.Count; i++)
+                for (int i = noun.Whole ? pieces.Count : 1; i < pieces.Count; i++)
                 {
-                    Modifier hit = null;
+                    Modifier hit = null; Match hm = null;
                     foreach (Modifier m in noun.Mods)
-                        if (Whole(pieces[i], m.Pattern).Success) { hit = m; break; }
+                    {
+                        hm = Whole(pieces[i], m.Pattern);
+                        if (hm.Success) { hit = m; break; }
+                    }
                     if (hit == null) { r.Unread.Add(pieces[i]); continue; }
                     if (!seen.Add(hit)) { r.Unread.Add(pieces[i] + " (said twice)"); continue; }
-                    if (hit.Flag != null) r.Flags.Add(hit.Flag);
+                    if (hit.Flag != null) { r.Flags.Add(hit.Flag); r.Mods[hit.Flag] = hm; }
                 }
                 if (r.Unread.Count > 0)
                     r.Why = noun.Name + ": unread — " + string.Join("; ", r.Unread.ToArray());
@@ -155,6 +174,19 @@ namespace Trio
                 var r = Read(it, vocabulary);
                 if (r != null) all[it] = r;
             }
+            Cascade(all, field);
+            foreach (var r in all.Values)
+                if (r.Held && r.Noun.Flag != null)
+                    foreach (Ref f in r.Refs)
+                        if (f.Word == "time") r.Flags.Add(r.Noun.Flag + ":" + f.Kind);
+            return all;
+        }
+
+        // A reading that names a result which is missing, of the wrong kind or not held is
+        // itself unheld; repeated until nothing changes, so a chain falls together.
+        // A substrate that unholds a reading for its own reasons calls this again.
+        public static void Cascade(Dictionary<Intention, Reading> all, List<Intention> field)
+        {
             bool changed = true;
             while (changed)
             {
@@ -179,11 +211,65 @@ namespace Trio
                     }
                 }
             }
-            foreach (var r in all.Values)
-                if (r.Held && r.Noun.Flag != null)
-                    foreach (Ref f in r.Refs)
-                        if (f.Word == "time") r.Flags.Add(r.Noun.Flag + ":" + f.Kind);
-            return all;
+        }
+    }
+
+    // Keeping and copying, for every species: one intention, two places.
+    //   there: the project                  that: the state of [x]   result: the freezing (this field, again)
+    //   there: a field at "other.trio"      that: the state of [x]   result: a duplicate, made once, then its own
+    // A species supplies only what it alone knows: the words of its frozen state, and its
+    // belongings (files it owns by name, which a duplicate must own too). The rules are here.
+    static class Keeping
+    {
+        public static Noun For(params string[] kinds)
+        {
+            return new Noun { Name = "state", Head = @"the state of \[(?<m>[\w-]+)\]", Flag = "state", MaterialKinds = kinds,
+                Place = @"(?:the project|a field at ""(?<path>[^""]+\.trio)"")",
+                PlaceWhy = "a state is kept in the project, or in a field at \"….trio\"" };
+        }
+
+        public static bool IsCopy(Reading r) { return r.Place != null && r.Place.Groups["path"].Success; }
+
+        // Where a duplicate stands: beside the field that asks for it. Null if the field has no place.
+        public static string Where(Reading r, List<Intention> field)
+        {
+            string src = FieldParser.SourcePath(field);
+            if (src == null) return null;
+            string p = r.Place.Groups["path"].Value;
+            return Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine(Path.GetDirectoryName(src), p));
+        }
+
+        // The rules every keeping and copy obeys. Null when held; otherwise the reason.
+        public static string Refuse(Reading r, string name, List<Intention> field, Dictionary<string, string> copies, ref int keepings)
+        {
+            if (!IsCopy(r)) return ++keepings > 1 ? "the project keeps the state once" : null;
+            string at = Where(r, field);
+            if (at == null) return "a duplicate needs the field's own place to stand beside";
+            if (string.Equals(at, Path.GetFullPath(FieldParser.SourcePath(field)), StringComparison.OrdinalIgnoreCase))
+                return "a duplicate in the field's own place is not a copy; that is the project";
+            if (!Directory.Exists(Path.GetDirectoryName(at))) return "there is no folder for “" + r.Place.Groups["path"].Value + "”";
+            if (copies.ContainsKey(at)) return "[" + copies[at] + "] already duplicates it there";
+            copies[at] = name;
+            return null;
+        }
+
+        // The name a duplicate's field carries: its result's name.
+        public static string NameOf(Intention it) { return Clause.NameOf(it); }
+
+        // Makes the duplicate if it does not stand yet; never writes over it or its belongings.
+        public static string Make(string name, string at, string words, Dictionary<string, string> belongings)
+        {
+            if (File.Exists(at)) return "[" + name + "] stands already; it is its own";
+            foreach (var b in belongings)
+                if (File.Exists(b.Value)) return "[" + name + "] not duplicated: “" + Path.GetFileName(b.Value) + "” already stands in its place";
+            foreach (var b in belongings) { string dir = Path.GetDirectoryName(b.Value); if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir); File.Copy(b.Key, b.Value); }
+            File.WriteAllText(at, words, new UTF8Encoding(false));
+            return "[" + name + "] duplicated into " + Path.GetFileName(at) + (belongings.Count > 0 ? ", with " + belongings.Count + " belonging" + (belongings.Count == 1 ? "" : "s") : "");
+        }
+
+        public static string Block(string there, string that, string result)
+        {
+            return "\r\nthere:   " + there + "\r\nthat:    " + that + "\r\nresult:  " + result + "\r\n";
         }
     }
 

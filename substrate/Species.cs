@@ -207,6 +207,7 @@ namespace Trio
 
     class SpeciesForm : Form
     {
+        public string Strip = ""; public int Unheld;   // the honesty strip, for --check
         public SpeciesForm(List<Intention> field, ISpecies species)
         {
             Text = "Trio — " + FieldParser.NameOf(field);
@@ -245,11 +246,14 @@ namespace Trio
             if (unheld.Count > 0)
             {
                 var names = new List<string>();
-                foreach (var it in unheld) names.Add("“" + it.ShortName() + "”");
+                var cut = species as CutSpecies;
+                foreach (var it in unheld)
+                    names.Add("“" + it.ShortName() + "”" + (cut != null && cut.Prose != null ? " (" + cut.Prose.Why(it) + ")" : ""));
                 sb.Append("  ·  not holdable by this substrate: " + string.Join(", ", names.ToArray()));
             }
             status.Text = sb.ToString();
-            if (species is CutSpecies)
+            Strip = status.Text; Unheld = unheld.Count;
+            if (species is CutSpecies && ((CutSpecies)species).Prose == null)
                 status.Text = "cut composition loaded — see Checks for model and named promises; loading is not output verification.";
 
             Control body = species.Build();

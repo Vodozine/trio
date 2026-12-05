@@ -1,0 +1,37 @@
+field: cut-turn-unread
+
+there:   the workspace
+that:    a film, 1920 by 1080, 30 frames a second, sound at 48000 a second
+result:  [film] — the picture and sound the reels make together
+
+there:   the shelf
+that:    a reel from "../cut/fixtures/a.mp4"
+result:  [a] — the first reel on the shelf
+
+there:   the shelf
+that:    a reel from "../cut/fixtures/b.mp4"
+result:  [b] — the second reel on the shelf
+
+there:   the shelf
+that:    a voice from "../cut/fixtures/dialogue.wav"
+result:  [dialogue] — the spoken line on the shelf
+
+there:   inside [film], the picture lane
+that:    [opening], [closing], in turn
+result:  [reels] — one shot, then the other
+
+there:   inside [reels]
+that:    [a] for 3 seconds
+result:  [opening] — the first reel
+
+there:   inside [reels]
+that:    [b] for 3 seconds
+result:  [closing] — the second reel
+
+there:   between [opening] and [closing]
+that:    a dissolve over half a second
+result:  [crossing] — the cut: the first reel giving way to the second
+
+there:   inside [film], the sound lane, while [reels]
+that:    [dialogue] for 4 seconds, at 80 percent, warmly, easing out over a second
+result:  [line] — the spoken line, settling to silence before the second reel ends

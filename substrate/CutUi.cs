@@ -64,9 +64,12 @@ namespace Trio
         CutProject Project { get { return history.Current; } }
         CutClip Selected { get { return Project.Clips.Find(c => c.Id == selectedId); } }
 
-        public CutPanel(CutProject project)
+        public CutPanel(CutProject project) : this(project, null) { }
+        // path: the field this film was read from, when the field keeps itself; Save freezes into it.
+        public CutPanel(CutProject project, string path)
         {
             if (project == null) throw new ArgumentNullException("project");
+            filePath = path;
             history = new CutHistory(project);
             recoveryPath = Path.Combine(recoveryFolder, Guid.NewGuid().ToString("N") + ".trio");
             Dock = DockStyle.Fill; BackColor = Color.FromArgb(24, 27, 33); ForeColor = Color.Gainsboro;
@@ -576,8 +579,17 @@ namespace Trio
             if (choose || string.IsNullOrEmpty(path)) using (var dialog = new SaveFileDialog { Filter = "Trio composition|*.trio", DefaultExt = "trio", FileName = Project.Name + ".trio" }) { if (dialog.ShowDialog(this) != DialogResult.OK) return; path = dialog.FileName; }
             var p = CutModel.Clone(Project); int savedRevision = revision; string destination = path;
             if (p.Assets.Any(a => string.Equals(Path.GetFullPath(a.Path), Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException("Saving a field cannot overwrite source media.");
-            RunOperation("Saving composition…", delegate(CancellationToken ct, Action<double> report) { ct.ThrowIfCancellationRequested(); CutField.Save(p, destination); }, delegate {
-                filePath = destination; if (revision == savedRevision) { dirty = false; SealRecovery(recoveryPath); recoveryPath = Path.Combine(recoveryFolder, Guid.NewGuid().ToString("N") + ".trio"); } status.Text = "Saved " + destination;
+            // A field that keeps itself ("the state of [film]", in the project) is frozen as prose;
+            // the freeze is read back first and refused, by name, if it would not reopen the same.
+            bool freezing = p.Kept != null && p.Kept.Keeping != null;
+            RunOperation(freezing ? "Freezing the state of the film…" : "Saving composition…", delegate(CancellationToken ct, Action<double> report) {
+                ct.ThrowIfCancellationRequested();
+                if (!freezing) { CutField.Save(p, destination); return; }
+                string why, text = CutProse.Freeze(p, Path.GetDirectoryName(Path.GetFullPath(destination)), out why);
+                if (text == null) throw new InvalidOperationException("Not frozen: " + why + ". The recovery copy still holds your work.");
+                File.WriteAllText(destination, text, new UTF8Encoding(false));
+            }, delegate {
+                filePath = destination; if (revision == savedRevision) { dirty = false; SealRecovery(recoveryPath); recoveryPath = Path.Combine(recoveryFolder, Guid.NewGuid().ToString("N") + ".trio"); } status.Text = (freezing ? "Frozen into " : "Saved ") + destination;
             });
         }
         void Autosave()

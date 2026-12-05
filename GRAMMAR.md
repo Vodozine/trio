@@ -370,3 +370,125 @@ a shared lane, a shuffled field, a leaping in the wrong span and a leaping with 
 
 Next lived field: cut, where a result is made of results: a list "…, in turn" whose members
 each give the next one's time, so the "then" stays a place and never becomes a verb.
+
+## Field notes: a result made of results, and the cut as a place (4 December 2026)
+
+cut was the one place Trio spoke a second dialect: `clip id="c2" track="v1" start=75 …`.
+Every clip carried its own position on a ruler; "then" was arithmetic the author did.
+`fields/cut-turn.trio` tells the same film as `cut-first.trio` in prose:
+
+```
+there:   inside [film], the picture lane
+that:    [opening], [closing], in turn
+result:  [reels] — one shot, then the other
+
+there:   inside [reels]
+that:    [a] for 3 seconds
+result:  [opening] — the first reel
+
+there:   between [opening] and [closing]
+that:    a dissolve over half a second
+result:  [crossing] — the cut: the first reel giving way to the second
+
+there:   inside [film], the sound lane, while [reels]
+that:    [dialogue] for 4 seconds, at 80 percent, easing out over a second
+result:  [line] — the spoken line, settling to silence before the second reel ends
+```
+
+- **A list is a noun whose result is made of results.** `[x], [y], in turn` names its
+  members; the list is the defining result, so its order is the film's order whatever order
+  the field is written in (a shuffled field makes the same film).
+- **The action to cut is a place in time** (the user's reading). A cut is not the film and
+  not a verb: it is the edge where one piece of a turn meets the next, an instant at the end
+  of one span and the start of another. With no intention there, the edge is a plain cut.
+  An intention standing `between [x] and [y]` says what happens at that edge. A dissolve
+  overlaps the two and eases one out as the other eases in: one intention, where the first
+  prose draft needed three modifiers on two pieces ("easing out", "easing in", "crossing
+  the last by"). The room was renamed from "a cut" to "a film" for the same reason.
+- **No piece says where it starts.** A piece in turn starts where the last ends, less the
+  dissolve at the cut between them (the dissolve's 75 is never written). A piece standing
+  directly in the film takes its start from a time place: `while [reels]`.
+- **A that may name its material.** `[a] for 3 seconds`: the head names a result (a reel or
+  a voice), resolved by the same rules as places: one, of the right kind, held.
+- **Refused by name:** a cut between pieces not in one turn, or not neighbours in it
+  (swap the list and only the dissolve falls: the film plays b then a with a plain cut);
+  two cuts at one edge; a dissolve longer than a piece; a dissolve where a piece already
+  eases; a member named by no intention (the whole turn falls, and all that stands in or
+  while it); a voice in the picture lane; a piece that outlasts its `while`.
+- **Proven the same film, not only read.** The prose field builds the identical model
+  (lanes, assets, nine numbers per clip, 165 frames), and exported through the editor's own
+  export, every decoded video frame and the audio track hash identically to `cut-first`'s.
+
+Limits, named: source in-points, titles, more lanes, other kinds of cut (a dip to black) and promises have
+no prose yet; results remain unchecked. `tests/days/run.ps1` runs 43 cases, fifteen of them
+under `tests/cut-turn/`.
+
+## Field notes: saving is an intention (4 December 2026)
+
+The editor saved by writing tokens; a prose film came back from Save as `key=value`.
+The user's reading: saving is a triad like any other. **There** is the project, **that**
+is the state of the film, **result** is the freezing of the app's state:
+
+```
+there:   the project
+that:    the state of [film]
+result:  [kept] — the state of the app, frozen into this field each time it is saved
+```
+
+- Written first, the field confessed `no noun begins with “the state of [film]”`. One noun
+  was added (`keeping`, material: a film, place: the project). No verb.
+- **The result is checked, not only read.** This is the first result Trio proves: when the
+  field is checked, the film is frozen in memory and read back. The keeping holds only if
+  every intention of the freeze holds and the film is the same: lanes, shelf, and every
+  piece's start, length, fades and gain.
+- **Save is the keeping, held.** A field that keeps itself is the place its state goes
+  back to: the editor's Save (Ctrl+S) writes the film as prose into that field, and keeps
+  the author's names and results for the film, turns, pieces, cuts and the keeping.
+  Without a keeping, Save writes tokens as before.
+- **A freeze that would not reopen the same is refused by name and never written:**
+  a gap between pieces, an in-point, a moved or scaled picture, a title, a link, a piece
+  that outlasts its turn. Recovery autosave still keeps the work.
+  `tools/days/CutFreeze.cs` freezes after edits; `tests/days/run.ps1` runs 46 cases and
+  8 freezes.
+
+## Field notes: copying is keeping in another place (5 December 2026)
+
+The user's reading: a copy starts as a **there** (where the copy will stand), the thing to
+copy is the **that**, and the **result** is a duplicate:
+
+```
+there:   a field at "cut-turn-second.trio"
+that:    the state of [film]
+result:  [second] — a duplicate: the same film, from then on its own
+```
+
+- Run first, it confessed `keeping: the state of a film is kept in the project`: the noun
+  already read the that; only its place was too narrow. No new noun was needed. **Saving
+  and copying are one intention; only the there differs.** In the project, the result is a
+  freezing. In another field, the result is a duplicate.
+- The duplicate is the film frozen into the new place, with its own name (`field: second`).
+  It keeps itself and asks for no copies. It is made once, when the field is shown, and
+  never written over: from then on it is its own. `--check` proves it *could* be made
+  (frozen, read back, same film) and writes nothing.
+- The keeping writes the copy line back when it freezes, so the field keeps asking for its
+  duplicate.
+- Refused by name: a copy into the field's own place ("that is the project"), into a folder
+  that does not exist, two copies in one place, a copy of something that is not a film.
+- Still copies no field declares: the editor's Save as, and the recovery autosave.
+
+## Field notes: universal keeping and belongings (5 December 2026)
+
+Proven on a second lived field (`fields/tape.trio`), then moved into the shared reader
+(`Keeping` in `substrate/Words.cs`):
+
+- **One shared noun (`Keeping.For(...)`) and one rule set (`Keeping.Refuse`, `Keeping.Make`)**
+  now serve both `cut` (`the state of [film]`) and `tape` (`the state of [reels]`).
+- **What the second species revealed:** a species can own **belongings** — files named after
+  the field (tape's `store\tape-<track>.wav`). Duplicating `tape` into `[second]` copies its
+  belongings into `store\second-<track>.wav`, and refuses the whole duplicate without writing
+  if any target belonging already stands in its place.
+- Each species supplies only what it alone knows: its frozen prose and its belongings map.
+  Everything else — place resolution, self-copy refusal, missing folder, duplicate target,
+  write-once ownership, and `--check` writing nothing — lives in `Keeping`.
+
+

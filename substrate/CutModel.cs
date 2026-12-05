@@ -30,6 +30,7 @@ namespace Trio
         public List<CutBinding> GlobalWheres = new List<CutBinding>(); // named places, visible in every block
         public List<CutBinding> Wheres = new List<CutBinding>();       // the cut block's local names
         public string Where = "";                                      // the cut block's there-reference, "" = prose
+        public CutKept Kept;              // names and words of a prose field, for freezing it again (CutProse.cs); null for tokens
     }
 
     public class CutAsset
@@ -126,6 +127,7 @@ namespace Trio
             foreach (var b in project.GlobalWheres) p.GlobalWheres.Add(CutWhere.CloneBinding(b));
             foreach (var b in project.Wheres) p.Wheres.Add(CutWhere.CloneBinding(b));
             p.Where = project.Where;
+            p.Kept = project.Kept;        // read-only once read: shared, not copied
             foreach (var a in project.Assets)
             {
                 var c = new CutAsset();

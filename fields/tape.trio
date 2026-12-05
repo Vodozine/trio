@@ -43,3 +43,7 @@ result:  [needle] — where the loudness shows
 there:   inside [needle], while [taking]
 that:    the needle leaping, with the loudness
 result:  [leaping] — the room's loudness, seen
+
+there:   a field at "tape-second.trio"
+that:    the state of [reels]
+result:  [second] — a duplicate: the same tape, from then on its own

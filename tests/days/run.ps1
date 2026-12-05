@@ -24,6 +24,23 @@ $cases = [ordered]@{
   'tests\tape\taking-misplaced.trio'= 2; 'tests\tape\sounding-only.trio'   = 0
   'tests\tape\same-lane.trio'       = 2; 'tests\tape\shuffled.trio'        = 0
   'tests\tape\leap-sounding.trio'   = 2; 'tests\tape\no-needle.trio'       = 2
+  'tests\tape\copy-self.trio'       = 2; 'tests\tape\copy-nowhere.trio'    = 2
+  'tests\tape\copy-twice.trio'      = 2; 'tests\tape\copy-track.trio'      = 2
+  # a film told in prose: a list result, in turn; the cut is a place in time between two pieces
+  'fields\cut-turn.trio'                 = 0; 'tests\cut-turn\shuffled.trio'          = 0
+  'tests\cut-turn\plain.trio'           = 0; 'tests\cut-turn\swapped.trio'           = 2
+  'tests\cut-turn\unlisted.trio'        = 2; 'tests\cut-turn\missing.trio'           = 2
+  'tests\cut-turn\voice-in-picture.trio'= 2; 'tests\cut-turn\outlast.trio'           = 2
+  'tests\cut-turn\over-dissolve.trio'   = 2; 'tests\cut-turn\no-time.trio'           = 2
+  'tests\cut-turn\not-material.trio'    = 2; 'tests\cut-turn\unread.trio'            = 2
+  'tests\cut-turn\cut-twice.trio'       = 2; 'tests\cut-turn\eased-twice.trio'       = 2
+  'tests\cut-turn\not-in-turn.trio'     = 2
+  # saving as an intention: there the project, that the state of [film], result the freezing
+  'tests\cut-turn\keep-twice.trio'      = 2; 'tests\cut-turn\keep-reel.trio'         = 2
+  'tests\cut-turn\keep-shelf.trio'      = 2
+  # copying: there the place of the copy, that the thing copied, result a duplicate
+  'tests\cut-turn\copy-self.trio'       = 2; 'tests\cut-turn\copy-nowhere.trio'      = 2
+  'tests\cut-turn\copy-twice.trio'      = 2; 'tests\cut-turn\copy-reel.trio'         = 2
 }
 $fail = 0
 foreach ($c in $cases.Keys) {
@@ -32,5 +49,51 @@ foreach ($c in $cases.Keys) {
   if (-not $ok) { $fail++ }
   "{0}  {1}" -f ($(if ($ok) {'pass'} else {'FAIL'})), $line
 }
-"$($cases.Count - $fail) of $($cases.Count) days checks pass"
+# Freezing, as the editor's Save does: edits prose can say are frozen and read back the same;
+# the rest are refused by name (exit 2), never written.
+& $csc /nologo /out:"$out\CutFreeze.exe" "$root\tools\days\CutFreeze.cs"
+& $csc /nologo /out:"$out\CutCompare.exe" "$root\tools\days\CutCompare.cs"
+$freezes = [ordered]@{
+  '' = 0; 'closing.Length=120' = 0; 'line.Gain=0.5' = 0; 'opening.Length=97 closing.Start=82' = 0
+  'closing.Start=100' = 2; 'line.Length=240' = 2; 'opening.In=10' = 2; 'opening.Scale=2' = 2
+}
+foreach ($e in $freezes.Keys) {
+  $edits = @($e -split ' ' | Where-Object { $_ })
+  $text = & "$out\CutFreeze.exe" "$out\Trio.exe" (Join-Path $root 'fields\cut-turn.trio') @edits
+  $ok = ($LASTEXITCODE -eq $freezes[$e])
+  if (-not $ok) { $fail++ }
+  "{0}  freeze [{1}]: {2}" -f ($(if ($ok) {'pass'} else {'FAIL'})), $e, $(if ($LASTEXITCODE -eq 0) {'frozen, read back the same'} else {$text})
+}
+# The duplicate: made once, the same film, then its own (never written over).
+$dup = Join-Path $root 'fields\cut-turn-second.trio'
+if (Test-Path $dup) { Remove-Item $dup }
+$first = & "$out\CutFreeze.exe" "$out\Trio.exe" (Join-Path $root 'fields\cut-turn.trio') --duplicate
+& "$out\Trio.exe" --check $dup | Out-Null; $held = ($LASTEXITCODE -eq 0)
+$same = ((& "$out\CutCompare.exe" "$out\Trio.exe" (Join-Path $root 'fields\cut-turn.trio')) -join "`n") -eq ((& "$out\CutCompare.exe" "$out\Trio.exe" $dup) -join "`n")
+$again = & "$out\CutFreeze.exe" "$out\Trio.exe" (Join-Path $root 'fields\cut-turn.trio') --duplicate
+Remove-Item $dup
+$ok = $held -and $same -and ($first -match 'duplicated into') -and ($again -match 'its own')
+if (-not $ok) { $fail++ }
+"{0}  duplicate: {1} / held={2} same={3} / {4}" -f ($(if ($ok) {'pass'} else {'FAIL'})), $first, $held, $same, $again
+# Second species (tape): duplicate carries its belongings (store\*.wav) and never overwrites them.
+$tdup = Join-Path $root 'fields\tape-second.trio'
+$tstore = Join-Path $out 'store'
+New-Item -ItemType Directory -Force $tstore | Out-Null
+$tsrc = Join-Path $tstore 'tape-one.wav'; $tdst = Join-Path $tstore 'second-one.wav'
+if (Test-Path $tdup) { Remove-Item $tdup }
+if (Test-Path $tdst) { Remove-Item $tdst }
+[IO.File]::WriteAllText($tsrc, 'take-one')
+$tfirst = & "$out\CutFreeze.exe" "$out\Trio.exe" (Join-Path $root 'fields\tape.trio') --duplicate
+& "$out\Trio.exe" --check $tdup | Out-Null; $theld = ($LASTEXITCODE -eq 0)
+$tbel = (Test-Path $tdst) -and ([IO.File]::ReadAllText($tdst) -eq 'take-one')
+$tagain = & "$out\CutFreeze.exe" "$out\Trio.exe" (Join-Path $root 'fields\tape.trio') --duplicate
+Remove-Item $tdup
+$tcollide = & "$out\CutFreeze.exe" "$out\Trio.exe" (Join-Path $root 'fields\tape.trio') --duplicate
+$tnooverwrite = -not (Test-Path $tdup)
+Remove-Item $tsrc, $tdst -ErrorAction SilentlyContinue
+$tok = $theld -and $tbel -and ($tfirst -match 'with 1 belonging') -and ($tagain -match 'its own') -and ($tcollide -match 'already stands in its place') -and $tnooverwrite
+if (-not $tok) { $fail++ }
+"{0}  tape duplicate: {1} / held={2} belonging={3} / {4} / {5}" -f ($(if ($tok) {'pass'} else {'FAIL'})), $tfirst, $theld, $tbel, $tagain, $tcollide
+$total = $cases.Count + $freezes.Count + 2
+"$($total - $fail) of $total days checks pass"
 exit $fail
