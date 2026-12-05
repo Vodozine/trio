@@ -34,31 +34,61 @@ th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);verti
 .toc a{color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:5px 12px}.toc a:hover{border-color:var(--teal)}
 </style></head><body><main>
 
-<p style="font:600 12px system-ui;letter-spacing:2px;color:var(--teal);text-transform:uppercase;margin:0 0 12px">Project rundown · 4 December 2026 · updated the same evening</p>
+<p style="font:600 12px system-ui;letter-spacing:2px;color:var(--teal);text-transform:uppercase;margin:0 0 12px">Project rundown · 4 December 2026 · updated 5 December 2026</p>
 <h1>Trio — a language with <span>no verbs of doing</span></h1>
 <p class="lede">What we've built, the philosophy behind it, an honest look at where the idea holds up and where it's only on the surface, and the one experiment that would tell us whether we're on to something.</p>
 <nav class="toc"><a href="#now" style="border-color:var(--gold);color:var(--gold)">★ Where we stand now</a><a href="#idea">1 · The idea</a><a href="#have">2 · What we have</a><a href="#see">3 · What it looks like</a><a href="#honest">4 · The honest audit</a><a href="#verdict">5 · Are we on to something?</a><a href="#next">6 · The next step</a></nav>
 
 
 <!-- ============ update ============ -->
-<h2 id="now"><small>Update · evening of 4 December 2026</small>Where we stand now</h2>
-<p class="lede">The audit below (part four) said most fields sit near the "password" end. Instead of the cold-field test, we went back to the grammar first. Two fields have moved since: calendar and tape now read nouns, and they place things in space and in time.</p>
+<h2 id="now"><small>Update · 5 December 2026</small>Where we stand now</h2>
+<p class="lede">The audit below (part four) said most fields sit near the "password" end and that cut had split into a <code>key=value</code> dialect. Since then, three fields have moved onto the shared noun grammar — <strong>calendar</strong>, <strong>tape</strong>, and <strong>cut</strong> (<code>cut-turn.trio</code>) — and saving and copying have become one universal intention across species.</p>
 
 <div class="grid g4">
-<div class="card"><div class="stat">13 / 13</div><div>calendar intentions held, read as nouns</div></div>
-<div class="card"><div class="stat">11 / 11</div><div>tape intentions held; time is in the there</div></div>
-<div class="card"><div class="stat">28</div><div>headless checks passing (<code>Trio.exe --check</code>), 18 of them hostile</div></div>
-<div class="card"><div class="stat">1</div><div>new primitive at the border: <code>Ear.cs</code>, the room's loudness</div></div>
+<div class="card"><div class="stat">11 / 11</div><div><code>cut-turn</code> held in prose: lists in turn, cuts as places in time, keeping &amp; copy</div></div>
+<div class="card"><div class="stat">12 / 12</div><div><code>tape</code> held, including universal copy with recorded WAV belongings</div></div>
+<div class="card"><div class="stat">64 / 64</div><div>headless grammar checks passing (<code>Trio.exe --check</code>, freeze &amp; duplicate)</div></div>
+<div class="card"><div class="stat">74 / 74</div><div>token cut checks still passing, plus host, Matter and Species regressions</div></div>
 </div>
 
-<h3>What changed, in five steps</h3>
+<h3>What changed, in eight steps</h3>
 <ol>
 <li><strong>One reader for every noun (<code>Words.cs</code>).</strong> A that is cut at commas and dashes. The first piece must be a noun's head, matched whole. Every other piece must be one of <em>that noun's own</em> modifiers. Words nobody owns are named in the strip ("year: unread — glowing red"). Nothing is clamped: "four calendars" is refused, not quietly turned into six.</li>
 <li><strong>Places inside places.</strong> <code>inside [heading], after the name</code>. The year and today's line became their own intentions standing inside the heading. Delete the year intention and the year is gone from the window. Before, "the year glowing" was a word that changed nothing.</li>
 <li><strong>Places in time: the missing "then", with no verb.</strong> <code>while [taking] or [sounding]</code> and <code>after [taking]</code> are places, not commands. Only a held intention mints a span; "after" is the edge where a span ends. Read as nouns, the old tape field showed time hiding in its thats five times ("…while the tape rolls"). It held 2 of 9.</li>
 <li><strong>A thing and its motion are two intentions.</strong> This was your reading of the meter's confession: the needle is a there, and the leaping is the that. Same shape as the reels and their turning. It also exposed a real border: Windows' MCI refuses to report loudness, so <code>Ear.cs</code> opens the microphone beside the recording and keeps only the peak.</li>
+<li><strong>Cut in prose, with no ruler (<code>CutProse.cs</code>, <code>fields/cut-turn.trio</code>).</strong> A film is told as places and results: <code>[opening], [closing], in turn</code> is a result made of results, and a cut (<code>a dissolve over half a second</code> or <code>a plain cut</code>) stands <code>between [opening] and [closing]</code>. No piece says where it starts; order is the list, not the file. Held prose builds the exact same <code>CutProject</code> as the token dialect, so the editor, preview and FFmpeg export work unchanged.</li>
+<li><strong>Saving is keeping.</strong> <code>there: the project</code> / <code>that: the state of [film]</code> freezes the live state back into its field. <code>--check</code> proves the freeze round-trips to the same film in memory; edits prose cannot say (gaps, in-points, scaling, titles) are refused by name rather than silently dropped.</li>
+<li><strong>Universal copy and belongings (<code>Keeping</code> in <code>Words.cs</code>).</strong> Copying is the same keeping intention in another place: <code>there: a field at "other.trio"</code>. Proven on a second lived species (<code>tape.trio</code>), which revealed <strong>belongings</strong> — files a field owns by name (tape's <code>store\tape-*.wav</code> takes). A duplicate is made once when the field opens, copies its belongings under its own name, and is never written over; if a target file or belonging already stands there, it refuses without overwriting. <code>--check</code> proves the duplicate and writes nothing.</li>
 <li><strong>The rules hold under attack.</strong> Every reference must name exactly one held intention of the right kind, or it is refused by name. A missing place or span takes what stands in it along. Order never matters: shuffled fields hold the same, and tracks are ordered by their lane, not by line.</li>
 </ol>
+
+<div class="grid g2">
+<div>
+<pre><span class="c">field: cut — in turn</span>
+
+<span class="k">there:</span>   inside [film], the picture lane
+<span class="k">that:</span>    [opening], [closing], in turn
+<span class="r">result:</span>  [reels] — the film's picture, in order
+
+<span class="k">there:</span>   between [opening] and [closing]
+<span class="k">that:</span>    a dissolve over half a second
+<span class="r">result:</span>  [crossing] — the edge eased across</pre>
+<p class="dim" style="font-size:14px">No <code>start=</code> numbers and no <code>key=value</code>: the list gives the order, and the cut is a place in time between two pieces.</p>
+</div>
+<div>
+<pre><span class="c">universal keeping &amp; copy (cut + tape)</span>
+
+<span class="k">there:</span>   the project
+<span class="k">that:</span>    the state of [film]
+<span class="r">result:</span>  [kept] — frozen into this field on save
+
+<span class="k">there:</span>   a field at "tape-second.trio"
+<span class="k">that:</span>    the state of [reels]
+<span class="r">result:</span>  [second] — a duplicate, from then on its own</pre>
+<p class="dim" style="font-size:14px">One shared noun in <code>Words.cs</code>. Each species supplies only its frozen prose and its belongings (like tape's WAV takes).</p>
+</div>
+</div>
 
 <figure>
 <svg viewBox="0 0 960 330" xmlns="http://www.w3.org/2000/svg" font-family="system-ui,sans-serif">
@@ -105,18 +135,19 @@ th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);verti
 <h3>What has <em>not</em> changed (still honest)</h3>
 <ul>
 <li>The <strong>20 species are still sentence-passwords</strong>. vpd and birds still use the old reading chain, including birds' silent clamp to three creatures.</li>
-<li><strong>Results are still not checked.</strong> They name and give evidence; they never steer. Only cut's <code>promise metric=…</code> is executed.</li>
+<li><strong>Results are still mostly unchecked.</strong> Apart from cut's <code>promise metric=…</code> and keeping's freeze/duplicate round-trip proof, result clauses name and give evidence rather than executing.</li>
 <li>Calendar and tape nouns are still <strong>fixed phrases</strong>. Apart from the calendar count and track names, no number in them can be spoken yet. Bindable values (<code>[name]</code> in any number slot) are still ahead.</li>
-<li>cut still has its <code>key=value</code> dialect. The root <code>Trio.exe</code> has not been rebuilt. The work is committed on branch <code>grammar-places</code> (<code>ebae2b2</code>), not yet merged into <code>master</code>.</li>
+<li>cut still carries its legacy <code>key=value</code> dialect alongside prose. Two copies in the cut editor — <strong>Save as</strong> and <strong>recovery autosave</strong> — still happen outside any field declaration, and window-open duplication has only been exercised headlessly through the same code path.</li>
+<li>The work is committed and pushed on <code>master</code> (<code>6b39ec4</code>). The root <code>Trio.exe</code> has not been rebuilt.</li>
 </ul>
 
 <div class="next">
 <h3>Revised next steps</h3>
 <ol style="margin-bottom:0">
-<li><strong>cut, with lists "…, in turn".</strong> A result made of results: each member gives the next one its time, so "then" stays a place. This also gives us a reason to decide the <code>key=value</code> question on purpose, by writing cut's clips as prose and seeing what the strip confesses.</li>
+<li><strong>Wire cut's Save as and recovery autosave into <code>Keeping</code></strong> (and verify window-open duplication interactively), so no copy happens behind the field's back.</li>
 <li><strong>Move vpd and birds onto <code>Words.cs</code>.</strong> This ends the old reading chain and birds' silent clamp.</li>
 <li><strong>Bindable values</strong>, so a number in a noun can be spoken or named.</li>
-<li><strong>The cold-field test</strong> (part six), now on Pictures, Days and Tape together, which is a fairer test of the grammar.</li>
+<li><strong>The cold-field test</strong> (part six), now on Pictures, Days, Tape and Cut-prose together, which is a fairer test of the grammar.</li>
 <li><strong>Executable results</strong>, as planned in part six.</li>
 </ol>
 </div>
@@ -208,10 +239,10 @@ th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);verti
 <!-- ============ 2 ============ -->
 <h2 id="have"><small>Part two</small>What we actually have</h2>
 <div class="grid g4">
-<div class="card"><div class="stat">33</div><div>.trio fields in <code>fields/</code></div></div>
-<div class="card"><div class="stat">14</div><div>C# substrate files, about 8,300 lines</div></div>
+<div class="card"><div class="stat">34</div><div>.trio fields in <code>fields/</code></div></div>
+<div class="card"><div class="stat">19</div><div>C# substrate files, about 9,100 lines</div></div>
 <div class="card"><div class="stat">0</div><div>SDKs needed: it's built with the <code>csc.exe</code> that ships inside Windows</div></div>
-<div class="card"><div class="stat">~330</div><div>recorded passing checks (picture 101, glow 71, cut 74, species 50, host 15, matter 10)</div></div>
+<div class="card"><div class="stat">~390</div><div>passing checks (days/prose 64, cut 74, picture 101, glow 71, species 50, host 15, matter 10)</div></div>
 </div>
 
 <figure>
@@ -248,12 +279,12 @@ th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);verti
 <tr><th>Species</th><th>Fields</th><th>What it holds</th><th>How "language-like" it is</th></tr>
 <tr><td>Days</td><td>calendar</td><td>month grid, heading, notes, palettes, memory in <code>store/</code></td><td><span class="tag ok">nouns + places</span> head and owned modifiers; the year and today's line stand inside [heading]; 13 of 13 <span class="dim">(updated)</span></td></tr>
 <tr><td>Instruments</td><td>vpd</td><td>sliders, a formula ("shaper") that mints <code>[vpd]</code>, a live readout, a colored map, a crosshair</td><td><span class="tag ok">compositional</span> numbers, ranges, expressions and names: a real mini-language</td></tr>
-<tr><td>Tape</td><td>tape</td><td>2-track recorder via winmm MCI, kept as WAV</td><td><span class="tag ok">nouns + time</span> <code>while</code>/<code>after</code> places; tracks by lane; the needle heard by <code>Ear.cs</code>; 11 of 11 <span class="dim">(updated)</span></td></tr>
+<tr><td>Tape</td><td>tape</td><td>2-track recorder via winmm MCI, kept as WAV, universal copy with belongings</td><td><span class="tag ok">nouns + time</span> <code>while</code>/<code>after</code> places; tracks by lane; needle heard by <code>Ear.cs</code>; 12 of 12 <span class="dim">(updated)</span></td></tr>
 <tr><td>Worlds</td><td>birds</td><td>gravity, sling, castle of boxes, score</td><td><span class="tag mid">partly</span> counts are spoken in the field, but most physics constants aren't (law 4)</td></tr>
 <tr><td>Pictures</td><td>icon, cat, glass, drawing, glow</td><td>tiles, bars, discs, wedges, strokes, radius, alpha, wash, stacking, travel, halos; PNG/ICO keeping</td><td><span class="tag ok">compositional</span> coordinates, inks, modifiers in any order, named stacking. The most mature species. Trio drew its own icon.</td></tr>
 <tr><td>Matter</td><td>sand</td><td>400×250 cellular sand / water / stone</td><td><span class="tag mid">exact-clause</span> one tunable number (brush radius)</td></tr>
 <tr><td>20 species</td><td>pong … spring</td><td>games, desktop apps, media toys, science labs</td><td><span class="tag no">signature</span> one exact sentence summons a whole C# app (see the audit)</td></tr>
-<tr><td>cut</td><td>cut-first, cut-layers, cut-broken</td><td>native 1080p video editor: assets, tracks, clips, fades, titles, export through FFmpeg</td><td><span class="tag mid">attribute syntax</span> plus the <strong>first executable result</strong>: <code>promise metric=duration-frames</code></td></tr>
+<tr><td>cut</td><td>cut-first, cut-layers, cut-broken, cut-turn</td><td>native 1080p video editor: assets, tracks, clips, dissolves, fades, titles, FFmpeg export, freezing &amp; copy</td><td><span class="tag ok">prose + tokens</span> <code>cut-turn</code> reads nouns, lists <code>in turn</code>, cuts <code>between</code>, and shared <code>Keeping</code> (11 of 11); token dialect still holds <code>promise metric=…</code> <span class="dim">(updated)</span></td></tr>
 </table>
 
 <h3>Three fields, side by side</h3>
@@ -343,12 +374,12 @@ th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);verti
 <circle cx="110" cy="106" r="9" fill="#ff7a6b"/><text x="110" y="178">pong, breakout,</text><text x="110" y="194">life, eco … (20)</text>
 <circle cx="320" cy="106" r="9" fill="#f2c14e"/><text x="320" y="178">sand</text><circle cx="380" cy="106" r="7" fill="none" stroke="#a49fc0" stroke-dasharray="3 3"/><path d="M392 92 Q540 52 692 92" fill="none" stroke="#a49fc0" stroke-dasharray="4 4" marker-end="url(#ar)"/><text x="540" y="62" fill="#a49fc0" font-size="11">moved 4 Dec, evening</text><circle cx="700" cy="106" r="9" fill="#7fd3a8"/><text x="700" y="178">calendar, tape</text><text x="700" y="212" fill="#a49fc0" font-size="11">(nouns + places)</text>
 <circle cx="470" cy="106" r="9" fill="#f2c14e"/><text x="470" y="178">birds</text>
-<circle cx="610" cy="106" r="9" fill="#9fd08a"/><text x="610" y="178">cut</text><text x="610" y="194" fill="#a49fc0" font-size="11">(compositional, but key=value)</text>
-<circle cx="790" cy="106" r="9" fill="#3fd0c0"/><text x="790" y="178">vpd</text>
-<circle cx="860" cy="106" r="9" fill="#3fd0c0"/><text x="860" y="178">pictures</text>
+<circle cx="610" cy="106" r="7" fill="none" stroke="#a49fc0" stroke-dasharray="3 3"/><path d="M620 96 Q685 72 742 96" fill="none" stroke="#a49fc0" stroke-dasharray="4 4" marker-end="url(#ar)"/><text x="685" y="78" fill="#a49fc0" font-size="11">5 Dec</text><circle cx="750" cy="106" r="9" fill="#5fd2b4"/><text x="750" y="178">cut-turn</text><text x="750" y="194" fill="#a49fc0" font-size="11">(prose + keeping)</text>
+<circle cx="810" cy="106" r="9" fill="#3fd0c0"/><text x="810" y="178">vpd</text>
+<circle cx="870" cy="106" r="9" fill="#3fd0c0"/><text x="870" y="178">pictures</text>
 </g>
 </svg>
-<figcaption>My placement, from reading the code. By count, most fields still sit on the left. <strong>Updated:</strong> calendar and tape moved right once they were read as nouns with places in space and time. They stop short of vpd because their nouns can't yet take spoken numbers.</figcaption>
+<figcaption>My placement, from reading the code. By count, most fields still sit on the left. <strong>Updated:</strong> calendar and tape moved right once they were read as nouns with places in space and time; <code>cut-turn</code> moved right on 5 Dec with prose lists (<code>in turn</code>), cuts as places in time, and universal keeping/copying.</figcaption>
 </figure>
 <ul>
 <li><strong>The 20 species are sentence-passwords.</strong> <code>Species.cs</code> matches the whole that-clause exactly: <code>"a court of bouncing — two paddles and a ball"</code> summons <code>PongSpecies</code>, a hand-written game. Change "two" to "three" and it's unheld. These fields are <em>manifests</em> for C# apps, not programs. They prove the host architecture, not the language, and by count they're most of our fields.</li>
