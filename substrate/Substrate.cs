@@ -504,6 +504,7 @@ namespace Trio
         private Timer pictureTimer;
         private readonly System.Diagnostics.Stopwatch pictureClock = new System.Diagnostics.Stopwatch();
         private bool holdFace;
+        private bool holdClock; private int clockMinutes; private Timer clockTimer;   // brace: minutes, in turn
         private MatterSpec matterSpec;
         private Dictionary<Intention, Reading> wordReadings;
         private List<string[]> stateCopies = new List<string[]>();
@@ -903,6 +904,7 @@ namespace Trio
                 case "needle": holdNeedle = true; break;
                 case "leaping": break;                                   // which span: below
                 case "leaping:taking": leapTaking = true; break;
+                case "clock": holdClock = true; break;                   // brace: minutes, in turn
                 case "state": break;                                     // keeping / copying: handled in Settle & Duplicate
                 default: throw new InvalidOperationException("Days declares a flag the substrate does not hold: " + flag);
             }
@@ -937,6 +939,18 @@ namespace Trio
             else if (holdKeeping) sb.Append("  ·  keeping: store\\" + FieldParser.FieldName + "-*.wav");
             else if (holdFace) sb.Append("  ·  face kept: store\\" + FieldParser.NameOf(field) + ".png + .ico");
             else if (holdAsking || holdGrid) sb.Append("  ·  no store held — notes live only this session");
+            if (holdClock)
+            {
+                // The clock is held in plain sight: each edge between one minute and the next is shown.
+                if (clockTimer == null)
+                {
+                    clockTimer = new Timer();
+                    clockTimer.Interval = 60000;
+                    clockTimer.Tick += (s, e) => { clockMinutes++; BuildStatus(); };
+                    clockTimer.Start();
+                }
+                sb.Append("  ·  clock: minute " + (clockMinutes + 1) + " since brace stood");
+            }
             foreach (var it in outsideOnes)
                 sb.Append("  ·  outside, not ours to hold: “" + it.ShortName() + "”");
             if (unheld.Count > 0)

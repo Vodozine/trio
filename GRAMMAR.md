@@ -331,6 +331,14 @@ result:  [keeping] — nothing recorded is lost
 - **Spans only. Instants are edges of spans.** Only a held intention mints a span (`[taking]`
   is the time the room flows onto tape). "After" names the end of a span; there is no free
   clock time to point at.
+- **Time is a place** (6 December 2026, the user's reading: "time is something a thing can
+  stand on, because time is a place"). Like space, every part of it can be stood on: a span
+  is stood *in* (`while [reels]`), an instant is stood *on*, as an edge (`between [opening]
+  and [closing]`, a plain cut is zero wide), and a wide edge is stood *across* (a dissolve,
+  half a second wide). So "when asked" is no new word: it is `between [unasked] and
+  [asked]`. And "once a minute" is no free clock: a clock is a held result, `minutes, in
+  turn`, and a rhythm is standing between one of them and the next. First tried in
+  `fields/brace.trio` (0 of 4; it is refused at its nouns before its time is read).
 - **The same reference rules as space.** The name must belong to exactly one intention, of a
   kind the noun accepts (keeping is after a *taking*: `after [sounding]` is refused by name),
   and that intention must be held. A span that is gone takes what stands in it along: move

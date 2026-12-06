@@ -44,6 +44,9 @@ $cases = [ordered]@{
   # copying: there the place of the copy, that the thing copied, result a duplicate
   'tests\cut-turn\copy-self.trio'       = 2; 'tests\cut-turn\copy-nowhere.trio'      = 2
   'tests\cut-turn\copy-twice.trio'      = 2; 'tests\cut-turn\copy-reel.trio'         = 2
+  # brace, the orbit around trio: its clock is minutes, in turn; time is a place
+  'tests\brace\clock.trio'              = 0; 'tests\brace\clock-misplaced.trio'    = 2
+  'fields\brace.trio'                    = 2
 }
 $fail = 0
 foreach ($c in $cases.Keys) {
