@@ -4,8 +4,8 @@ there:   inside [film], the sound lane, while [reels]
 that:    [dialogue] for 4 seconds, at 80 percent, easing out over a second
 result:  [line] — the spoken line, settling to silence before the second reel ends
 
-there:   between [opening] and [closing]
-that:    a dissolve over half a second
+there:   between [opening] and [closing], half a second wide
+that:    a dissolve
 result:  [crossing] — the cut: the first reel giving way to the second
 
 there:   inside [reels]

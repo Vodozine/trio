@@ -6,12 +6,14 @@
 //   a reel from "a.mp4"   /   a voice from "line.wav" [a] [line]  — on the shelf
 //   [opening], [closing], in turn                     [reels]     — a result made of results
 //   [a] for 3 seconds                                 [opening]   — inside [reels]
-//   a dissolve over half a second                     [crossing]  — between [opening] and [closing]
+//   a dissolve                                        [crossing]  — between [opening] and [closing], half a second wide
 //
 // The cut is not the film and not a verb: it is a place in time, the edge where one piece
 // of a turn meets the next. With no intention there, the edge is a plain cut. An intention
 // standing "between [x] and [y]" says what happens at that edge; a dissolve lets the two
-// pieces overlap and ease across each other.
+// pieces overlap and ease across each other. How wide the edge is belongs to the place
+// ("between [x] and [y], half a second wide"), not to what stands there: the that only
+// names the kind of cut.
 // The list is the defining result: its order is the order of the film, whatever order the
 // field is written in. No piece says where it starts. A piece in turn starts where the last
 // one ends, less any dissolve at the cut between them; a piece standing directly in the
@@ -70,9 +72,12 @@ namespace Trio
                     new Modifier(@"at (?<gain>\d+(?:\.\d+)?) percent", "gain") } },
 
             // The cut: a place in time, the edge between two pieces in turn.
-            new Noun { Name = "cut", Head = "(?:a dissolve over " + Named("d") + "|(?<plain>a plain cut))", Flag = "cut",
-                Place = "between " + T + " and " + T, TimeKinds = new[] { "piece" },
-                PlaceWhy = "a cut stands between [a piece] and [the next]" },
+            // Its width is part of the place: "between [x] and [y], half a second wide".
+            // The older wording, "a dissolve over half a second", is read only to be refused by name.
+            new Noun { Name = "cut", Head = "(?:a dissolve(?<old> over " + Named("old") + ")?|(?<plain>a plain cut))", Flag = "cut",
+                Place = "between " + T + " and " + T + "(?:, " + Named("d") + " wide)?", TimeKinds = new[] { "piece" },
+                PlaceWhy = "a cut stands between [a piece] and [the next], as wide as it lasts",
+                CheckHead = h => h.Groups["old"].Success ? "how long it lasts belongs to the place: between [a piece] and [the next], " + h.Groups["old"].Value.Substring(6) + " wide" : null },
 
             // Saving and copying: shared across every species (Keeping in Words.cs).
             Keeping.For("film"),
@@ -209,7 +214,7 @@ namespace Trio
         long Overlap(string a, string b, double fps)
         {
             var c = CutBetween(a, b);
-            return c == null ? 0 : Math.Max(0, CutWords.Frames(c.Head, "d", fps));
+            return c == null || c.Head.Groups["plain"].Success ? 0 : Math.Max(0, CutWords.Frames(c.Place, "d", fps));
         }
 
         // Members of a turn, in the list's order.
@@ -299,9 +304,14 @@ namespace Trio
                         string edge = a + "|" + b;
                         if (edges.ContainsKey(edge)) { fell |= Unhold(r, "the cut between [" + a + "] and [" + b + "] is already [" + edges[edge] + "]"); break; }
                         edges[edge] = name;
-                        if (r.Head.Groups["plain"].Success) break;
-                        long d = CutWords.Frames(r.Head, "d", fps);
-                        if (d <= 0) { fell |= Unhold(r, "a dissolve lasts longer than no time"); break; }
+                        long d = CutWords.Frames(r.Place, "d", fps);
+                        if (r.Head.Groups["plain"].Success)
+                        {
+                            if (d >= 0) fell |= Unhold(r, "a plain cut has no width; only a dissolve is as wide as it lasts");
+                            break;
+                        }
+                        if (d < 0) { fell |= Unhold(r, "a dissolve needs a width: between [" + a + "] and [" + b + "], half a second wide"); break; }
+                        if (d == 0) { fell |= Unhold(r, "a dissolve lasts longer than no time"); break; }
                         if (d > Len(Of(a), fps)) { fell |= Unhold(r, "the dissolve is longer than [" + a + "]"); break; }
                         if (d > Len(Of(b), fps)) { fell |= Unhold(r, "the dissolve is longer than [" + b + "]"); break; }
                         if (Of(a).Mods.ContainsKey("fade-out")) { fell |= Unhold(r, "[" + a + "] already eases out; the dissolve would say it twice"); break; }
@@ -556,7 +566,7 @@ namespace Trio
                     {
                         if (x.FadeOut != overlap || y.FadeIn != overlap) { why = "[" + x.Id + "] and [" + y.Id + "] overlap by " + Word(overlap, fps) + " without dissolving into each other"; return null; }
                         outs[x.Id] = 0; ins[y.Id] = 0;
-                        cutBlocks.Add(Block("between [" + x.Id + "] and [" + y.Id + "]", "a dissolve over " + Word(overlap, fps),
+                        cutBlocks.Add(Block("between [" + x.Id + "] and [" + y.Id + "], " + Word(overlap, fps) + " wide", "a dissolve",
                             Result(k == null ? null : k[1], claim(k == null ? null : k[0], x.Id + "-to-" + y.Id), "the cut: [" + x.Id + "] giving way to [" + y.Id + "]")));
                     }
                     else if (k != null && k[2] == "plain")

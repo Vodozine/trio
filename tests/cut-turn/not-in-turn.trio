@@ -28,8 +28,8 @@ there:   inside [reels]
 that:    [b] for 3 seconds
 result:  [closing] — the second reel
 
-there:   between [opening] and [line]
-that:    a dissolve over half a second
+there:   between [opening] and [line], half a second wide
+that:    a dissolve
 result:  [crossing] — the cut: the first reel giving way to the second
 
 there:   inside [film], the sound lane, while [reels]

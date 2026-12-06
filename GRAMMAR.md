@@ -30,7 +30,10 @@ name       = lowercase word ("-" word)*
   **the border** (held on our side; results speak only of what crosses),
   **outside** (a there-clause beginning `outside` — witnessed, never held,
   may claim no result beyond the border), and **the field itself**
-  (reflexive; declared, not yet exercised).
+  (reflexive; exercised since 5 December 2026 by keeping and copying in
+  `cut-turn` and `tape`; undo and presets still declared only).
+  Places may also be moments (`while [x]`, `after [x]`): time is not a
+  fifth kind, it cuts across all four.
 - **The honesty law**: a substrate must name, plainly and by result-name,
   every intention it cannot hold. Silent dropping is forbidden.
 
@@ -97,11 +100,13 @@ it stop adding rows.
 
 ## 5. Known holes, named honestly
 
-- **Result clauses are still documentation.** The frame calls them
-  checkable promises; no substrate yet checks one. This is the largest gap
-  between doctrine and machine (law 4 is its evidence).
+- **Result clauses are mostly still documentation.** The frame calls them
+  checkable promises; the only one checked so far is the keeping (frozen,
+  read back, compared). This is the largest gap between doctrine and
+  machine (law 4 is its evidence).
 - **Strengths** — declared for conflicts, never yet needed by a real field.
-- **The field as a place** — undo, versions, presets: doctrine only.
+- **The field as a place** — keeping and copies (versions) are held; undo
+  and presets are still doctrine only.
 - **The border outward** — no door yet; `the joining` stands unheld.
 - **The meter** — known unholdable noun, waiting on capture-level access.
 - **Unexplored species**: text, two fields sharing one workspace, sound
@@ -386,8 +391,8 @@ there:   inside [reels]
 that:    [a] for 3 seconds
 result:  [opening] — the first reel
 
-there:   between [opening] and [closing]
-that:    a dissolve over half a second
+there:   between [opening] and [closing], half a second wide
+that:    a dissolve
 result:  [crossing] — the cut: the first reel giving way to the second
 
 there:   inside [film], the sound lane, while [reels]
@@ -405,6 +410,11 @@ result:  [line] — the spoken line, settling to silence before the second reel 
   overlaps the two and eases one out as the other eases in: one intention, where the first
   prose draft needed three modifiers on two pieces ("easing out", "easing in", "crossing
   the last by"). The room was renamed from "a cut" to "a film" for the same reason.
+- **The width of the edge belongs to the place** (6 December 2026, the user's rule: the there
+  carries every dimension, the that only names the thing). `between [x] and [y], half a
+  second wide` / `a dissolve`. The older `a dissolve over half a second` is refused by name
+  and pointed at the new place; a dissolve with no width and a plain cut given one are
+  refused too. Same film: 165 frames, kept and copied the same.
 - **No piece says where it starts.** A piece in turn starts where the last ends, less the
   dissolve at the cut between them (the dissolve's 75 is never written). A piece standing
   directly in the film takes its start from a time place: `while [reels]`.

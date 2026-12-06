@@ -35,6 +35,9 @@ $cases = [ordered]@{
   'tests\cut-turn\not-material.trio'    = 2; 'tests\cut-turn\unread.trio'            = 2
   'tests\cut-turn\cut-twice.trio'       = 2; 'tests\cut-turn\eased-twice.trio'       = 2
   'tests\cut-turn\not-in-turn.trio'     = 2
+  # the width of a cut belongs to its place: "between [x] and [y], half a second wide"
+  'tests\cut-turn\old-dissolve.trio'    = 2; 'tests\cut-turn\no-width.trio'          = 2
+  'tests\cut-turn\plain-wide.trio'      = 2
   # saving as an intention: there the project, that the state of [film], result the freezing
   'tests\cut-turn\keep-twice.trio'      = 2; 'tests\cut-turn\keep-reel.trio'         = 2
   'tests\cut-turn\keep-shelf.trio'      = 2

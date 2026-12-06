@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>cut — how it works, and what is still missing</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--ink:#e9e6f5;--dim:#a49fc0;--bg:#14112a;--card:#1d1938;--line:#332d5c;--teal:#3fd0c0;--gold:#f2c14e;--coral:#ff7a6b;--purple:#a97cff;--green:#7fd36b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Georgia,serif}
+main{max-width:1020px;margin:0 auto;padding:44px 24px 90px}
+h1{font-size:40px;line-height:1.1;margin:0 0 8px}h1 span{color:var(--gold)}
+h2{font-size:26px;margin:56px 0 10px;border-top:1px solid var(--line);padding-top:26px}
+h2 small{display:block;font:600 12px system-ui,sans-serif;letter-spacing:2px;text-transform:uppercase;color:var(--teal);margin-bottom:8px}
+.lede{font-size:19px;color:var(--dim);max-width:780px}
+figure{margin:18px 0}figure svg{display:block;width:100%;height:auto;border-radius:12px}
+figcaption{font:13px/1.5 system-ui,sans-serif;color:var(--dim);margin-top:8px}
+code,pre{font-family:Consolas,monospace;font-size:13px}
+.grid{display:grid;gap:14px;grid-template-columns:1fr 1fr}@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.card h4{margin:0 0 4px;font:700 15px system-ui,sans-serif}
+.card p{margin:4px 0 8px;font:14px/1.5 system-ui,sans-serif;color:var(--dim)}
+.card svg{display:block;width:100%;height:auto;margin:6px 0 8px}
+.card pre{background:#0e0c1f;border:1px dashed var(--line);border-radius:8px;padding:8px 10px;margin:0;white-space:pre-wrap;color:var(--ink)}
+.tag{display:inline-block;font:700 10.5px system-ui,sans-serif;padding:2px 8px;border-radius:99px;letter-spacing:.5px;margin-left:6px;vertical-align:2px}
+.no{background:#4a1f2a;color:#ff9fae}.ref{background:#4a3f1a;color:#ffd97a}.half{background:#1f3a4a;color:#9fdcff}.prose{background:#1f4a32;color:#8ff0c4}
+.k{color:var(--teal)}.r{color:var(--gold)}.c{color:var(--dim)}
+.note{font:14px/1.55 system-ui,sans-serif;color:var(--dim);border-left:3px solid var(--purple);padding:6px 0 6px 14px;margin:18px 0}
+.note b{color:var(--purple)}
+</style></head><body><main>
+
+<p style="font:600 12px system-ui;letter-spacing:2px;color:var(--teal);text-transform:uppercase;margin:0 0 10px">Sketch sheet · 6 December 2026 · not part of the rundown</p>
+<h1>cut — <span>how it works</span>, and what is still missing</h1>
+<p class="lede">Six pictures: the path from field to film and back, the film itself on a timeline, a map of what the editor can do that the prose can't say yet, and three imagined pictures of where that points: places made from places, the dimension running through the triad, and results as places. The prose in grey boxes on the last part is <em>imagined</em>, written to provoke, not decided.</p>
+
+<!-- ================= 1 ================= -->
+<h2><small>Picture one</small>The loop: field → film → field</h2>
+<figure>
+<svg viewBox="0 0 960 400" xmlns="http://www.w3.org/2000/svg" font-family="system-ui,sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#a49fc0"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#f2c14e"/></marker></defs>
+<rect width="960" height="400" fill="#1a1634" rx="12"/>
+<g font-size="13" text-anchor="middle">
+<!-- field -->
+<rect x="30" y="40" width="190" height="150" rx="12" fill="#2a2347" stroke="#f2c14e"/>
+<text x="125" y="66" fill="#f2c14e" font-weight="700" font-size="14">the field</text>
+<text x="125" y="88" fill="#a49fc0" font-size="12">cut-turn.trio</text>
+<text x="125" y="114" fill="#e9e6f5" font-size="12">11 intentions in prose</text>
+<text x="125" y="134" fill="#e9e6f5" font-size="12">film · shelf · turn</text>
+<text x="125" y="152" fill="#e9e6f5" font-size="12">cut · sound · keeping</text>
+<text x="125" y="176" fill="#a49fc0" font-size="11">no start= numbers</text>
+<!-- reader -->
+<path d="M220 115h50" stroke="#a49fc0" stroke-width="2" marker-end="url(#a)"/>
+<rect x="275" y="60" width="180" height="110" rx="12" fill="#1f2f45" stroke="#3fd0c0"/>
+<text x="365" y="86" fill="#3fd0c0" font-weight="700" font-size="14">the reader</text>
+<text x="365" y="108" fill="#e9e6f5" font-size="12">CutProse.cs + Words.cs</text>
+<text x="365" y="128" fill="#a49fc0" font-size="11">names → nouns → places</text>
+<text x="365" y="146" fill="#a49fc0" font-size="11">order from the list, not the file</text>
+<!-- project -->
+<path d="M455 115h50" stroke="#a49fc0" stroke-width="2" marker-end="url(#a)"/>
+<rect x="510" y="60" width="180" height="110" rx="12" fill="#203a46" stroke="#3fd0c0"/>
+<text x="600" y="86" fill="#3fd0c0" font-weight="700" font-size="14">the film model</text>
+<text x="600" y="108" fill="#e9e6f5" font-size="12">CutProject</text>
+<text x="600" y="128" fill="#a49fc0" font-size="11">lanes, shelf, clips</text>
+<text x="600" y="146" fill="#a49fc0" font-size="11">165 frames · same as tokens</text>
+<!-- outputs -->
+<path d="M690 100l60-30M690 115h60M690 130l60 30" stroke="#a49fc0" stroke-width="2" fill="none" marker-end="url(#a)"/>
+<rect x="755" y="40" width="175" height="40" rx="10" fill="#203a46" stroke="#3fd0c0"/><text x="842" y="65" fill="#e9e6f5">editor window</text>
+<rect x="755" y="95" width="175" height="40" rx="10" fill="#203a46" stroke="#3fd0c0"/><text x="842" y="120" fill="#e9e6f5">live preview</text>
+<rect x="755" y="150" width="175" height="40" rx="10" fill="#2a1d24" stroke="#f2c14e" stroke-dasharray="5 4"/><text x="842" y="175" fill="#e9e6f5">export · FFmpeg (border)</text>
+<!-- keeping loop -->
+<path d="M842 190 C 842 285, 600 300, 480 300" stroke="#f2c14e" stroke-width="2" fill="none" stroke-dasharray="6 5"/>
+<rect x="300" y="270" width="180" height="60" rx="12" fill="#2a2347" stroke="#f2c14e"/>
+<text x="390" y="294" fill="#f2c14e" font-weight="700">keeping (Ctrl+S)</text>
+<text x="390" y="314" fill="#a49fc0" font-size="11">freeze → read back → same?</text>
+<path d="M300 300 C 160 300, 125 260, 125 195" stroke="#f2c14e" stroke-width="2" fill="none" marker-end="url(#ag)"/>
+<text x="190" y="290" fill="#8ff0c4" font-size="11">yes: written as prose</text>
+<path d="M390 330v28" stroke="#ff7a6b" stroke-width="2" marker-end="url(#a)"/>
+<text x="390" y="378" fill="#ff9fae" font-size="12">no: refused by name, nothing written</text>
+<rect x="560" y="290" width="200" height="50" rx="10" fill="#2a2347" stroke="#a97cff"/>
+<text x="660" y="312" fill="#a97cff" font-weight="700" font-size="12">copy = keeping elsewhere</text>
+<text x="660" y="330" fill="#a49fc0" font-size="11">→ cut-turn-second.trio, once</text>
+<path d="M480 300 Q 520 300 555 310" stroke="#a97cff" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+</g>
+</svg>
+<figcaption>Read left to right: prose becomes the same film model the old token dialect built, so the editor, preview and export work unchanged. The gold loop is the new part: the film goes back into its own field when saved, and only if it would reopen exactly the same.</figcaption>
+</figure>
+
+<!-- ================= 2 ================= -->
+<h2><small>Picture two</small>The film on a timeline</h2>
+<figure>
+<svg viewBox="0 0 960 330" xmlns="http://www.w3.org/2000/svg" font-family="system-ui,sans-serif">
+<defs><linearGradient id="fo" x1="0" x2="1"><stop offset="0" stop-color="#ff7a6b" stop-opacity=".85"/><stop offset="1" stop-color="#ff7a6b" stop-opacity=".1"/></linearGradient>
+<linearGradient id="fi" x1="0" x2="1"><stop offset="0" stop-color="#3fd0c0" stop-opacity=".1"/><stop offset="1" stop-color="#3fd0c0" stop-opacity=".85"/></linearGradient>
+<linearGradient id="vo" x1="0" x2="1"><stop offset="0" stop-color="#a97cff" stop-opacity=".8"/><stop offset="1" stop-color="#a97cff" stop-opacity=".05"/></linearGradient></defs>
+<rect width="960" height="330" fill="#1a1634" rx="12"/>
+<g font-size="12" fill="#a49fc0">
+<text x="20" y="104">picture</text><text x="20" y="208">sound</text>
+<!-- ruler: 0..5.5 s at x=110 + 140/s -->
+<line x1="110" y1="270" x2="880" y2="270" stroke="#332d5c"/>
+<g text-anchor="middle"><text x="110" y="290">0 s</text><text x="250" y="290">1</text><text x="390" y="290">2</text><text x="530" y="290">3</text><text x="670" y="290">4</text><text x="810" y="290">5</text><text x="880" y="290">5.5</text></g>
+<text x="880" y="312" text-anchor="middle" fill="#f2c14e">165 frames</text>
+</g>
+<!-- opening 0-3 : 110..530 ; closing 2.5-5.5 : 460..880 -->
+<rect x="110" y="70" width="350" height="50" rx="8" fill="#ff7a6b" fill-opacity=".85"/>
+<rect x="460" y="70" width="70" height="50" fill="url(#fo)"/>
+<rect x="460" y="124" width="70" height="0"/>
+<rect x="530" y="70" width="350" height="50" rx="8" fill="#3fd0c0" fill-opacity=".85"/>
+<rect x="460" y="70" width="70" height="50" fill="url(#fi)" opacity=".9"/>
+<text x="285" y="100" fill="#14112a" font-size="13" font-weight="700" text-anchor="middle">[opening] — [a] for 3 seconds</text>
+<text x="705" y="100" fill="#14112a" font-size="13" font-weight="700" text-anchor="middle">[closing] — [b] for 3 seconds</text>
+<path d="M460 60h70" stroke="#f2c14e" stroke-width="2"/><path d="M460 54v12M530 54v12" stroke="#f2c14e" stroke-width="2"/>
+<text x="495" y="46" fill="#f2c14e" font-size="12" text-anchor="middle">[crossing]</text>
+<text x="495" y="146" fill="#f2c14e" font-size="11" text-anchor="middle">between [opening] and [closing], half a second wide</text>
+<text x="495" y="160" fill="#f2c14e" font-size="11" text-anchor="middle">a dissolve</text>
+<!-- sound 0-4 : 110..670, ease out last 1s 530..670 -->
+<rect x="110" y="182" width="420" height="40" rx="8" fill="#a97cff" fill-opacity=".8"/>
+<rect x="530" y="182" width="140" height="40" fill="url(#vo)"/>
+<text x="320" y="207" fill="#14112a" font-size="13" font-weight="700" text-anchor="middle">[line] — [dialogue] at 80 percent</text>
+<text x="600" y="238" fill="#a97cff" font-size="11" text-anchor="middle">easing out over a second</text>
+<text x="880" y="256" fill="#a97cff" font-size="11" text-anchor="end">while [reels] — the sound lives inside the picture's time</text>
+</svg>
+<figcaption>Nobody wrote a start time. <code>[opening], [closing], in turn</code> gives the order; the second piece starts where the first ends, less the dissolve. The cut is not a clip and not a command: it is the edge between two pieces, and the dissolve is what stands at that edge. The voice gets its start from a place in time: <code>while [reels]</code>.</figcaption>
+</figure>
+
+<!-- ================= 3 ================= -->
+<h2><small>Picture three</small>What is still missing</h2>
+<p>The editor (and the old token dialect) can make films the prose can't describe. When you edit one of those things and press Save, the keeping refuses by name rather than writing something wrong. Every red or yellow card below is a sentence Trio doesn't have yet.</p>
+<p style="font:13px system-ui;color:var(--dim)"><span class="tag no" style="margin:0">NO PROSE</span> nothing in prose can say it &nbsp; <span class="tag ref" style="margin:0">REFUSED ON SAVE</span> the editor can do it, the keeping refuses to freeze it &nbsp; <span class="tag half" style="margin:0">HALF THERE</span> partly built &nbsp; <span class="tag prose" style="margin:0">HAS PROSE</span> we can write it now; the reader can't read it yet</p>
+
+<div class="grid">
+
+<div class="card"><h4>Starting partway into a reel<span class="tag prose">HAS PROSE</span></h4>
+<p>An in-point: use seconds 2–5 of a reel, not 0–3. <b>live</b> reads the reel's own clock (<code>while</code> reads the film's). Both ends are given, so the 3 s length follows. The stretch is a place inside [a], named so it can go <code>in turn</code> like any reel.</p>
+<svg viewBox="0 0 400 70"><rect x="10" y="20" width="380" height="26" rx="5" fill="#2b2450"/><rect x="110" y="20" width="160" height="26" rx="5" fill="#ff7a6b"/><text x="10" y="64" fill="#a49fc0" font-size="11" font-family="system-ui">reel [a]</text><text x="190" y="14" fill="#f2c14e" font-size="11" font-family="system-ui" text-anchor="middle">[taste] · live 2s – 5s</text><text x="110" y="64" fill="#a49fc0" font-size="10" font-family="system-ui" text-anchor="middle">2s</text><text x="270" y="64" fill="#a49fc0" font-size="10" font-family="system-ui" text-anchor="middle">5s</text></svg>
+<pre><span class="k">there:</span>   inside [a], live 2s – 5s
+<span class="k">that:</span>    a stretch
+<span class="r">result:</span>  [taste]</pre></div>
+
+<div class="card"><h4>A gap, a silence, black between pieces<span class="tag prose">HAS PROSE</span></h4>
+<p>The place already exists: every <code>in turn</code> makes its edges. Only the thing standing there is new. What stands at the edge decides its width: a dissolve <em>overlaps</em> the two pieces (−0.5 s), a dip to black <em>opens</em> them (+1 s). The film's length is then 3 + 1 + 3 = 7 s.</p>
+<svg viewBox="0 0 400 70"><rect x="10" y="20" width="160" height="26" rx="5" fill="#ff7a6b"/><rect x="170" y="20" width="60" height="26" fill="#000" stroke="#332d5c"/><rect x="230" y="20" width="160" height="26" rx="5" fill="#3fd0c0"/><text x="200" y="62" fill="#f2c14e" font-size="11" font-family="system-ui" text-anchor="middle">between</text></svg>
+<pre><span class="k">there:</span>   between [opening] and [closing], a second wide
+<span class="k">that:</span>    a dip to black
+<span class="r">result:</span>  [breath]</pre></div>
+
+<div class="card"><h4>A title over the picture<span class="tag prose">HAS PROSE</span></h4>
+<p>A title has a place <em>and</em> a time. Its place is <em>over</em> [opening] (seen). Its time is a stretch of [opening]'s clock, with the same <b>live</b> as the in-point. <b>live</b> always reads the clock of the place it is in. If [opening] moves in the film, the title moves with it.</p>
+<svg viewBox="0 0 400 90"><rect x="10" y="6" width="380" height="44" rx="6" fill="#ff7a6b" fill-opacity=".6"/><text x="200" y="35" fill="#fff" font-size="16" font-family="Georgia" text-anchor="middle">Flateyri</text><rect x="10" y="60" width="380" height="8" rx="4" fill="#2b2450"/><rect x="137" y="60" width="126" height="8" rx="4" fill="#f2c14e"/><text x="10" y="84" fill="#a49fc0" font-size="10" font-family="system-ui">[opening]'s clock</text><text x="137" y="84" fill="#a49fc0" font-size="10" font-family="system-ui" text-anchor="middle">1s</text><text x="263" y="84" fill="#a49fc0" font-size="10" font-family="system-ui" text-anchor="middle">2s</text><text x="390" y="84" fill="#a49fc0" font-size="10" font-family="system-ui" text-anchor="end">3s</text></svg>
+<pre><span class="k">there:</span>   over [opening], low and centred, live 1s – 2s
+<span class="k">that:</span>    a title, "Flateyri", easing in
+<span class="r">result:</span>  [sign]</pre></div>
+
+<div class="card"><h4>A picture moved or scaled<span class="tag prose">HAS PROSE</span></h4>
+<p>Picture-in-picture. The picture is a place with a location, a size and a time, and all three belong in the <em>there</em>. The size is the size of the place, not of [b]: [b] just fills it. "A third" reads the size of the place it is in, the same way <b>live</b> reads its clock.</p>
+<svg viewBox="0 0 400 90"><rect x="10" y="6" width="380" height="44" rx="6" fill="#ff7a6b" fill-opacity=".6"/><rect x="263" y="9" width="124" height="14" rx="3" fill="#3fd0c0"/><text x="255" y="20" fill="#fff" font-size="10" font-family="system-ui" text-anchor="end">top right third</text><rect x="10" y="60" width="380" height="8" rx="4" fill="#2b2450"/><rect x="10" y="60" width="253" height="8" rx="4" fill="#3fd0c0"/><text x="10" y="84" fill="#a49fc0" font-size="10" font-family="system-ui">[opening]'s clock · 0s</text><text x="263" y="84" fill="#a49fc0" font-size="10" font-family="system-ui" text-anchor="middle">2s</text><text x="390" y="84" fill="#a49fc0" font-size="10" font-family="system-ui" text-anchor="end">3s</text></svg>
+<pre><span class="k">there:</span>   inside [opening], the top right third, live 0s – 2s
+<span class="k">that:</span>    [b]
+<span class="r">result:</span>  [inset]</pre></div>
+
+<div class="card"><h4>More picture lanes (layers)<span class="tag prose">HAS PROSE</span></h4>
+<p>A layer is a place with depth, time and location. No lane needs to be declared: <em>over</em> [reels] is the place (it lays over them), and the stack builds itself from the words. <em>above</em> is kept for location: higher in 2D, in 3D, or in a hierarchy. The title and the inset were layers already. [reels] plays on the film's clock, so <b>live</b> here reads film time.</p>
+<svg viewBox="0 0 400 90"><rect x="10" y="44" width="380" height="18" rx="4" fill="#ff7a6b"/><text x="16" y="57" fill="#fff" font-size="10" font-family="system-ui">[reels]</text><rect x="73" y="22" width="190" height="18" rx="4" fill="#a97cff"/><text x="79" y="35" fill="#fff" font-size="10" font-family="system-ui">[veil] · over [reels]</text><text x="73" y="84" fill="#a49fc0" font-size="10" font-family="system-ui" text-anchor="middle">1s</text><text x="263" y="84" fill="#a49fc0" font-size="10" font-family="system-ui" text-anchor="middle">4s</text><text x="390" y="84" fill="#a49fc0" font-size="10" font-family="system-ui" text-anchor="end">film's clock</text><path d="M10 70H390" stroke="#2b2450" stroke-width="4"/></svg>
+<pre><span class="k">there:</span>   over [reels], live 1s – 4s
+<span class="k">that:</span>    [c]
+<span class="r">result:</span>  [veil]</pre></div>
+
+<div class="card"><h4>Linked picture and sound<span class="tag prose">HAS PROSE</span></h4>
+<p>The link is a place word: <b>same</b>. The sound stands in the speakers, in the <em>same</em> place in time as [opening]: the same film time and the same stretch of [a]'s clock. Move or trim [opening] and the sound follows, because it has no place of its own. <b>same</b> crosses from seen to heard, which is allowed because what it shares is time, and time cuts across every dimension.</p>
+<svg viewBox="0 0 400 76"><rect x="60" y="8" width="200" height="22" rx="4" fill="#ff7a6b"/><text x="68" y="23" fill="#fff" font-size="10" font-family="system-ui">[opening] · seen</text><rect x="60" y="40" width="200" height="22" rx="4" fill="#a97cff"/><text x="68" y="55" fill="#fff" font-size="10" font-family="system-ui">[voice] · heard</text><path d="M160 30v10" stroke="#f2c14e" stroke-width="3"/><text x="270" y="38" fill="#f2c14e" font-size="11" font-family="system-ui">same</text></svg>
+<pre><span class="k">there:</span>   the speakers, same as [opening]
+<span class="k">that:</span>    the sound of [a]
+<span class="r">result:</span>  [voice]</pre></div>
+
+<div class="card"><h4>Other kinds of cut<span class="tag prose">HAS PROSE</span></h4>
+<p>The in-between is a place we <em>define</em>. Its width ("half a second wide") and its direction ("from the left") belong to the edge, so they go in the <em>there</em>. The <em>that</em> is only the kind of cut: a wipe, a dissolve, a dip to black. A sound crossfade is the same edge in the speakers.</p>
+<svg viewBox="0 0 400 76"><rect x="10" y="20" width="200" height="26" rx="5" fill="#ff7a6b"/><rect x="170" y="20" width="220" height="26" rx="5" fill="#3fd0c0" fill-opacity=".85"/><rect x="170" y="14" width="40" height="38" fill="none" stroke="#f2c14e" stroke-width="2" stroke-dasharray="3 3"/><path d="M174 58h30" stroke="#f2c14e" stroke-width="2" marker-end="url(#b)"/><text x="190" y="72" fill="#f2c14e" font-size="11" font-family="system-ui" text-anchor="middle">the edge: 0.5 s wide, from the left</text></svg>
+<pre><span class="k">there:</span>   between [opening] and [closing], half a second wide, from the left
+<span class="k">that:</span>    a wipe
+<span class="r">result:</span>  [sweep]</pre></div>
+
+<div class="card"><h4>Results that are checked<span class="tag prose">HAS PROSE</span></h4>
+<p>A result is a place, so it can have as many <em>rooms</em> as we want: its length, its picture, its sound, its keeping. Each room <em>asks</em> for what it needs, and a check is just an ordinary triad standing in a room. No new clause: the room is the <em>there</em>, the answer is the <em>that</em>, the proof is the <em>result</em>. A room nobody asks about shows as unmeasured in the honesty strip.</p>
+<svg viewBox="0 0 400 96"><rect x="10" y="6" width="380" height="84" rx="8" fill="#2b2450" stroke="#f2c14e"/><text x="20" y="22" fill="#f2c14e" font-size="11" font-family="system-ui">[film]</text>
+<g font-family="system-ui" font-size="10.5"><rect x="20" y="30" width="84" height="50" rx="5" fill="#1f2a3a" stroke="#7fd36b"/><text x="62" y="50" fill="#e9e6f5" text-anchor="middle">its length</text><text x="62" y="68" fill="#7fd36b" text-anchor="middle">5.5 s ✓</text>
+<rect x="112" y="30" width="84" height="50" rx="5" fill="#1f3a40" stroke="#3fd0c0"/><text x="154" y="50" fill="#e9e6f5" text-anchor="middle">its picture</text><text x="154" y="68" fill="#3fd0c0" text-anchor="middle">1920×1080 ✓</text>
+<rect x="204" y="30" width="84" height="50" rx="5" fill="#2b2040" stroke="#a97cff"/><text x="246" y="50" fill="#e9e6f5" text-anchor="middle">its sound</text><text x="246" y="68" fill="#a49fc0" text-anchor="middle">unmeasured</text>
+<rect x="296" y="30" width="84" height="50" rx="5" fill="#3a3018" stroke="#f2c14e"/><text x="338" y="50" fill="#e9e6f5" text-anchor="middle">its keeping</text><text x="338" y="68" fill="#8ff0c4" text-anchor="middle">read back ✓</text></g></svg>
+<pre><span class="k">there:</span>   inside [film], its length
+<span class="k">that:</span>    five and a half seconds
+<span class="r">result:</span>  [timed]
+
+<span class="k">there:</span>   inside [film], its picture
+<span class="k">that:</span>    1920 by 1080
+<span class="r">result:</span>  [framed]</pre></div>
+
+<div class="card"><h4>Copies behind the field's back<span class="tag half">HALF THERE</span></h4>
+<p>Save and copy are keeping now. But the editor's <em>Save as</em> and the recovery autosave still write files no field asked for.</p>
+<svg viewBox="0 0 400 70"><rect x="10" y="20" width="110" height="30" rx="5" fill="#2a2347" stroke="#f2c14e"/><text x="65" y="40" fill="#e9e6f5" font-size="11" font-family="system-ui" text-anchor="middle">the field</text><path d="M120 35h60" stroke="#ff7a6b" stroke-width="2" stroke-dasharray="4 3"/><rect x="185" y="20" width="90" height="30" rx="5" fill="#2a1d24" stroke="#ff7a6b"/><text x="230" y="40" fill="#ff9fae" font-size="11" font-family="system-ui" text-anchor="middle">Save as</text><rect x="290" y="20" width="100" height="30" rx="5" fill="#2a1d24" stroke="#ff7a6b"/><text x="340" y="40" fill="#ff9fae" font-size="11" font-family="system-ui" text-anchor="middle">autosave</text></svg>
+<pre><span class="k">there:</span>   the recovery shelf, while [film] is unkept</pre></div>
+
+<div class="card"><h4>Proven only on a test bench<span class="tag half">HALF THERE</span></h4>
+<p>Not grammar, but honest: the copy-on-open was proven headlessly, the native file picker walkthrough is pending, and real sound-to-picture sync on speakers is unmeasured.</p>
+<svg viewBox="0 0 400 70"><rect x="10" y="14" width="380" height="42" rx="6" fill="#2b2450" stroke="#332d5c" stroke-dasharray="4 4"/><text x="200" y="40" fill="#a49fc0" font-size="12" font-family="system-ui" text-anchor="middle">window · speakers · hand — not yet watched by a person</text></svg>
+</div>
+
+</div>
+
+<p class="note"><b>A pattern worth noticing:</b> almost every missing piece is a <em>place</em>: <em>between</em> two pieces (gap, dip, wipe), <em>over</em> a piece (title), <em>inside</em> a corner of a piece (picture-in-picture), <em>above</em> a lane (layers), the sound <em>of</em> a reel (link). Very few need a new kind of thing; most need a new kind of where. That's the same conclusion you reached with the cat: the dimensions are places.</p>
+
+<!-- ================= 4 ================= -->
+<h2><small>Picture four · imagined, from your reading</small>Places made from places</h2>
+<p>Only a few places are roots. Every other place is built from a root and named results, using a handful of relation words. Each root carries a <strong>dimension</strong>, and every place built from it inherits that dimension.</p>
+<figure>
+<svg viewBox="0 0 960 430" xmlns="http://www.w3.org/2000/svg" font-family="system-ui,sans-serif">
+<defs><marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#a49fc0"/></marker></defs>
+<rect width="960" height="430" fill="#1a1634" rx="12"/>
+<g font-size="13">
+<text x="40" y="36" fill="#e9e6f5" font-weight="700" font-size="14">ROOTS · each one is a dimension</text>
+<text x="330" y="36" fill="#e9e6f5" font-weight="700" font-size="14">RELATION WORDS</text>
+<text x="600" y="36" fill="#e9e6f5" font-weight="700" font-size="14">PLACES THEY BUILD</text>
+<rect x="40" y="56" width="230" height="50" rx="10" fill="#1f3a40" stroke="#3fd0c0"/><text x="58" y="78" fill="#3fd0c0" font-weight="700">the canvas</text><text x="58" y="96" fill="#a49fc0" font-size="12">seen</text>
+<rect x="40" y="116" width="230" height="50" rx="10" fill="#2b2040" stroke="#a97cff"/><text x="58" y="138" fill="#a97cff" font-weight="700">the speakers</text><text x="58" y="156" fill="#a49fc0" font-size="12">heard</text>
+<rect x="40" y="176" width="230" height="50" rx="10" fill="#3a3018" stroke="#f2c14e"/><text x="58" y="198" fill="#f2c14e" font-weight="700">the store</text><text x="58" y="216" fill="#a49fc0" font-size="12">kept</text>
+<rect x="40" y="236" width="230" height="50" rx="10" fill="#3a1f24" stroke="#ff7a6b"/><text x="58" y="258" fill="#ff7a6b" font-weight="700">the hand</text><text x="58" y="276" fill="#a49fc0" font-size="12">touched</text>
+<rect x="40" y="296" width="230" height="50" rx="10" fill="#1f2a3a" stroke="#7fd36b"/><text x="58" y="318" fill="#7fd36b" font-weight="700">a clock (film, reel)</text><text x="58" y="336" fill="#a49fc0" font-size="12">time — cuts across all the others</text>
+<g fill="#e9e6f5" text-anchor="middle">
+<rect x="330" y="56" width="200" height="34" rx="17" fill="#2a2347" stroke="#332d5c"/><text x="430" y="78">inside [x]</text>
+<rect x="330" y="100" width="200" height="34" rx="17" fill="#2a2347" stroke="#332d5c"/><text x="430" y="122">over [x] · above [x]</text>
+<rect x="330" y="144" width="200" height="34" rx="17" fill="#2a2347" stroke="#f2c14e"/><text x="430" y="166">between [x] and [y]</text>
+<rect x="330" y="188" width="200" height="34" rx="17" fill="#2a2347" stroke="#332d5c"/><text x="430" y="210">of [x]</text>
+<rect x="330" y="232" width="200" height="34" rx="17" fill="#2a2347" stroke="#332d5c"/><text x="430" y="254">while / after [x]</text>
+<rect x="330" y="276" width="200" height="34" rx="17" fill="#2a2347" stroke="#332d5c"/><text x="430" y="298">live 2s – 5s (a stretch)</text>
+</g>
+<path d="M270 200h52M538 200h52" stroke="#a49fc0" stroke-width="2" marker-end="url(#b)"/>
+<g font-size="12.5">
+<rect x="600" y="56" width="330" height="44" rx="8" fill="#1f3a40" stroke="#3fd0c0"/><text x="614" y="76" fill="#e9e6f5">inside [opening], the top right corner</text><text x="614" y="92" fill="#3fd0c0" font-size="11">seen · picture-in-picture</text>
+<rect x="600" y="108" width="330" height="44" rx="8" fill="#1f3a40" stroke="#3fd0c0"/><text x="614" y="128" fill="#e9e6f5">over [opening], low and centred</text><text x="614" y="144" fill="#3fd0c0" font-size="11">seen · a title</text>
+<rect x="600" y="160" width="330" height="44" rx="8" fill="#1f2a3a" stroke="#7fd36b"/><text x="614" y="180" fill="#e9e6f5">between [opening] and [closing]</text><text x="614" y="196" fill="#7fd36b" font-size="11">film time · the cut — <tspan fill="#8ff0c4">exists today</tspan></text>
+<rect x="600" y="212" width="330" height="44" rx="8" fill="#2b2040" stroke="#a97cff"/><text x="614" y="232" fill="#e9e6f5">the sound lane, the sound of [a]</text><text x="614" y="248" fill="#a97cff" font-size="11">heard · linked sound</text>
+<rect x="600" y="264" width="330" height="44" rx="8" fill="#1f2a3a" stroke="#7fd36b"/><text x="614" y="284" fill="#e9e6f5">inside [a], live 2s – 5s</text><text x="614" y="300" fill="#7fd36b" font-size="11">reel time · your stretch [taste]</text>
+<rect x="600" y="316" width="330" height="44" rx="8" fill="#1f3a40" stroke="#3fd0c0"/><text x="614" y="336" fill="#e9e6f5">between [left paddle] and [right paddle]</text><text x="614" y="352" fill="#3fd0c0" font-size="11">seen · the middle of the court</text>
+</g>
+<rect x="40" y="372" width="890" height="40" rx="8" fill="#2a1d24" stroke="#ff7a6b" stroke-dasharray="5 4"/>
+<text x="58" y="397" fill="#ff9fae">between [cat] and [purr] — refused by name: one is seen, one is heard. Both sides of a between must share a dimension.</text>
+</g>
+</svg>
+<figcaption>Roots + a few relation words + named results = endless places. A between-place exists even when nothing stands in it: every list <code>in turn</code> creates its edges, so an editor could draw empty edges as drop targets.</figcaption>
+</figure>
+
+<!-- ================= 5 ================= -->
+<h2><small>Picture five · imagined</small>The dimension runs through the whole triad</h2>
+<p>Not a fourth clause. The dimension is decided by the <em>there</em>, limits the <em>that</em>, and tells the <em>result</em> how it must be proven.</p>
+<figure>
+<svg viewBox="0 0 960 330" xmlns="http://www.w3.org/2000/svg" font-family="system-ui,sans-serif">
+<rect width="960" height="330" fill="#1a1634" rx="12"/>
+<g font-size="13" text-anchor="middle">
+<rect x="40" y="30" width="270" height="200" rx="14" fill="#3fd0c0" fill-opacity=".1" stroke="#3fd0c0"/>
+<text x="175" y="62" fill="#3fd0c0" font-size="22" font-weight="700">there:</text>
+<text x="175" y="92" fill="#e9e6f5">decides the dimension</text>
+<text x="175" y="122" fill="#a49fc0" font-size="12">trace the place back to its root</text>
+<text x="175" y="146" fill="#a49fc0" font-size="12">canvas → seen · speakers → heard</text>
+<text x="175" y="170" fill="#a49fc0" font-size="12">store → kept · hand → touched</text>
+<rect x="345" y="30" width="270" height="200" rx="14" fill="#a97cff" fill-opacity=".1" stroke="#a97cff"/>
+<text x="480" y="62" fill="#a97cff" font-size="22" font-weight="700">that:</text>
+<text x="480" y="92" fill="#e9e6f5">must fit the dimension</text>
+<text x="480" y="122" fill="#a49fc0" font-size="12">a purr can be heard, not seen</text>
+<text x="480" y="146" fill="#a49fc0" font-size="12">a title can be seen, not heard</text>
+<text x="480" y="170" fill="#ff9fae" font-size="12">a mismatch is refused by name</text>
+<rect x="650" y="30" width="270" height="200" rx="14" fill="#f2c14e" fill-opacity=".1" stroke="#f2c14e"/>
+<text x="785" y="62" fill="#f2c14e" font-size="22" font-weight="700">result:</text>
+<text x="785" y="92" fill="#e9e6f5">is proven in the dimension</text>
+<text x="785" y="122" fill="#a49fc0" font-size="12">seen → look at the pixels</text>
+<text x="785" y="146" fill="#a49fc0" font-size="12">heard → listen to the sound</text>
+<text x="785" y="170" fill="#8ff0c4" font-size="12">kept → read it back (keeping: exists today)</text>
+<text x="785" y="194" fill="#a49fc0" font-size="12">time → measure the span</text>
+</g>
+<defs><linearGradient id="dg" x1="0" x2="1"><stop offset="0" stop-color="#3fd0c0"/><stop offset=".5" stop-color="#a97cff"/><stop offset="1" stop-color="#f2c14e"/></linearGradient></defs>
+<rect x="60" y="259" width="840" height="6" rx="3" fill="url(#dg)"/>
+<text x="480" y="294" fill="#e9e6f5" font-size="14" text-anchor="middle" font-family="system-ui">one thread: the dimension, carried from where, through what, to how it is proven</text>
+</svg>
+<figcaption>If this holds, "executable results", the biggest gap in the audit, stops being one big feature. It becomes one proof per dimension, and the first of those (kept, by reading back) is already built.</figcaption>
+</figure>
+
+<!-- ================= 6 ================= -->
+<h2><small>Picture six · imagined, from your reading</small>Results are places, states stand in them, changes are edges</h2>
+<p>The triad is not a line but a loop. Every intention stands somewhere, puts something there, and leaves a new place behind. A <strong>state</strong> is what stands in a place at a given time. A <strong>change</strong> is an edge in time, with something different on each side. Nothing <em>does</em> the change; there is no verb.</p>
+<figure>
+<svg viewBox="0 0 960 520" xmlns="http://www.w3.org/2000/svg" font-family="system-ui,sans-serif">
+<defs><marker id="a6" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#a49fc0"/></marker></defs>
+<rect width="960" height="520" fill="#1a1634" rx="12"/>
+<g font-size="13">
+<!-- loop -->
+<text x="40" y="38" fill="#e9e6f5" font-weight="700" font-size="14">1 · THE LOOP</text>
+<rect x="40" y="56" width="120" height="44" rx="10" fill="#3fd0c0" fill-opacity=".12" stroke="#3fd0c0"/><text x="100" y="83" fill="#3fd0c0" font-weight="700" text-anchor="middle">there</text>
+<rect x="200" y="56" width="120" height="44" rx="10" fill="#a97cff" fill-opacity=".12" stroke="#a97cff"/><text x="260" y="83" fill="#a97cff" font-weight="700" text-anchor="middle">that</text>
+<rect x="360" y="56" width="120" height="44" rx="10" fill="#f2c14e" fill-opacity=".12" stroke="#f2c14e"/><text x="420" y="83" fill="#f2c14e" font-weight="700" text-anchor="middle">result</text>
+<path d="M160 78h32" stroke="#a49fc0" stroke-width="2" marker-end="url(#a6)"/><path d="M320 78h32" stroke="#a49fc0" stroke-width="2" marker-end="url(#a6)"/>
+<path d="M420 100 C 420 150, 100 150, 100 108" stroke="#f2c14e" stroke-width="2" fill="none" stroke-dasharray="5 4" marker-end="url(#a6)"/>
+<text x="260" y="160" fill="#f2c14e" font-size="12" text-anchor="middle">the result is a new place, carrying every dimension its there had</text>
+<!-- evidence -->
+<text x="530" y="38" fill="#e9e6f5" font-weight="700" font-size="14">2 · ALREADY TRUE</text>
+<g font-size="12.5">
+<text x="530" y="64" fill="#f2c14e">[opening]</text><text x="640" y="64" fill="#e9e6f5">over · inside · same as · between</text>
+<text x="530" y="88" fill="#f2c14e">[reels]</text><text x="640" y="88" fill="#e9e6f5">while [reels] <tspan fill="#8ff0c4">· reads today</tspan></text>
+<text x="530" y="112" fill="#f2c14e">[taking]</text><text x="640" y="112" fill="#e9e6f5">after [taking] <tspan fill="#8ff0c4">· reads today (tape)</tspan></text>
+<text x="530" y="136" fill="#f2c14e">[sign]</text><text x="640" y="136" fill="#e9e6f5">a place that is seen + time, inherited</text>
+</g>
+<!-- states -->
+<text x="40" y="208" fill="#e9e6f5" font-weight="700" font-size="14">3 · A STATE IS WHAT STANDS IN A PLACE, OVER TIME</text>
+<text x="40" y="230" fill="#a49fc0" font-size="12">the place: [score], top of the court (seen, kept). It never moves; what stands in it changes.</text>
+<rect x="40" y="246" width="880" height="10" rx="5" fill="#2b2450"/>
+<rect x="40" y="270" width="290" height="40" rx="8" fill="#1f3a40" stroke="#3fd0c0"/><text x="185" y="295" fill="#e9e6f5" text-anchor="middle">3 – 2</text>
+<rect x="350" y="270" width="290" height="40" rx="8" fill="#1f3a40" stroke="#3fd0c0"/><text x="495" y="295" fill="#e9e6f5" text-anchor="middle">4 – 2</text>
+<rect x="660" y="270" width="260" height="40" rx="8" fill="#1f3a40" stroke="#3fd0c0"/><text x="790" y="295" fill="#e9e6f5" text-anchor="middle">5 – 2</text>
+<rect x="331" y="262" width="18" height="56" fill="none" stroke="#f2c14e" stroke-width="2" stroke-dasharray="3 3"/>
+<rect x="641" y="262" width="18" height="56" fill="none" stroke="#f2c14e" stroke-width="2" stroke-dasharray="3 3"/>
+<text x="340" y="336" fill="#f2c14e" font-size="12" text-anchor="middle">edge</text><text x="650" y="336" fill="#f2c14e" font-size="12" text-anchor="middle">edge</text>
+<text x="40" y="362" fill="#e9e6f5" font-size="12.5">reading a state gives a place in time:</text>
+<g font-family="ui-monospace,Consolas,monospace" font-size="12.5">
+<text x="40" y="386" fill="#3fd0c0">while [score] is 4 – 2</text><text x="300" y="386" fill="#a49fc0" font-family="system-ui">→ a stretch</text>
+<text x="40" y="408" fill="#3fd0c0">between [3 – 2] and [4 – 2]</text><text x="300" y="408" fill="#a49fc0" font-family="system-ui">→ the edge: a point is scored</text>
+<text x="40" y="430" fill="#3fd0c0">while [film] is unkept</text><text x="300" y="430" fill="#a49fc0" font-family="system-ui">→ already on the save-as card</text>
+</g>
+<!-- refusals + open -->
+<text x="530" y="362" fill="#e9e6f5" font-weight="700" font-size="14">4 · REFUSED BY NAME</text>
+<text x="530" y="386" fill="#ff9fae" font-size="12.5">over [sign] before anything makes [sign]</text>
+<text x="530" y="404" fill="#a49fc0" font-size="11.5">"[sign] is not a place yet; nothing makes it"</text>
+<text x="530" y="428" fill="#ff9fae" font-size="12.5">inside [taste], used to make [taste]</text>
+<text x="530" y="446" fill="#a49fc0" font-size="11.5">"a place cannot stand inside itself"</text>
+<rect x="40" y="462" width="880" height="40" rx="8" fill="#2a1d24" stroke="#ff7a6b" stroke-dasharray="5 4"/>
+<text x="58" y="487" fill="#ff9fae" font-size="12.5">Open: cause. The ball hits a paddle, so the score changes. after [hit] gives the moment, but nothing here says "because" yet. Pong is the test.</text>
+</g>
+</svg>
+<figcaption>Four rules: every result is a place; a state is what stands in a place at a given time; reading a state (<code>while [x] is …</code>) gives a place in time; changing a state is an edge, and an edge is a place. Nothing here is built.</figcaption>
+</figure>
+
+<p style="font:12px system-ui;color:var(--dim);margin-top:40px">Sources: fields/cut-turn.trio, GRAMMAR.md (field notes 4–5 December 2026), docs/CUT-STATUS.md. Timeline numbers are the real film: 3 s + 3 s − 0.5 s dissolve = 5.5 s = 165 frames at 30 fps. Prose in grey boxes on picture three is imagined, not implemented.</p>
+</main></body></html>
