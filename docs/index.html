@@ -131,6 +131,19 @@
   .os-compare .us li::before{content:"◦ ";color:var(--there)}
   @media (max-width:700px){.os-compare{grid-template-columns:1fr}}
 
+  /* ---------- why: the loop ---------- */
+  .loops{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:40px}
+  .loop{border:1px solid var(--line);border-radius:14px;padding:22px 24px;background:rgba(255,255,255,.015)}
+  .loop h3{font-size:17px;margin-bottom:12px}
+  .loop ol{margin-left:20px;color:var(--dim);font-size:15px}
+  .loop li{padding:4px 0}
+  .loop.ours{border-color:var(--there);box-shadow:0 0 60px -30px var(--there)}
+  .loop .cost{margin-top:14px;font-family:var(--mono);font-size:12.5px;color:var(--faint)}
+  .why-points{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:34px}
+  .why-points div{border-top:2px solid var(--that);padding-top:12px;color:var(--dim);font-size:15px}
+  .why-points b{display:block;color:var(--text);margin-bottom:6px}
+  @media (max-width:860px){.loops,.why-points{grid-template-columns:1fr}}
+
   /* ---------- first boot ---------- */
   .boot{display:grid;grid-template-columns:1.15fr 1fr;gap:34px;align-items:center;margin-top:70px;text-align:left}
   .boot figure{margin:0}
@@ -177,9 +190,50 @@
     <div class="eyebrow">there · that · result</div>
     <h1>A language<br>with <span class="g">no verbs.</span></h1>
     <p class="lede">Trio programs don't <i>do</i> anything. They state what should be true, and <b>where</b>. A runtime holds those claims true, and it must <b>confess, by name, every claim it can't hold.</b></p>
+    <p class="lede" style="margin-top:14px">It's built for <b>humans and AI writing software together</b>: the confession is the feedback loop an AI needs, short enough to save tokens and plain enough for a person to read.</p>
   </div>
   <div class="scroll">SCROLL</div>
 </header>
+
+<!-- ================= WHY ================= -->
+<section class="alt">
+  <div class="wrap reveal">
+    <div class="num">WHY TRIO EXISTS</div>
+    <h2>A feedback loop an AI can follow<br>and a human can read.</h2>
+    <p class="big">Trio was started for one reason: a language that <b>humans and AI use together</b>, where the AI gets the feedback it needs to work faster, with <b>fewer tokens</b>, so a long conversation stays <b>coherent</b> instead of drowning in its own history.</p>
+
+    <div class="loops">
+      <div class="loop">
+        <h3>The usual AI coding loop</h3>
+        <ol>
+          <li>Write code in a general-purpose language.</li>
+          <li>Run it; read a stack trace, a failed test or a compiler error.</li>
+          <li>Re-read the code to work out what the error means.</li>
+          <li>Guess a fix, often adding more than was asked.</li>
+        </ol>
+        <div class="cost">feedback says what broke · in the machine's words · the context fills with code</div>
+      </div>
+      <div class="loop ours">
+        <h3>The trio loop</h3>
+        <ol>
+          <li>Write the field: a few triads saying what should be true, and where.</li>
+          <li>Run it; the strip says <i>N of M held</i>, and names every gap in a sentence.</li>
+          <li>Add only the primitive the confession asks for.</li>
+          <li>Run again. Exit 0 means done.</li>
+        </ol>
+        <div class="cost">feedback says what's missing · in the field's own words · the context holds the field and its confession</div>
+      </div>
+    </div>
+
+    <div class="why-points">
+      <div><b>Fewer tokens.</b>The whole state of a program is one short strip. The AI doesn't re-read code to learn where it stands; it reads which intentions hold and why the others don't.</div>
+      <div><b>No building ahead.</b>Nothing is added until a confession asks for it. On bare metal, the strip said <i>&ldquo;this field uses pixels and a clock &mdash; nothing more&rdquo;</i>, and that sentence was the whole spec.</div>
+      <div><b>The human keeps oversight.</b>The field, the confession and the fix are all readable prose. You can judge what the AI is doing without reading its code.</div>
+    </div>
+
+    <p class="big" style="margin-top:34px"><b>Who judges.</b> Today one AI writes both the fields and the substrate that confesses about them, so a human has to spot-check that &ldquo;held&rdquo; really means held. The design separates them: once the SDK and compiler carry a large, shared, reviewed set of nouns, <b>the AI writes only fields</b>, in trio, with no C or Rust underneath, and a fixed substrate judges, the way a compiler is trusted by every program it builds. Then the AI can't mark its own homework; it can only read the confession.</p>
+  </div>
+</section>
 
 <!-- ================= 01 TRIAD ================= -->
 <section>
@@ -269,7 +323,7 @@
     <p class="big">The working loop is four steps. <b>Write the field you wish existed. Run it. Read the confession. Add only the primitive it asks for.</b> Every word in <code>GRAMMAR.md</code> was earned by a real field, and the doc records which one, along with the bug that paid for each law. It's a disciplined way for <b>humans and AI to co-author</b> a system without speculative abstraction.</p>
     <div class="stats">
       <div class="stat"><div class="v" style="color:var(--there)">~35</div><div class="l">fields running: calendar, two-track tape, 1080p video editor, vector drawing, pong, Life, a synth, n-body…</div></div>
-      <div class="stat"><div class="v" style="color:var(--that)">74/74</div><div class="l">conformance checks pass, each a field plus the exact confession it must give</div></div>
+      <div class="stat"><div class="v" style="color:var(--that)">79/79</div><div class="l">conformance checks pass, each a field plus the exact confession it must give</div></div>
       <div class="stat"><div class="v" style="color:var(--result)">~9.8k</div><div class="l">lines of C# in the whole substrate. No SDK, no NuGet; it builds with the csc in every Windows install</div></div>
       <div class="stat"><div class="v" style="color:var(--held)">0</div><div class="l">verbs. The video editor saves itself back <i>as prose</i>, and refuses by name when it can't say something</div></div>
     </div>
@@ -457,6 +511,8 @@ exit <span class="no">2</span></pre>
       <div><b>Results are proven by harnesses, not yet by the runtime.</b>Many results are verified in-house: pictures pixel by pixel against fixed fixtures, the glow against its own equation, cut's exports decoded frame by frame with FFmpeg, falling sand conserved, the needle seen swinging while recording, a deleted intention gone from the rendered window. But those are separate test harnesses. Inside <code>--check</code> itself, only keeping is proven: frozen, read back and compared. Making the runtime check its own results is the largest open gap.</div>
       <div><b>The second substrate is small.</b>Fields now run on Windows and on a bare machine. But the bare-metal substrate holds only the clock and the timer, and its reader is a second copy of the Windows one, not shared code. Portability is shown for two nouns, not yet for the grammar.</div>
       <div><b>The bare machine never rests.</b>With no interrupts yet, it watches the clock chip in a tight loop and keeps one CPU core busy. Keys, a framebuffer and sleep between seconds are the next hands.</div>
+      <div><b>The AI still writes the judge.</b>Until the SDK separates them, the same AI writes the fields and the substrate that confesses about them. A noun that claims &ldquo;held&rdquo; when it isn't would make the loop lie. The conformance checks guard this, but they are AI-written too, so a human spot-checks.</div>
+      <div><b>The token saving isn't measured yet.</b>Faster, cheaper, more coherent AI work is the reason trio exists, and this project was built that way. But nobody has yet run the same task with and without the confession loop and counted the tokens and wrong turns. That experiment is owed.</div>
       <div><b>New kinds of app cost primitives.</b>The first field in a new domain usually needs new C# nouns. The bet is amortisation: the icon cost five nouns, the cat one, and the next picture zero.</div>
       <div><b>A closed grammar, not natural language.</b>That's deliberate, for determinism and refusal by name, but you're writing in a dialect, and unknown phrasing is unheld rather than guessed.</div>
       <div><b>Nothing crosses the network yet.</b>The machine's network is read and offered, and the door is designed and written on paper. But its noun and the "through [door]" rule aren't built, so today a reach outside is only reported, never held.</div>
