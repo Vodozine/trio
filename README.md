@@ -11,6 +11,10 @@ Trio runs on two substrates: the Windows one below, and `metal/`, which boots a
 bare PC with no operating system and holds the clock and the timer in
 `tests/metal/` (see `docs/METAL-HANDS.md`; build with `python metal/make-image.py`).
 
+**How trio was made.** Trio was designed by Vodozine: the language, its laws and
+the direction. The code was written with AI assistants from several providers,
+working inside Vo-Coder; `CREDITS.md` lists them.
+
 This folder is the first living test:
 
 - `SPEC.md` — the seed specification of the language.
