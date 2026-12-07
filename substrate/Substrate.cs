@@ -506,6 +506,7 @@ namespace Trio
         private bool holdFace;
         private bool holdClock; private int clockMinutes; private Timer clockTimer;   // brace: minutes, in turn
         private bool holdUnkept; private FileSystemWatcher unkeptWatch; private bool holdRescued; private List<string> rescued;            // brace: the children of trio, while unkept
+        private bool holdDayFace, daySeconds, holdAwake; private Timer metalTimer; private long metalShown = -1;   // metal: a clock and a timer on pixels
         private MatterSpec matterSpec;
         private Dictionary<Intention, Reading> wordReadings;
         private List<string[]> stateCopies = new List<string[]>();
@@ -601,6 +602,12 @@ namespace Trio
             if (holdWorld || holdSling || holdCastle)
             {
                 BuildGame(main);
+                return;
+            }
+
+            if (holdDayFace || holdAwake)
+            {
+                BuildMetal(main);
                 return;
             }
 
@@ -909,6 +916,10 @@ namespace Trio
                 case "unkept": holdUnkept = true; break;                 // brace: the children of trio, while unkept
                 case "rescued": holdRescued = true; break;               // brace: autosave, its state onto the shelf
                 case "rescued:clock": break;                             // on each edge of brace's own minutes
+                case "face-of-day": holdDayFace = true; break;          // metal: the time of day, on pixels
+                case "face-seconds": daySeconds = true; break;
+                case "face-minutes": break;
+                case "awake": holdAwake = true; break;                    // metal: the seconds since the machine woke
                 case "state": break;                                     // keeping / copying: handled in Settle & Duplicate
                 default: throw new InvalidOperationException("Days declares a flag the substrate does not hold: " + flag);
             }
@@ -993,7 +1004,9 @@ namespace Trio
                      why.ContainsKey(it) ? " (" + why[it] + ")" : ""));
                 sb.Append("  ·  not holdable by this substrate: " + string.Join(", ", names.ToArray()));
             }
-            sb.Append("  ·  " + Machine.Line());                    // the outermost place, said last
+            if (MetalOnly())                                         // the exact list of hands a bare machine must offer
+                sb.Append("  ·  of all the machine offers, this field uses " + string.Join(" and ", MetalWords.Uses) + " — nothing more");
+            else sb.Append("  ·  " + Machine.Line());                // the outermost place, said last
             status.Text = sb.ToString();
         }
 
@@ -1859,6 +1872,56 @@ namespace Trio
         {
             return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
                 "store\\" + FieldParser.NameOf(field) + "-" + tapeTracks[i] + ".wav");
+        }
+
+        // A field is metal-only when every intention is held and each is a metal noun: then the
+        // places it uses are known exactly, and the strip may say "nothing more".
+        private bool MetalOnly()
+        {
+            if (!(holdDayFace || holdAwake) || unheld.Count > 0 || outsideOnes.Count > 0 || wordReadings == null) return false;
+            foreach (var it in field)
+            {
+                Reading r;
+                if (!wordReadings.TryGetValue(it, out r) || !r.Held || Array.IndexOf(MetalWords.Nouns, r.Noun) < 0) return false;
+            }
+            return true;
+        }
+
+        // Metal: the time of day in large digits, the seconds awake under it; repainted on each new second.
+        private void BuildMetal(Panel main)
+        {
+            grid = new BufferedPanel();
+            grid.Dock = DockStyle.Fill;
+            grid.BackColor = Color.Black;
+            grid.Paint += MetalPaint;
+            main.Controls.Add(grid);
+            grid.BringToFront();
+            metalTimer = new Timer();
+            metalTimer.Interval = 100;
+            metalTimer.Tick += delegate {
+                long now = DateTime.Now.Ticks / TimeSpan.TicksPerSecond;
+                if (now != metalShown) { metalShown = now; grid.Invalidate(); }
+            };
+            metalTimer.Start();
+            FormClosed += delegate { metalTimer.Stop(); };
+        }
+
+        private void MetalPaint(object sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.Clear(Color.Black);
+            int w = grid.ClientSize.Width, h = grid.ClientSize.Height;
+            int faceH = holdDayFace ? h * 3 / 5 : 0;
+            if (holdDayFace)
+                using (var f = new Font("Consolas", Math.Max(24f, w / 9f), FontStyle.Bold))
+                    CenterText(g, DateTime.Now.ToString(daySeconds ? "HH:mm:ss" : "HH:mm", CultureInfo.InvariantCulture),
+                        f, Color.FromArgb(235, 235, 240), new Rectangle(0, holdAwake ? h / 10 : 0, w, holdAwake ? faceH : h));
+            if (holdAwake)
+                using (var f = new Font("Consolas", Math.Max(14f, w / (holdDayFace ? 24f : 9f)), FontStyle.Regular))
+                    CenterText(g, MetalWords.Awake(MetalWords.SecondsAwake()) + (holdDayFace ? "  awake" : ""),
+                        f, holdDayFace ? Color.FromArgb(140, 140, 150) : Color.FromArgb(235, 235, 240),
+                        holdDayFace ? new Rectangle(0, h / 10 + faceH, w, h / 5) : new Rectangle(0, 0, w, h));
         }
 
         private void BuildTape(Panel main)

@@ -1,0 +1,5 @@
+field: metal-timer
+
+there:   pixels, at the middle
+that:    the seconds since the machine woke, counting up
+result:  [timer] — how long the machine has been awake

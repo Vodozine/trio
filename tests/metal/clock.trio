@@ -1,0 +1,5 @@
+field: metal-clock
+
+there:   pixels, at the middle
+that:    the time of day, in large digits — hours, minutes and seconds
+result:  [face] — what time it is, while the machine's clock ticks

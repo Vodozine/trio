@@ -49,6 +49,10 @@ $cases = [ordered]@{
   'tests\brace\children.trio'           = 0; 'tests\brace\children-always.trio'   = 2
   'tests\brace\rescue-no-clock.trio'    = 2; 'tests\brace\rescue-swapped.trio'    = 2
   'fields\brace.trio'                    = 0
+  # metal: a clock and a timer on pixels, the first fields for a bare machine
+  'tests\metal\clock.trio'              = 0; 'tests\metal\timer.trio'              = 0
+  'tests\metal\clock-and-timer.trio'    = 0; 'tests\metal\timer-misplaced.trio'    = 2
+  'tests\metal\timer-under-nothing.trio' = 2
 }
 $fail = 0
 foreach ($c in $cases.Keys) {

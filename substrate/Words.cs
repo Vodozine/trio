@@ -282,6 +282,7 @@ namespace Trio
             all.AddRange(DaysWords.Nouns);
             all.AddRange(TapeWords.Nouns);
             all.AddRange(BraceWords.Nouns);
+            all.AddRange(MetalWords.Nouns);
             return all.ToArray();
         }
     }
