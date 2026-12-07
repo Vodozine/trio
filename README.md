@@ -5,6 +5,12 @@ intentions** — each one a triad of `there:` (a place), `that:` (the state held
 there), and `result:` (the observable evidence that proves it). Nothing
 executes; a substrate holds the field continuously true. See `SPEC.md`.
 
+**For engineers:** https://vodozine.github.io/trio/ (source: `docs/index.html`).
+
+Trio runs on two substrates: the Windows one below, and `metal/`, which boots a
+bare PC with no operating system and holds the clock and the timer in
+`tests/metal/` (see `docs/METAL-HANDS.md`; build with `python metal/make-image.py`).
+
 This folder is the first living test:
 
 - `SPEC.md` — the seed specification of the language.
