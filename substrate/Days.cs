@@ -24,7 +24,7 @@ namespace Trio
             new Noun { Name = "upcoming", Head = "the next notes from today onward", Flag = "upcoming",
                 Mods = new[] { new Modifier("few and brief", null) } },
 
-            new Noun { Name = "palettes", Head = @"(\w+) calendars", Flag = "palettes",
+            new Noun { Name = "palettes", Head = @"(\w+) calendars", Say = "six calendars", Flag = "palettes",
                 CheckHead = m => {
                     int n = Words.Num(m.Groups[1].Value);
                     if (n == Cals.Names.Length) return null;
@@ -37,7 +37,7 @@ namespace Trio
             new Noun { Name = "returning", Head = "a hand-hold returning to today", Flag = "returning",
                 Mods = new[] { new Modifier("hand-holds stepping the months", null) } },
 
-            new Noun { Name = "heading", Head = "the month's name(?: large)?", Flag = "heading",
+            new Noun { Name = "heading", Head = "the month's name(?: large)?", Say = "the month's name", Flag = "heading",
                 Mods = new[] { new Modifier("large", null) } },
 
             // Parts of the heading are their own intentions, standing inside it.

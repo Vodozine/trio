@@ -30,13 +30,16 @@ namespace Trio
     {
         public string Pattern;   // whole-piece pattern
         public string Flag;      // what holding it switches on; null = how this noun always is
-        public Modifier(string pattern, string flag) { Pattern = pattern; Flag = flag; }
+        public string Say;       // spoken form for confession; defaults to Pattern
+        public Modifier(string pattern, string flag, string say = null) { Pattern = pattern; Flag = flag; Say = say; }
+        public string Spoken { get { return !string.IsNullOrEmpty(Say) ? Say : Pattern; } }
     }
 
     sealed class Noun
     {
         public string Name;
         public string Head;          // whole-piece pattern for the first piece
+        public string Say;           // spoken form shown in confession; defaults to Head
         public string Flag;          // switched on when the noun is held
         public Func<Match, string> HeadFlag;    // optional: a flag carrying a value from the head
         public string Place;         // optional: required there-pattern; may capture (?<s>name) and (?<t>name)...
@@ -142,10 +145,54 @@ namespace Trio
                     if (hit.Flag != null) { r.Flags.Add(hit.Flag); r.Mods[hit.Flag] = hm; }
                 }
                 if (r.Unread.Count > 0)
-                    r.Why = noun.Name + ": unread — " + string.Join("; ", r.Unread.ToArray());
+                {
+                    string mods;
+                    if (noun.Mods.Length > 0)
+                    {
+                        var ms = new List<string>();
+                        foreach (Modifier m in noun.Mods) ms.Add(m.Spoken);
+                        mods = " (holds: " + string.Join("; ", ms.ToArray()) + ")";
+                    }
+                    else mods = " (takes no modifiers)";
+                    r.Why = noun.Name + ": unread — " + string.Join("; ", r.Unread.ToArray()) + mods;
+                }
                 return r;
             }
             return null;
+        }
+
+        public static string Spoken(Noun noun)
+        {
+            return !string.IsNullOrEmpty(noun.Say) ? noun.Say : noun.Head;
+        }
+
+        // The nouns a vocabulary holds, in spoken form, for the confession when no noun matches.
+        public static string HeldNouns(Noun[] vocabulary)
+        {
+            var list = new List<string>();
+            foreach (Noun n in vocabulary) list.Add(Spoken(n));
+            return "nouns held by this substrate: " + string.Join("; ", list.ToArray());
+        }
+
+        // Why no noun claimed an intention: if its opening piece starts a Whole noun, name that form;
+        // otherwise say plainly that no noun begins with that piece.
+        public static string WhyNoNoun(Intention it, Noun[] vocabulary)
+        {
+            var pieces = Pieces(it.That ?? "");
+            string first = pieces.Count > 0 ? pieces[0] : "";
+            if (first.Length > 0 && vocabulary != null)
+            {
+                foreach (Noun n in vocabulary)
+                {
+                    if (!n.Whole) continue;
+                    string spoken = Spoken(n);
+                    int cut = spoken.IndexOfAny(new[] { ',', '[' });
+                    string open = (cut > 0 ? spoken.Substring(0, cut) : spoken).Trim();
+                    if (open.Length > 0 && string.Equals(first, open, StringComparison.OrdinalIgnoreCase))
+                        return n.Name + ": expected “" + spoken + "”";
+                }
+            }
+            return "no noun begins with “" + first + "”";
         }
 
         // The name an intention's result gives it: up to a dash, one bracket pair stripped.
@@ -223,7 +270,7 @@ namespace Trio
     {
         public static Noun For(params string[] kinds)
         {
-            return new Noun { Name = "state", Head = @"the state of \[(?<m>[\w-]+)\]", Flag = "state", MaterialKinds = kinds,
+            return new Noun { Name = "state", Head = @"the state of \[(?<m>[\w-]+)\]", Say = "the state of [name]", Flag = "state", MaterialKinds = kinds,
                 Place = @"(?:the project|a field at ""(?<path>[^""]+\.trio)"")",
                 PlaceWhy = "a state is kept in the project, or in a field at \"….trio\"" };
         }

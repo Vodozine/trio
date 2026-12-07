@@ -46,35 +46,35 @@ namespace Trio
             new Noun { Name = "film", Head = "a film", Flag = "film",
                 Place = "the workspace", PlaceWhy = "a film stands in the workspace",
                 Mods = new[] {
-                    new Modifier(@"(?<w>\d+) by (?<h>\d+)", "size"),
-                    new Modifier(@"(?<fn>\d+)(?:/(?<fd>\d+))? frames a second", "rate"),
-                    new Modifier(@"sound at (?<ar>\d+) a second", "sound") } },
+                    new Modifier(@"(?<w>\d+) by (?<h>\d+)", "size", "<w> by <h>"),
+                    new Modifier(@"(?<fn>\d+)(?:/(?<fd>\d+))? frames a second", "rate", "<n> frames a second"),
+                    new Modifier(@"sound at (?<ar>\d+) a second", "sound", "sound at <hz> a second") } },
 
-            new Noun { Name = "reel", Head = "a reel from \"(?<path>[^\"]+)\"", Flag = "reel",
+            new Noun { Name = "reel", Head = "a reel from \"(?<path>[^\"]+)\"", Say = "a reel from \"<path>\"", Flag = "reel",
                 Place = "the shelf", PlaceWhy = "a reel waits on the shelf" },
 
-            new Noun { Name = "voice", Head = "a voice from \"(?<path>[^\"]+)\"", Flag = "voice",
+            new Noun { Name = "voice", Head = "a voice from \"(?<path>[^\"]+)\"", Say = "a voice from \"<path>\"", Flag = "voice",
                 Place = "the shelf", PlaceWhy = "a voice waits on the shelf" },
 
-            new Noun { Name = "turn", Whole = true, Head = @"(?:" + E + @", )+in turn", Flag = "turn",
+            new Noun { Name = "turn", Whole = true, Head = @"(?:" + E + @", )+in turn", Say = "[a], [b], in turn", Flag = "turn",
                 MemberKinds = new[] { "piece" },
                 Place = "inside " + S + @", the (?<lane>picture|sound) lane", InsideKinds = new[] { "film" },
                 PlaceWhy = "a turn stands inside [a film], in the picture lane or the sound lane" },
 
-            new Noun { Name = "piece", Head = M + " for " + Named("len"), Flag = "piece",
+            new Noun { Name = "piece", Head = M + " for " + Named("len"), Say = "[name] for <length>", Flag = "piece",
                 MaterialKinds = new[] { "reel", "voice" },
                 Place = "inside " + S + @"(?:, the (?<lane>picture|sound) lane)?(?:, while " + T + ")?",
                 InsideKinds = new[] { "turn", "film" }, TimeKinds = new[] { "turn" },
                 PlaceWhy = "a piece stands inside [a turn], or inside [a film], in a lane, while [a turn]",
                 Mods = new[] {
-                    new Modifier("easing in over " + Named("in"), "fade-in"),
-                    new Modifier("easing out over " + Named("out"), "fade-out"),
-                    new Modifier(@"at (?<gain>\d+(?:\.\d+)?) percent", "gain") } },
+                    new Modifier("easing in over " + Named("in"), "fade-in", "easing in over <length>"),
+                    new Modifier("easing out over " + Named("out"), "fade-out", "easing out over <length>"),
+                    new Modifier(@"at (?<gain>\d+(?:\.\d+)?) percent", "gain", "at <n> percent") } },
 
             // The cut: a place in time, the edge between two pieces in turn.
             // Its width is part of the place: "between [x] and [y], half a second wide".
             // The older wording, "a dissolve over half a second", is read only to be refused by name.
-            new Noun { Name = "cut", Head = "(?:a dissolve(?<old> over " + Named("old") + ")?|(?<plain>a plain cut))", Flag = "cut",
+            new Noun { Name = "cut", Head = "(?:a dissolve(?<old> over " + Named("old") + ")?|(?<plain>a plain cut))", Say = "a dissolve / a plain cut", Flag = "cut",
                 Place = "between " + T + " and " + T + "(?:, " + Named("d") + " wide)?", TimeKinds = new[] { "piece" },
                 PlaceWhy = "a cut stands between [a piece] and [the next], as wide as it lasts",
                 CheckHead = h => h.Groups["old"].Success ? "how long it lasts belongs to the place: between [a piece] and [the next], " + h.Groups["old"].Value.Substring(6) + " wide" : null },
@@ -117,8 +117,7 @@ namespace Trio
         {
             Reading r;
             if (Readings.TryGetValue(it, out r)) return r.Why;
-            var pieces = Clause.Pieces(it.That ?? "");
-            return "no noun begins with “" + (pieces.Count > 0 ? pieces[0] : "") + "”";
+            return Clause.WhyNoNoun(it, CutWords.Nouns);
         }
 
         public CutProse(List<Intention> field, string baseDirectory) : this(field, baseDirectory, true) { }

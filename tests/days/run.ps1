@@ -1,4 +1,4 @@
-# Days grammar checks: builds a console Trio into artifacts\days and settles each field headlessly.
+﻿# Days grammar checks: builds a console Trio into artifacts\days and settles each field headlessly.
 # Expected: 0 = every intention held, 2 = something named unheld.
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path "$PSScriptRoot\..\.."
@@ -106,6 +106,22 @@ Remove-Item $tsrc, $tdst -ErrorAction SilentlyContinue
 $tok = $theld -and $tbel -and ($tfirst -match 'with 1 belonging') -and ($tagain -match 'its own') -and ($tcollide -match 'already stands in its place') -and $tnooverwrite
 if (-not $tok) { $fail++ }
 "{0}  tape duplicate: {1} / held={2} belonging={3} / {4} / {5}" -f ($(if ($tok) {'pass'} else {'FAIL'})), $tfirst, $theld, $tbel, $tagain, $tcollide
-$total = $cases.Count + $freezes.Count + 2
+# Confession: unknown nouns list the nouns held, malformed Whole nouns name their form, unread modifiers name held modifiers.
+$cy = & "$out\Trio.exe" --check (Join-Path $root 'tests\days\year.trio')
+$cok1 = ($LASTEXITCODE -eq 2) -and ($cy -match 'nouns held by this substrate:') -and ($cy -match 'the time of day') -and ($cy -match 'the seconds since the machine woke')
+if (-not $cok1) { $fail++ }
+"{0}  confession unknown-noun: lists held nouns={1}" -f ($(if ($cok1) {'pass'} else {'FAIL'})), $cok1
+$cg = & "$out\Trio.exe" --check (Join-Path $root 'tests\days\glowing.trio')
+$cok2 = ($LASTEXITCODE -eq 2) -and ($cg -match 'holds: glowing')
+if (-not $cok2) { $fail++ }
+"{0}  confession unread-mod: names held modifiers={1}" -f ($(if ($cok2) {'pass'} else {'FAIL'})), $cok2
+$cf = Join-Path $out 'confess-face.trio'
+[IO.File]::WriteAllText($cf, "field: cf`n`nthere:   pixels, at the middle`nthat:    the time of day, big digits`nresult:  [face] — time`n")
+$cfl = & "$out\Trio.exe" --check $cf
+Remove-Item $cf -ErrorAction SilentlyContinue
+$cok3 = ($LASTEXITCODE -eq 2) -and ($cfl -match 'face: expected ') -and ($cfl -match 'large\|small digits')
+if (-not $cok3) { $fail++ }
+"{0}  confession whole-noun: names expected form={1}" -f ($(if ($cok3) {'pass'} else {'FAIL'})), $cok3
+$total = $cases.Count + $freezes.Count + 5
 "$($total - $fail) of $total days checks pass"
 exit $fail

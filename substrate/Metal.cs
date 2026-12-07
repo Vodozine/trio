@@ -20,6 +20,7 @@ namespace Trio
         public static readonly Noun[] Nouns = {
             new Noun { Name = "face", Whole = true, Flag = "face-of-day",
                 Head = @"the time of day(?:, in (?<size>large|small) digits)?(?:, (?<parts>hours and minutes|hours, minutes and seconds))?",
+                Say = "the time of day[, in large|small digits][, hours and minutes | hours, minutes and seconds]",
                 HeadFlag = m => m.Groups["parts"].Value.EndsWith("seconds") ? "face-seconds" : "face-minutes",
                 CheckHead = m => Offered("pixels") ?? Offered("a clock"),
                 Place = OnPixels, InsideKinds = Shown,

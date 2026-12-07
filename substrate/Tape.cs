@@ -31,7 +31,7 @@ namespace Trio
 
             new Noun { Name = "counter", Head = "a counter of seconds", Flag = "counter" },
 
-            new Noun { Name = "track", Head = @"a track named (?<n>\w+)",
+            new Noun { Name = "track", Head = @"a track named (?<n>\w+)", Say = "a track named <name>",
                 HeadFlag = m => "track:" + m.Groups["n"].Value.ToLowerInvariant(),
                 Place = "below the reels, the (?<lane>first|second|third|fourth) lane",
                 PlaceFlag = m => "lane:" + Array.IndexOf(Lanes, m.Groups["lane"].Value.ToLowerInvariant()),

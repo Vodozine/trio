@@ -247,9 +247,15 @@ namespace Trio
             {
                 var names = new List<string>();
                 var cut = species as CutSpecies;
+                bool anyNoNoun = false;
                 foreach (var it in unheld)
-                    names.Add("“" + it.ShortName() + "”" + (cut != null && cut.Prose != null ? " (" + cut.Prose.Why(it) + ")" : ""));
+                {
+                    string w = cut != null && cut.Prose != null ? cut.Prose.Why(it) : null;
+                    names.Add("“" + it.ShortName() + "”" + (w != null ? " (" + w + ")" : ""));
+                    if (w != null && w.StartsWith("no noun begins with")) anyNoNoun = true;
+                }
                 sb.Append("  ·  not holdable by this substrate: " + string.Join(", ", names.ToArray()));
+                if (anyNoNoun) sb.Append("  ·  " + Clause.HeldNouns(CutWords.Nouns));
             }
             sb.Append("  ·  " + Machine.Line());                // the outermost place, said last
             status.Text = sb.ToString();

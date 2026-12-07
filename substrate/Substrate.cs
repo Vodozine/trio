@@ -822,10 +822,7 @@ namespace Trio
                 {
                     unheld.Add(it);
                     if (!why.ContainsKey(it))
-                    {
-                        var pieces = Clause.Pieces(it.That);
-                        why[it] = "no noun begins with “" + (pieces.Count > 0 ? pieces[0] : "") + "”";
-                    }
+                        why[it] = Clause.WhyNoNoun(it, Vocabulary.All());
                 }
             }
             foreach (var l in lanes) tapeTracks.Add(l.Value);
@@ -999,10 +996,17 @@ namespace Trio
             if (unheld.Count > 0)
             {
                 var names = new List<string>();
-                foreach (var it in unheld) names.Add("“" + it.ShortName() + "”" +
-                    (picture != null && picture.Unheld.ContainsKey(it) ? " (" + picture.Unheld[it] + ")" :
-                     why.ContainsKey(it) ? " (" + why[it] + ")" : ""));
+                bool anyNoNoun = false;
+                foreach (var it in unheld)
+                {
+                    string w = picture != null && picture.Unheld.ContainsKey(it) ? picture.Unheld[it] :
+                        why.ContainsKey(it) ? why[it] : null;
+                    names.Add("“" + it.ShortName() + "”" + (w != null ? " (" + w + ")" : ""));
+                    if (picture == null && matterSpec == null && w != null && w.StartsWith("no noun begins with"))
+                        anyNoNoun = true;
+                }
                 sb.Append("  ·  not holdable by this substrate: " + string.Join(", ", names.ToArray()));
+                if (anyNoNoun) sb.Append("  ·  " + Clause.HeldNouns(Vocabulary.All()));
             }
             if (MetalOnly())                                         // the exact list of hands a bare machine must offer
                 sb.Append("  ·  of all the machine offers, this field uses " + string.Join(" and ", MetalWords.Uses) + " — nothing more");

@@ -110,6 +110,12 @@ the first run, as their own commit, and noted here.
 - [x] the task asks for the machine's awake time (the timer noun's meaning), not
       the program's running time: found when the pre-flight screenshot showed
       31 hours awake. The first wording was the protocol's mistake, not trio's.
+- [x] confession names what the substrate does hold: found during the Neon and
+      Grok dry runs, when `no noun begins with "…"` forced both models to dig
+      strings out of `Trio.exe`. Now an unknown noun lists the nouns held by
+      this substrate (in spoken form), a malformed whole-clause noun names its
+      expected form, and an unread modifier names the modifiers that noun holds.
+      Fixed before any real run.
 - [ ] a dry run of one step on each provider, to confirm token counts can be read
 
 ## Second round (later)
