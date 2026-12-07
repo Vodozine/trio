@@ -9,3 +9,4 @@
 .env.*
 *.pem
 *.key
+/metal/target/
