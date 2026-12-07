@@ -36,6 +36,13 @@ name       = lowercase word ("-" word)*
   fifth kind, it cuts across all four.
 - **The honesty law**: a substrate must name, plainly and by result-name,
   every intention it cannot hold. Silent dropping is forbidden.
+- **Ask the substrate directly**: this file records grammar rules and field
+  notes, not an exhaustive list of every noun a substrate currently holds.
+  Run `Trio.exe --check <field.trio>` to settle a draft and read its
+  confession (which names every held noun and required `there:` place when a
+  clause is unrecognized), `Trio.exe --nouns` to list held nouns and places
+  upfront, `Trio.exe --machine` to see what places the machine offers, or
+  `Trio.exe --help` for usage.
 
 ## 2. Values, as actually written
 
@@ -541,5 +548,23 @@ Proven on a second lived field (`fields/tape.trio`), then moved into the shared 
 - Each species supplies only what it alone knows: its frozen prose and its belongings map.
   Everything else — place resolution, self-copy refusal, missing folder, duplicate target,
   write-once ownership, and `--check` writing nothing — lives in `Keeping`.
+
+## Field notes: the machine as a place (7 December 2026)
+
+Every place in a field stands inside an outermost place: **the machine itself**.
+
+- **What the machine offers.** A substrate reports the concrete places its machine
+  provides — such as `pixels`, `keys`, `pointer`, `sound out`, `microphone`, `a clock`,
+  `a disk`, and `a network` — at the end of every honesty strip and via `Trio.exe --machine`.
+  A noun that requires a machine place this machine does not offer is refused by name.
+- **Relative places on `pixels`.** Just as intentions can stand `inside [name]` in space or
+  `while [name]` / `after [name]` / `between [a] and [b]` in time, an intention standing on
+  `pixels` may take a position (`pixels, at the middle`) or stand relative to another shown
+  result (`pixels, under [name]`). References obey the same cascade rules as every other
+  place: the named result must exist once, be of a shown kind, and be held; if it falls,
+  what stands under it falls too.
+- **Live vocabulary discovery.** Each substrate holds its own set of nouns and required
+  `there:` places. Rather than searching historical notes, query the substrate itself with
+  `Trio.exe --help`, `Trio.exe --machine`, `Trio.exe --nouns`, or `Trio.exe --check <field.trio>`.
 
 

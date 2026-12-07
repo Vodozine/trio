@@ -2465,6 +2465,23 @@ namespace Trio
             Application.SetCompatibleTextRenderingDefault(false);
 
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            if (args.Length > 0 && (args[0] == "--help" || args[0] == "-h" || args[0] == "/?"))
+            {
+                Console.OutputEncoding = new UTF8Encoding(false);
+                Console.WriteLine("Trio — a substrate for .trio fields");
+                Console.WriteLine("  Trio.exe <field.trio>          open a field");
+                Console.WriteLine("  Trio.exe --check <field.trio>  settle without a window; print the honesty strip (exit 0 all held, 2 unheld)");
+                Console.WriteLine("  Trio.exe --nouns               list every noun and required place held by this substrate");
+                Console.WriteLine("  Trio.exe --machine             list the places this machine offers");
+                return;
+            }
+            if (args.Length > 0 && args[0] == "--nouns")
+            {
+                Console.OutputEncoding = new UTF8Encoding(false);
+                Console.WriteLine(Clause.HeldNouns(Vocabulary.All()));
+                Console.WriteLine("cut — " + Clause.HeldNouns(CutWords.Nouns));
+                return;
+            }
             if (args.Length > 0 && args[0] == "--machine")
             {
                 // The machine as a place: what it offers, before any field is read.
@@ -2477,6 +2494,13 @@ namespace Trio
             string path = args.Length > 0 ? args[0] : Path.Combine(baseDir, "fields\\calendar.trio");
             if (!File.Exists(path))
             {
+                if (check)
+                {
+                    Console.OutputEncoding = new UTF8Encoding(false);
+                    Console.Error.WriteLine("No field found at: " + path);
+                    Environment.ExitCode = 2;
+                    return;
+                }
                 MessageBox.Show("No field found at:\n" + path +
                     "\n\nA substrate with nothing to hold is just an empty frame.",
                     "Trio", MessageBoxButtons.OK, MessageBoxIcon.Warning);

@@ -129,6 +129,14 @@ Remove-Item $cfp -ErrorAction SilentlyContinue
 $cok4 = ($LASTEXITCODE -eq 2) -and ($cfpl -match 'face: expected ') -and ($cfpl -match '\(there: pixels\[, at the middle \| under \[name\]\]\)')
 if (-not $cok4) { $fail++ }
 "{0}  confession whole-noun-place: names expected place={1}" -f ($(if ($cok4) {'pass'} else {'FAIL'})), $cok4
-$total = $cases.Count + $freezes.Count + 6
+$ch = (& "$out\Trio.exe" --help) -join "`n"
+$cok5 = ($LASTEXITCODE -eq 0) -and ($ch -match '--check') -and ($ch -match '--nouns') -and ($ch -match '--machine')
+if (-not $cok5) { $fail++ }
+"{0}  cli --help: prints usage={1}" -f ($(if ($cok5) {'pass'} else {'FAIL'})), $cok5
+$cn = (& "$out\Trio.exe" --nouns) -join "`n"
+$cok6 = ($LASTEXITCODE -eq 0) -and ($cn -match 'nouns held by this substrate:') -and ($cn -match '\(there: pixels\[, at the middle \| under \[name\]\]\)')
+if (-not $cok6) { $fail++ }
+"{0}  cli --nouns: lists held nouns and places={1}" -f ($(if ($cok6) {'pass'} else {'FAIL'})), $cok6
+$total = $cases.Count + $freezes.Count + 8
 "$($total - $fail) of $total days checks pass"
 exit $fail

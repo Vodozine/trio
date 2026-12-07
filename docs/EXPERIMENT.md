@@ -129,6 +129,16 @@ the first run, as their own commit, and noted here.
       does not match) also state each noun's required `there:` form in spoken
       prose. Fixed before any scored run; runs on `a21bb92` count only as dry
       runs.
+- [x] grammar covers the machine as a place and `Trio.exe` answers `--help` /
+      `--nouns` on the console: found during Grok's dry run on kit `cc16237`,
+      where `GRAMMAR.md` stopped on 5 December (before the machine-as-a-place
+      layer) and `Trio.exe --help` popped up a missing-file dialog with no
+      console output, causing 9 looking-around turns before the first check.
+      `GRAMMAR.md` now documents the machine as the outermost place and
+      relative `pixels` places (places only, no Step 1 recipe) and directs
+      readers to ask the substrate via `--help`, `--machine`, `--nouns`, or
+      `--check`. Fixed before any scored run; runs on `cc16237` count only as
+      dry runs.
 - [ ] a dry run of one step on each provider, to confirm token counts can be read
 
 ## Second round (later)
