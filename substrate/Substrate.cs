@@ -2458,6 +2458,21 @@ namespace Trio
 
     static class Program
     {
+        static void UseUtf8Console()
+        {
+            try { Console.OutputEncoding = new UTF8Encoding(false); }
+            catch
+            {
+                try
+                {
+                    var s = Console.OpenStandardOutput();
+                    if (s != null && s != Stream.Null)
+                        Console.SetOut(new StreamWriter(s, new UTF8Encoding(false)) { AutoFlush = true });
+                }
+                catch { }
+            }
+        }
+
         [STAThread]
         static void Main(string[] args)
         {
@@ -2467,7 +2482,7 @@ namespace Trio
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             if (args.Length > 0 && (args[0] == "--help" || args[0] == "-h" || args[0] == "/?"))
             {
-                Console.OutputEncoding = new UTF8Encoding(false);
+                UseUtf8Console();
                 Console.WriteLine("Trio — a substrate for .trio fields");
                 Console.WriteLine("  Trio.exe <field.trio>          open a field");
                 Console.WriteLine("  Trio.exe --check <field.trio>  settle without a window; print the honesty strip (exit 0 all held, 2 unheld)");
@@ -2477,15 +2492,16 @@ namespace Trio
             }
             if (args.Length > 0 && args[0] == "--nouns")
             {
-                Console.OutputEncoding = new UTF8Encoding(false);
+                UseUtf8Console();
                 Console.WriteLine(Clause.HeldNouns(Vocabulary.All()));
                 Console.WriteLine("cut — " + Clause.HeldNouns(CutWords.Nouns));
+                Console.WriteLine("browser — " + Clause.HeldNouns(BrowserWords.Nouns));
                 return;
             }
             if (args.Length > 0 && args[0] == "--machine")
             {
                 // The machine as a place: what it offers, before any field is read.
-                Console.OutputEncoding = new UTF8Encoding(false);
+                UseUtf8Console();
                 Console.WriteLine(Machine.Statement());
                 return;
             }
@@ -2496,7 +2512,7 @@ namespace Trio
             {
                 if (check)
                 {
-                    Console.OutputEncoding = new UTF8Encoding(false);
+                    UseUtf8Console();
                     Console.Error.WriteLine("No field found at: " + path);
                     Environment.ExitCode = 2;
                     return;
@@ -2515,9 +2531,10 @@ namespace Trio
                 if (check)
                 {
                     // Headless confession: settle the field, print the honesty strip, show no window.
-                    Console.OutputEncoding = new UTF8Encoding(false);
+                    UseUtf8Console();
                     var prose = species as CutSpecies;
-                    if (prose != null && prose.Prose != null)
+                    var browser = species as BrowserSpecies;
+                    if ((prose != null && prose.Prose != null) || browser != null)
                         using (var form = new SpeciesForm(field, species))
                         {
                             Console.WriteLine(FieldParser.NameOf(field) + ": " + form.Strip);
@@ -2549,6 +2566,12 @@ namespace Trio
             catch (Exception ex)
             {
                 Environment.ExitCode = 1;
+                if (check)
+                {
+                    UseUtf8Console();
+                    Console.Error.WriteLine("Could not open field: " + path + " — " + ex.Message);
+                    return;
+                }
                 MessageBox.Show("Could not open field:\n" + path + "\n\n" + ex.Message,
                     "Trio - field error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }

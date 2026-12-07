@@ -74,6 +74,7 @@ namespace Trio
         public static ISpecies Read(List<Intention> field, string sourcePath)
         {
             if (CutSpecies.IsCut(field)) return new CutSpecies(field, sourcePath);
+            if (BrowserSpecies.IsBrowser(field)) return new BrowserSpecies(field);
             foreach (var s in All) if (s.Claims(field)) return s;
             return null;
         }
@@ -247,15 +248,17 @@ namespace Trio
             {
                 var names = new List<string>();
                 var cut = species as CutSpecies;
+                var browser = species as BrowserSpecies;
                 bool anyNoNoun = false;
                 foreach (var it in unheld)
                 {
-                    string w = cut != null && cut.Prose != null ? cut.Prose.Why(it) : null;
+                    string w = cut != null && cut.Prose != null ? cut.Prose.Why(it)
+                             : (browser != null ? browser.Why(it) : null);
                     names.Add("“" + it.ShortName() + "”" + (w != null ? " (" + w + ")" : ""));
                     if (w != null && w.StartsWith("no noun begins with")) anyNoNoun = true;
                 }
                 sb.Append("  ·  not holdable by this substrate: " + string.Join(", ", names.ToArray()));
-                if (anyNoNoun) sb.Append("  ·  " + Clause.HeldNouns(CutWords.Nouns));
+                if (anyNoNoun) sb.Append("  ·  " + Clause.HeldNouns(browser != null ? BrowserWords.Nouns : CutWords.Nouns));
             }
             sb.Append("  ·  " + Machine.Line());                // the outermost place, said last
             status.Text = sb.ToString();

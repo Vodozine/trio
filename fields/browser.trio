@@ -1,0 +1,29 @@
+field: browser
+
+there:   above the page, at the left
+that:    hand-holds stepping back and forward through visited pages, and reloading [crossing]
+result:  [trail] — where you have been stays one touch away
+
+there:   above the page, beside [trail]
+that:    an address bar open to the hand, starting at https://example.com
+result:  [address] — the place being asked for
+
+there:   the border — the network door
+that:    an HTTP crossing for [address], carrying back status, final address, content type, and document
+result:  [crossing] — what actually crossed the wire, or why the door stayed closed
+
+there:   outside — the remote host at [address]
+that:    the server answering beyond our machine
+result:  the remote — witnessed from our side of the border, never held
+
+there:   the wide remain of the workspace
+that:    the document of [crossing], laid out as headings, paragraphs, lists, and links, scrollable
+result:  [page] — readable text flowing to the window's width
+
+there:   each link inside [page]
+that:    open to the hand — a tap names its target as [address]
+result:  [follow] — moving across the web by changing the held address
+
+there:   beneath [page]
+that:    an honest report of [crossing] and every page feature this substrate cannot yet hold
+result:  [confession] — broken borders, scripts, styles, and media named plainly
