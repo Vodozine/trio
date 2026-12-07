@@ -555,6 +555,11 @@ function runConfess(){
   ];
   let i=0,j=0;const out=[];
   function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;')}
+  // Reserve the finished height first, so the typing never pushes the page below it.
+  const full=lines.map(([c,t])=>(c?`<span class="${c}">${esc(t)}</span>`:esc(t))+(c==='cmd'?'\n':'')).join('')+'\n<span class="caret"></span>';
+  function reserve(){el.style.minHeight='';el.innerHTML=full;el.style.minHeight=el.offsetHeight+'px'}
+  reserve();el.innerHTML='';
+  addEventListener('resize',()=>{if(i<lines.length){const now=el.innerHTML;reserve();el.innerHTML=now}});
   (function tick(){
     if(i>=lines.length){el.innerHTML=out.join('')+'\n<span class="caret"></span>';return}
     const [cls,txt]=lines[i];j+=cls==='cmd'?1:3;
