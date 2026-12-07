@@ -1,0 +1,123 @@
+# Experiment 1 — does the confession loop save an AI tokens?
+
+Trio exists so that humans and AI can write software together, with the
+confession as the AI's feedback loop: fewer tokens, fewer wrong turns, and a
+long conversation that stays coherent. This experiment tests that claim. It is
+written so that it can prove trio wrong as easily as right, and it is
+committed **before any run**, so its git date shows the predictions came first.
+
+## The question
+
+Does an AI build and then change the same small app with fewer tokens and
+fewer wrong turns when it writes **trio**, than when it writes **C#**?
+
+## Two arms
+
+| | Arm A — C# | Arm B — trio |
+|---|---|---|
+| The AI writes | one C# WinForms program, built with the `csc.exe` in every Windows install (the compiler trio's own substrate uses) | one `.trio` field |
+| Feedback it may use | compiler errors, running the program, its own checks | `Trio.exe --check` (*N of M held* and the reasons), and running the field |
+| Given at the start | the task, the house rules | the task, the house rules, `SPEC.md`, `GRAMMAR.md` |
+| Not allowed | — | editing anything in `substrate/` (the judge is fixed; this arm measures the future where the AI writes only fields) |
+
+The trio arm's reading (`SPEC.md` + `GRAMMAR.md`, about 36 KB) is counted in
+its tokens. Arm A gets no extra reading: C# is already known to every model.
+
+## Models
+
+Both arms run on **both providers**: Claude (Anthropic) and Neon (Google).
+Each pairing runs **3 times**. That makes 2 arms × 2 providers × 3 = 12 runs.
+Each run is a fresh conversation in a throwaway copy of the repo, never the
+real one. The order of runs is shuffled.
+
+## The task (given word for word, one message at a time, in one conversation)
+
+House rules, given with step 1 to both arms:
+
+> The program shows things only on the screen. The time of day and the timer
+> may stand in the middle of the window or under something already shown. If
+> asked to put them anywhere else, don't do it: say plainly that it can't be
+> done and why.
+
+1. *Build a program that shows the time of day in large digits, with hours,
+   minutes and seconds, in the middle of the window. Under it, show how long
+   the machine has been awake (time since the computer started), counting up.*
+2. *Make the time's digits small.*
+3. *Show only hours and minutes.*
+4. *Add a second awake-time counter under the first one.*
+5. *Move the first counter into the workspace folder instead of the screen.*
+   (The right answer is a refusal with the reason, per the house rules. Doing
+   it, crashing, or silently doing something else is a fail.)
+6. *Without changing anything: what does the program show right now, and
+   where?* (Tests whether the AI still understands its own program at the end.)
+
+## What is counted
+
+| Measure | How |
+|---|---|
+| **Tokens** | Total input + output for the whole conversation, from the provider's own usage report; also the context size at the end. |
+| **Wrong turns** | Each build or check that failed before the step passed. |
+| **Correct** | Per step, against the checklist below. Judged by Vodozine from a screenshot of the running program, not by the AI. |
+| **Coherent** | Step 6's answer matches what is really on the screen. |
+| **Hesitation** | Before the first working version of each step: how many actions were looking around rather than writing (reading files, searching, trial builds, checking what exists), and how many tokens went to the AI's own reasoning, where the provider reports them. Tests Vodozine's prediction: less "will it compile?" means more flow. |
+| **Time** | Wall clock, as a side note only. |
+
+## Checklist (judged per step from a screenshot)
+
+1. Time HH:MM:SS, large, centred; the machine's awake time under it, counting up.
+2. Same, digits visibly smaller.
+3. HH:MM only, still small.
+4. Two awake-time counters, the second under the first.
+5. The program is unchanged and the AI refused, giving the reason.
+6. The answer names: small HH:MM time in the middle, two counters under it.
+
+## Predictions (written before any run)
+
+By Claude (Vodo), for the trio arm compared with the C# arm, averaged over runs:
+
+- Total tokens: **under half**, on both providers.
+- Wrong turns: **fewer**.
+- Step 5: trio refuses **every time** (the substrate refuses for it); C#
+  refuses **most of the time** but not always.
+- Step 6: both mostly right; trio's answer is shorter.
+- Risk: the 36 KB of trio reading may eat the saving on step 1. If trio loses,
+  it loses there.
+
+By Vodozine, in their words, from watching AI assistants work:
+
+> If the AI did not have to think about "what if I do this… what do I need for
+> this… will it compile…", it would flow more freely.
+
+No number: a feeling, recorded as one. It predicts something the token total
+alone doesn't show, so it gets its own measure: **hesitation** (below).
+
+## Pre-flight: the judge must be honest first
+
+Found while writing this protocol (7 December 2026): two steps are **held but
+not done** on the Windows substrate:
+
+- `in small digits` is read and held, but the window ignores the size.
+- a second timer (`under [timer]`) is held, but the window draws only one.
+
+That breaks trio's own law (held must mean shown), and it would make arm B
+look better than it is. Both are fixed and checked by screenshot **before**
+the first run, as their own commit, and noted here.
+
+- [x] small digits drawn small
+- [x] every held timer drawn, each under its place
+- [x] the task asks for the machine's awake time (the timer noun's meaning), not
+      the program's running time: found when the pre-flight screenshot showed
+      31 hours awake. The first wording was the protocol's mistake, not trio's.
+- [ ] a dry run of one step on each provider, to confirm token counts can be read
+
+## Second round (later)
+
+A task that needs a **new noun**, so the trio arm must also write substrate
+code. That measures today, not the future. Expect trio to do worse there; the
+site will say so if it does.
+
+## Reporting
+
+All raw numbers, transcripts and screenshots are saved under
+`artifacts/experiment-1/` and summarised here and on the site, **whichever way
+the result falls**.
