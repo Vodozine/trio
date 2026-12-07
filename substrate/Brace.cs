@@ -37,6 +37,7 @@ namespace Trio
                 Place = "around trio, while unkept", PlaceWhy = "trio's unkept children stand around trio, while unkept" },
             new Noun { Name = "rescue", Head = "its state", Flag = "rescued",
                 Place = @"the recovery shelf, around each of \[(?<s>[\w-]+)\], between each of \[(?<t>[\w-]+)\] and the next",
+                PlaceSay = "the recovery shelf, around each of [children], between each of [clock] and the next",
                 PlaceWhy = "a rescue stands on the recovery shelf, around each of [unkept children], between each of [clock] and the next",
                 InsideKinds = new[] { "children" }, TimeKinds = new[] { "clock" } },
         };

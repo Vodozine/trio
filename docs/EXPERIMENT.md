@@ -29,8 +29,13 @@ Both arms run on **three providers**: Claude (Anthropic), Neon (Google) and
 Grok (xAI). Each pairing runs **3 times**. That makes 2 arms × 3 providers × 3
 = 18 runs. (Grok was added on 7 December 2026, before any real run; the first
 version of this protocol named only Claude and Neon.)
-Each run is a fresh conversation in a throwaway copy of the repo, never the
-real one. The order of runs is shuffled.
+Each run is a fresh conversation in its own isolated run folder created from a
+frozen kit (outside the repo, never the live repo): the trio arm receives only
+the frozen kit (`SPEC.md`, `GRAMMAR.md`, and the hash-verified console
+`Trio.exe`), and the C# arm starts in an empty folder, so neither arm can
+inspect Trio's substrate source code. (Amended on 7 December 2026, before any
+scored run; the first version of this protocol said "a throwaway copy of the
+repo".) The order of runs is shuffled.
 
 ## The task (given word for word, one message at a time, in one conversation)
 
@@ -116,6 +121,14 @@ the first run, as their own commit, and noted here.
       this substrate (in spoken form), a malformed whole-clause noun names its
       expected form, and an unread modifier names the modifiers that noun holds.
       Fixed before any real run.
+- [x] confession names each noun's required place too: found during the Opus
+      dry run on kit `a21bb92`, when the first check listed held nouns without
+      their required `there:` places, forcing an extra round-trip on
+      `the screen` before `pixels, at the middle / under [name]` was revealed.
+      Now the held-noun listing (and malformed whole-clause nouns whose place
+      does not match) also state each noun's required `there:` form in spoken
+      prose. Fixed before any scored run; runs on `a21bb92` count only as dry
+      runs.
 - [ ] a dry run of one step on each provider, to confirm token counts can be read
 
 ## Second round (later)

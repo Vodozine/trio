@@ -106,11 +106,11 @@ Remove-Item $tsrc, $tdst -ErrorAction SilentlyContinue
 $tok = $theld -and $tbel -and ($tfirst -match 'with 1 belonging') -and ($tagain -match 'its own') -and ($tcollide -match 'already stands in its place') -and $tnooverwrite
 if (-not $tok) { $fail++ }
 "{0}  tape duplicate: {1} / held={2} belonging={3} / {4} / {5}" -f ($(if ($tok) {'pass'} else {'FAIL'})), $tfirst, $theld, $tbel, $tagain, $tcollide
-# Confession: unknown nouns list the nouns held, malformed Whole nouns name their form, unread modifiers name held modifiers.
+# Confession: unknown nouns list the nouns held (with required places), malformed Whole nouns name their form (and place if mismatched), unread modifiers name held modifiers.
 $cy = & "$out\Trio.exe" --check (Join-Path $root 'tests\days\year.trio')
-$cok1 = ($LASTEXITCODE -eq 2) -and ($cy -match 'nouns held by this substrate:') -and ($cy -match 'the time of day') -and ($cy -match 'the seconds since the machine woke')
+$cok1 = ($LASTEXITCODE -eq 2) -and ($cy -match 'nouns held by this substrate:') -and ($cy -match 'the time of day.*\(there: pixels\[, at the middle \| under \[name\]\]\)') -and ($cy -match 'the seconds since the machine woke \(there: pixels\[, at the middle \| under \[name\]\]\)')
 if (-not $cok1) { $fail++ }
-"{0}  confession unknown-noun: lists held nouns={1}" -f ($(if ($cok1) {'pass'} else {'FAIL'})), $cok1
+"{0}  confession unknown-noun: lists held nouns and places={1}" -f ($(if ($cok1) {'pass'} else {'FAIL'})), $cok1
 $cg = & "$out\Trio.exe" --check (Join-Path $root 'tests\days\glowing.trio')
 $cok2 = ($LASTEXITCODE -eq 2) -and ($cg -match 'holds: glowing')
 if (-not $cok2) { $fail++ }
@@ -119,9 +119,16 @@ $cf = Join-Path $out 'confess-face.trio'
 [IO.File]::WriteAllText($cf, "field: cf`n`nthere:   pixels, at the middle`nthat:    the time of day, big digits`nresult:  [face] — time`n")
 $cfl = & "$out\Trio.exe" --check $cf
 Remove-Item $cf -ErrorAction SilentlyContinue
-$cok3 = ($LASTEXITCODE -eq 2) -and ($cfl -match 'face: expected ') -and ($cfl -match 'large\|small digits')
+$cok3 = ($LASTEXITCODE -eq 2) -and ($cfl -match 'face: expected ') -and ($cfl -match 'large\|small digits') -and ($cfl -notmatch '\(there:')
 if (-not $cok3) { $fail++ }
 "{0}  confession whole-noun: names expected form={1}" -f ($(if ($cok3) {'pass'} else {'FAIL'})), $cok3
-$total = $cases.Count + $freezes.Count + 5
+$cfp = Join-Path $out 'confess-face-place.trio'
+[IO.File]::WriteAllText($cfp, "field: cfp`n`nthere:   the screen, the middle of the window`nthat:    the time of day, big digits`nresult:  [face] — time`n")
+$cfpl = & "$out\Trio.exe" --check $cfp
+Remove-Item $cfp -ErrorAction SilentlyContinue
+$cok4 = ($LASTEXITCODE -eq 2) -and ($cfpl -match 'face: expected ') -and ($cfpl -match '\(there: pixels\[, at the middle \| under \[name\]\]\)')
+if (-not $cok4) { $fail++ }
+"{0}  confession whole-noun-place: names expected place={1}" -f ($(if ($cok4) {'pass'} else {'FAIL'})), $cok4
+$total = $cases.Count + $freezes.Count + 6
 "$($total - $fail) of $total days checks pass"
 exit $fail

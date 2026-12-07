@@ -43,12 +43,12 @@ namespace Trio
             // Parts of the heading are their own intentions, standing inside it.
             // Leave one out and it is not there: no part is drawn without an intention holding it.
             new Noun { Name = "year", Head = "the year", Flag = "year",
-                Place = Ref + ", after the name", InsideKinds = new[] { "heading" },
+                Place = Ref + ", after the name", PlaceSay = "inside [heading], after the name", InsideKinds = new[] { "heading" },
                 PlaceWhy = "the year stands inside [a heading], after the name",
                 Mods = new[] { new Modifier("glowing", null) } },
 
             new Noun { Name = "today-line", Head = "today", Flag = "today-line",
-                Place = Ref + ", beneath the name", InsideKinds = new[] { "heading" },
+                Place = Ref + ", beneath the name", PlaceSay = "inside [heading], beneath the name", InsideKinds = new[] { "heading" },
                 PlaceWhy = "today's line stands inside [a heading], beneath the name",
                 Mods = new[] { new Modifier("written plainly", null) } },
 

@@ -58,12 +58,14 @@ namespace Trio
 
             new Noun { Name = "turn", Whole = true, Head = @"(?:" + E + @", )+in turn", Say = "[a], [b], in turn", Flag = "turn",
                 MemberKinds = new[] { "piece" },
-                Place = "inside " + S + @", the (?<lane>picture|sound) lane", InsideKinds = new[] { "film" },
+                Place = "inside " + S + @", the (?<lane>picture|sound) lane",
+                PlaceSay = "inside [film], the picture|sound lane", InsideKinds = new[] { "film" },
                 PlaceWhy = "a turn stands inside [a film], in the picture lane or the sound lane" },
 
             new Noun { Name = "piece", Head = M + " for " + Named("len"), Say = "[name] for <length>", Flag = "piece",
                 MaterialKinds = new[] { "reel", "voice" },
                 Place = "inside " + S + @"(?:, the (?<lane>picture|sound) lane)?(?:, while " + T + ")?",
+                PlaceSay = "inside [turn] | inside [film], the picture|sound lane, while [turn]",
                 InsideKinds = new[] { "turn", "film" }, TimeKinds = new[] { "turn" },
                 PlaceWhy = "a piece stands inside [a turn], or inside [a film], in a lane, while [a turn]",
                 Mods = new[] {
@@ -75,7 +77,8 @@ namespace Trio
             // Its width is part of the place: "between [x] and [y], half a second wide".
             // The older wording, "a dissolve over half a second", is read only to be refused by name.
             new Noun { Name = "cut", Head = "(?:a dissolve(?<old> over " + Named("old") + ")?|(?<plain>a plain cut))", Say = "a dissolve / a plain cut", Flag = "cut",
-                Place = "between " + T + " and " + T + "(?:, " + Named("d") + " wide)?", TimeKinds = new[] { "piece" },
+                Place = "between " + T + " and " + T + "(?:, " + Named("d") + " wide)?",
+                PlaceSay = "between [a] and [b][, <length> wide]", TimeKinds = new[] { "piece" },
                 PlaceWhy = "a cut stands between [a piece] and [the next], as wide as it lasts",
                 CheckHead = h => h.Groups["old"].Success ? "how long it lasts belongs to the place: between [a piece] and [the next], " + h.Groups["old"].Value.Substring(6) + " wide" : null },
 

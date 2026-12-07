@@ -43,6 +43,7 @@ namespace Trio
         public string Flag;          // switched on when the noun is held
         public Func<Match, string> HeadFlag;    // optional: a flag carrying a value from the head
         public string Place;         // optional: required there-pattern; may capture (?<s>name) and (?<t>name)...
+        public string PlaceSay;      // spoken form of Place for confession; defaults to Place
         public string PlaceWhy;
         public Func<Match, string> PlaceFlag;   // optional: a flag carrying a value from the place
         public string[] InsideKinds; // nouns an (?<s>…) reference may name
@@ -166,11 +167,22 @@ namespace Trio
             return !string.IsNullOrEmpty(noun.Say) ? noun.Say : noun.Head;
         }
 
-        // The nouns a vocabulary holds, in spoken form, for the confession when no noun matches.
+        public static string SpokenPlace(Noun noun)
+        {
+            return !string.IsNullOrEmpty(noun.PlaceSay) ? noun.PlaceSay : noun.Place;
+        }
+
+        // The nouns a vocabulary holds, in spoken form (with required place when any),
+        // for the confession when no noun matches.
         public static string HeldNouns(Noun[] vocabulary)
         {
             var list = new List<string>();
-            foreach (Noun n in vocabulary) list.Add(Spoken(n));
+            foreach (Noun n in vocabulary)
+            {
+                string s = Spoken(n);
+                if (!string.IsNullOrEmpty(n.Place)) s += " (there: " + SpokenPlace(n) + ")";
+                list.Add(s);
+            }
             return "nouns held by this substrate: " + string.Join("; ", list.ToArray());
         }
 
@@ -189,7 +201,13 @@ namespace Trio
                     int cut = spoken.IndexOfAny(new[] { ',', '[' });
                     string open = (cut > 0 ? spoken.Substring(0, cut) : spoken).Trim();
                     if (open.Length > 0 && string.Equals(first, open, StringComparison.OrdinalIgnoreCase))
-                        return n.Name + ": expected “" + spoken + "”";
+                    {
+                        string msg = n.Name + ": expected “" + spoken + "”";
+                        if (!string.IsNullOrEmpty(n.Place) &&
+                            !Whole(Regex.Replace(it.There ?? "", @"\s+", " ").Trim(), n.Place).Success)
+                            msg += " (there: " + SpokenPlace(n) + ")";
+                        return msg;
+                    }
                 }
             }
             return "no noun begins with “" + first + "”";
@@ -272,6 +290,7 @@ namespace Trio
         {
             return new Noun { Name = "state", Head = @"the state of \[(?<m>[\w-]+)\]", Say = "the state of [name]", Flag = "state", MaterialKinds = kinds,
                 Place = @"(?:the project|a field at ""(?<path>[^""]+\.trio)"")",
+                PlaceSay = "the project | a field at \"<path>.trio\"",
                 PlaceWhy = "a state is kept in the project, or in a field at \"….trio\"" };
         }
 

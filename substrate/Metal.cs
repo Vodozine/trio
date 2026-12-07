@@ -15,6 +15,7 @@ namespace Trio
     {
         // On pixels, at the middle, or under another result that itself stands on pixels.
         const string OnPixels = @"pixels(?:, (?:at the middle|under \[(?<s>[\w-]+)\]))?";
+        const string OnPixelsSay = "pixels[, at the middle | under [name]]";
         static readonly string[] Shown = { "face", "timer" };
 
         public static readonly Noun[] Nouns = {
@@ -23,13 +24,13 @@ namespace Trio
                 Say = "the time of day[, in large|small digits][, hours and minutes | hours, minutes and seconds]",
                 HeadFlag = m => m.Groups["parts"].Value.EndsWith("seconds") ? "face-seconds" : "face-minutes",
                 CheckHead = m => Offered("pixels") ?? Offered("a clock"),
-                Place = OnPixels, InsideKinds = Shown,
+                Place = OnPixels, PlaceSay = OnPixelsSay, InsideKinds = Shown,
                 PlaceWhy = "the time of day is shown only on pixels, at the middle or under a shown result" },
 
             new Noun { Name = "timer", Flag = "awake",
                 Head = "the seconds since the machine woke",
                 CheckHead = m => Offered("pixels") ?? Offered("a clock"),
-                Place = OnPixels, InsideKinds = Shown,
+                Place = OnPixels, PlaceSay = OnPixelsSay, InsideKinds = Shown,
                 PlaceWhy = "the seconds awake are shown only on pixels, at the middle or under a shown result",
                 Mods = new[] { new Modifier("counting up", null) } },
         };
