@@ -251,6 +251,7 @@ namespace Trio
                     names.Add("“" + it.ShortName() + "”" + (cut != null && cut.Prose != null ? " (" + cut.Prose.Why(it) + ")" : ""));
                 sb.Append("  ·  not holdable by this substrate: " + string.Join(", ", names.ToArray()));
             }
+            sb.Append("  ·  " + Machine.Line());                // the outermost place, said last
             status.Text = sb.ToString();
             Strip = status.Text; Unheld = unheld.Count;
             if (species is CutSpecies && ((CutSpecies)species).Prose == null)

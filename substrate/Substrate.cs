@@ -993,6 +993,7 @@ namespace Trio
                      why.ContainsKey(it) ? " (" + why[it] + ")" : ""));
                 sb.Append("  ·  not holdable by this substrate: " + string.Join(", ", names.ToArray()));
             }
+            sb.Append("  ·  " + Machine.Line());                    // the outermost place, said last
             status.Text = sb.ToString();
         }
 
@@ -2337,6 +2338,13 @@ namespace Trio
             Application.SetCompatibleTextRenderingDefault(false);
 
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            if (args.Length > 0 && args[0] == "--machine")
+            {
+                // The machine as a place: what it offers, before any field is read.
+                Console.OutputEncoding = new UTF8Encoding(false);
+                Console.WriteLine(Machine.Statement());
+                return;
+            }
             bool check = args.Length > 0 && args[0] == "--check";
             if (check) args = args.Length > 1 ? new[] { args[1] } : new string[0];
             string path = args.Length > 0 ? args[0] : Path.Combine(baseDir, "fields\\calendar.trio");
