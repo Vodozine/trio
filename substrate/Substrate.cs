@@ -505,6 +505,7 @@ namespace Trio
         private readonly System.Diagnostics.Stopwatch pictureClock = new System.Diagnostics.Stopwatch();
         private bool holdFace;
         private bool holdClock; private int clockMinutes; private Timer clockTimer;   // brace: minutes, in turn
+        private bool holdUnkept; private FileSystemWatcher unkeptWatch; private bool holdRescued; private List<string> rescued;            // brace: the children of trio, while unkept
         private MatterSpec matterSpec;
         private Dictionary<Intention, Reading> wordReadings;
         private List<string[]> stateCopies = new List<string[]>();
@@ -905,6 +906,9 @@ namespace Trio
                 case "leaping": break;                                   // which span: below
                 case "leaping:taking": leapTaking = true; break;
                 case "clock": holdClock = true; break;                   // brace: minutes, in turn
+                case "unkept": holdUnkept = true; break;                 // brace: the children of trio, while unkept
+                case "rescued": holdRescued = true; break;               // brace: autosave, its state onto the shelf
+                case "rescued:clock": break;                             // on each edge of brace's own minutes
                 case "state": break;                                     // keeping / copying: handled in Settle & Duplicate
                 default: throw new InvalidOperationException("Days declares a flag the substrate does not hold: " + flag);
             }
@@ -946,10 +950,38 @@ namespace Trio
                 {
                     clockTimer = new Timer();
                     clockTimer.Interval = 60000;
-                    clockTimer.Tick += (s, e) => { clockMinutes++; BuildStatus(); };
+                    clockTimer.Tick += (s, e) => {
+                        clockMinutes++;
+                        // Standing on the edge between one minute and the next: each unkept child, rescued.
+                        if (holdRescued && Unkept.Field != null) rescued = Unkept.Rescue(Unkept.Children());
+                        BuildStatus();
+                    };
                     clockTimer.Start();
                 }
                 sb.Append("  ·  clock: minute " + (clockMinutes + 1) + " since brace stood");
+            }
+            if (holdUnkept)
+            {
+                // The unkept children, held in plain sight; a window telling brace redraws the strip.
+                string[] children = Unkept.Children();
+                List<string> now = Unkept.Now(children);
+                sb.Append("  ·  unkept: " + (now.Count == 0 ? "none" : string.Join(", ", now.ToArray()))
+                    + " of " + children.Length + " children" + (children.Length == 0 ? " (no fields beside trio)" : "")
+                    + " — only " + string.Join(", ", Unkept.Speakers) + " tells brace when it is unkept");
+                if (holdRescued)
+                    sb.Append("  ·  rescued: " + (rescued == null ? "at the first minute's edge"
+                        : rescued.Count == 0 ? "none at minute " + (clockMinutes + 1)
+                        : string.Join(", ", rescued.ToArray()) + " at minute " + (clockMinutes + 1)) + ", onto store\\shelf");
+                if (unkeptWatch == null && Unkept.Field != null)
+                {
+                    string folder = Path.Combine(TrioPaths.Store, "unkept");
+                    Directory.CreateDirectory(folder);
+                    unkeptWatch = new FileSystemWatcher(folder, "*.txt") { SynchronizingObject = this };
+                    FileSystemEventHandler again = (s, e) => BuildStatus();
+                    unkeptWatch.Created += again; unkeptWatch.Changed += again; unkeptWatch.Deleted += again;
+                    unkeptWatch.EnableRaisingEvents = true;
+                    Disposed += delegate { unkeptWatch.Dispose(); };
+                }
             }
             foreach (var it in outsideOnes)
                 sb.Append("  ·  outside, not ours to hold: “" + it.ShortName() + "”");
@@ -2318,6 +2350,7 @@ namespace Trio
             try
             {
                 path = Path.GetFullPath(path);
+                if (!check) Unkept.Field = path;
                 var field = FieldParser.Parse(path);
                 var species = SpeciesHost.Read(field, path);
                 if (check)

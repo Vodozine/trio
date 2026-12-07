@@ -339,6 +339,39 @@ result:  [keeping] — nothing recorded is lost
   [asked]`. And "once a minute" is no free clock: a clock is a held result, `minutes, in
   turn`, and a rhythm is standing between one of them and the next. First tried in
   `fields/brace.trio` (0 of 4; it is refused at its nouns before its time is read).
+- **Places are a family tree** (6 December 2026, the user's reading: dimensions within
+  dimensions). Trio is the root; fields are its children; inside a field, `inside [film]`
+  already means a child of film, and a result's rooms are its children. Links and edges
+  (`same as`, `between`) are drawn across the tree; every place still has one parent.
+  The family words, with *of* (never a possessive, which would chain into a dotted path):
+  `the children of [x]` (one level down), `the whole family of [x]` (everything below, at
+  any depth: how a field reaches deep without a path), `the parent of [x]`, `the siblings
+  of [x]`. Only the first is asked for yet, by brace: `the children of trio`. The others
+  are reserved, and are built when a field confesses it needs them.
+  Built: `around trio, while unkept` / `the children of trio` holds `[unkept]`. The children
+  are the fields beside trio (the ones the desk finds). Each field runs in its own window,
+  so a window that can be unkept tells brace in plain sight: a note in `store\unkept`
+  while it is, gone once kept or closed; a note from a window that is gone counts for
+  nothing. Brace only reads. Only cut speaks yet, and the strip says so:
+  `unkept: cut-turn of 35 children — only cut tells brace when it is unkept`.
+  `around trio` alone, with no state to stand in, is refused.
+- **Save as lives in the field, not in brace** (7 December 2026, the user's call). Brace's
+  `[saved-as]` read `there: a field at the place asked for` / `that: its state`, and broke
+  three rules: its *its* stood around nothing, so it named no one thing; "the place asked
+  for" is a value arriving later, not a place standing in the field; and the asking happens
+  in the child's own window, where brace never reaches. Save as is already the universal
+  copy, `the state of [x]` at `a field at "….trio"`. What it still lacks, a place named at
+  the moment of asking, belongs to the field being worked in. Brace keeps only what an
+  outsider can do: its clock, `[unkept]`, and autosave, `[rescued]`.
+- **Autosave is standing on time's edges, around each unkept child** (7 December 2026).
+  `there: the recovery shelf, around each of [unkept], between each of [clock] and the next`
+  / `that: its state` / `[rescued]`. *Its* is the child the intention stands around, so it
+  names exactly one. A child's state is what the child itself last wrote of its unkept
+  work, named in its note (cut names its own recovery copy); on each minute's edge brace
+  copies it onto its own shelf, `store\shelf`. A child that is unkept but names nothing is
+  said so in the strip, never guessed at; brace never copies the kept file on disk and
+  calls it unsaved work. The place must be around children and the time between clock
+  minutes: swapped, or timed by a name no intention gives, it is refused. Brace holds 3 of 3.
 - **The same reference rules as space.** The name must belong to exactly one intention, of a
   kind the noun accepts (keeping is after a *taking*: `after [sounding]` is refused by name),
   and that intention must be held. A span that is gone takes what stands in it along: move

@@ -46,7 +46,9 @@ $cases = [ordered]@{
   'tests\cut-turn\copy-twice.trio'      = 2; 'tests\cut-turn\copy-reel.trio'         = 2
   # brace, the orbit around trio: its clock is minutes, in turn; time is a place
   'tests\brace\clock.trio'              = 0; 'tests\brace\clock-misplaced.trio'    = 2
-  'fields\brace.trio'                    = 2
+  'tests\brace\children.trio'           = 0; 'tests\brace\children-always.trio'   = 2
+  'tests\brace\rescue-no-clock.trio'    = 2; 'tests\brace\rescue-swapped.trio'    = 2
+  'fields\brace.trio'                    = 0
 }
 $fail = 0
 foreach ($c in $cases.Keys) {

@@ -1,17 +1,13 @@
 field: brace — the orbit around trio
 
 there:   around trio
-that:    every field it holds
-result:  [fields] — the fields the brace holds, each one kept by its own hand
-
-there:   around trio
 that:    minutes, in turn
 result:  [clock] — brace's own minutes, held in plain sight
 
-there:   the recovery shelf, between one of [clock] and the next, while one of [fields] is unkept
-that:    the state of that field
-result:  [rescued] — a recovery copy, kept only until that field is kept again
+there:   around trio, while unkept
+that:    the children of trio
+result:  [unkept] — the fields with changes not yet kept; empty when all are kept
 
-there:   a field at the place asked for, between [unasked] and [asked]
-that:    the state of that field
-result:  [saved-as] — Save as: a duplicate, from then on its own
+there:   the recovery shelf, around each of [unkept], between each of [clock] and the next
+that:    its state
+result:  [rescued] — autosave: a recovery copy of each unkept field, once a minute, until it is kept

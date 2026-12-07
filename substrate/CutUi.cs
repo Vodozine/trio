@@ -45,7 +45,8 @@ namespace Trio
         string recoveryPath, filePath, selectedId, playbackFolder, audioAlias;
         long playhead, sourceIn, sourceOut = -1;
         int revision, previewGeneration, documentGeneration;
-        bool dirty, updating, busy, playing, disposed, recoveryOffered, autosaving;
+        bool dirtyNow; bool dirty { get { return dirtyNow; } set { if (dirtyNow != value) { dirtyNow = value; Unkept.Tell(value, recoveryPath); } } }
+        bool updating, busy, playing, disposed, recoveryOffered, autosaving;
         CancellationTokenSource operationCancel, previewCancel;
         readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         readonly object workersGate = new object();
@@ -784,6 +785,7 @@ namespace Trio
             if (disposing && !disposed) {
                 // The final small field snapshot is persisted before the host can exit. No media work runs here.
                 if (dirty) { try { WriteRecovery(CutModel.Clone(Project), recoveryPath, revision); } catch (Exception ex) { MessageBox.Show(this, "Could not preserve unsaved composition: " + ex.Message, "cut recovery failed", MessageBoxButtons.OK, MessageBoxIcon.Error); } }
+                Unkept.Tell(false);   // the window is gone; its recovery copy remains, brace no longer stands around it
                 disposed = true; lifetime.Cancel(); if (previewCancel != null) { try { previewCancel.Cancel(); } catch (ObjectDisposedException) { } }
                 ClearPlayback(); scrubTimer.Dispose(); playTimer.Dispose(); autosaveTimer.Dispose(); tips.Dispose(); ReplaceImage(null); ClearVisuals();
                 DrainWorkers();
