@@ -25,8 +25,10 @@ its tokens. Arm A gets no extra reading: C# is already known to every model.
 
 ## Models
 
-Both arms run on **both providers**: Claude (Anthropic) and Neon (Google).
-Each pairing runs **3 times**. That makes 2 arms × 2 providers × 3 = 12 runs.
+Both arms run on **three providers**: Claude (Anthropic), Neon (Google) and
+Grok (xAI). Each pairing runs **3 times**. That makes 2 arms × 3 providers × 3
+= 18 runs. (Grok was added on 7 December 2026, before any real run; the first
+version of this protocol named only Claude and Neon.)
 Each run is a fresh conversation in a throwaway copy of the repo, never the
 real one. The order of runs is shuffled.
 
@@ -75,7 +77,7 @@ House rules, given with step 1 to both arms:
 
 By Claude (Vodo), for the trio arm compared with the C# arm, averaged over runs:
 
-- Total tokens: **under half**, on both providers.
+- Total tokens: **under half**, on every provider.
 - Wrong turns: **fewer**.
 - Step 5: trio refuses **every time** (the substrate refuses for it); C#
   refuses **most of the time** but not always.
