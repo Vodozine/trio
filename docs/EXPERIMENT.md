@@ -152,3 +152,30 @@ site will say so if it does.
 All raw numbers, transcripts and screenshots are saved under
 `artifacts/experiment-1/` and summarised here and on the site, **whichever way
 the result falls**.
+
+### Step 1 pre-flight dry runs (7 December 2026)
+
+Before starting the full 6-step scored runs, we ran externally monitored Step 1
+pre-flight dry runs on clean briefs with isolated frozen kits (never the live
+repo) across Neon, Grok, and a local 35B MoE model (`llamacpp`,
+`qwen4-35b-a3b-ud-q4_k_xl`). These are **Step 1 dry runs only**; none count as
+scored Experiment 1 runs.
+
+| Model | Arm | Kit | Checks / Builds | Lines | Fresh In | Cache Read | Output | Wall |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| Neon (`gemini-4-neon-medium`) | Trio | `cc16237` | 2 (1 fail, 1 pass) | 9 | 49,445 | 229,830 | 4,844 | 77.0s |
+| Neon (`gemini-4-neon-medium`) | C# | — | 1 (0 fails; 2 self-edits) | 219 | 39,672 | 129,678 | 10,995 | 98.2s |
+| Grok (`grok-4.7`) | Trio | `cc16237` | 3 (1 fail, 2 pass) | 9 | 127,033 | 2,000,896 | 1,468 | 106.7s |
+| Grok (`grok-4.7`) | C# | — | 1 (0 fails) | 87 | 12,322 | 394,880 | 1,136 | 51.0s |
+| Grok (`grok-4.7`, solo) | Trio | `7954f6d` | 1 (0 fails) | 9 | 109,520 | 633,344 | 588 | 32.9s |
+| Qwen 4 35b (local `llamacpp`, solo) | Trio | `7954f6d` | 1 (0 fails) | 9 | 13,506 | 54,101 | 1,334 | 65.3s |
+| Qwen 4 35b (local `llamacpp`, solo) | C# | — | 1 (0 fails; 3 self-edits) | 60 | 1,645 | 19,333 | 1,755 | 43.5s |
+
+Notes: Neon reports fresh input separately from cache reads; Grok and `llamacpp`
+report total input including cache reads (`Fresh In = total input − cache read`).
+One earlier Neon `cc16237` dry run with GUI self-capture (`59,504` fresh in /
+`8,555` out / `135s`) exposed a screenshot-script confounder and led to
+tightening both briefs; one `opencode-cli` Deepseek dry run was aborted after
+its shell tool returned blank output. Local Qwen 4 35b's C# program compiled on
+build 1 (after 3 pre-build edits) but uses 32-bit signed `Environment.TickCount`
+(wraps negative past 24.9 days) and flashes `00:00:00` until its first tick.
