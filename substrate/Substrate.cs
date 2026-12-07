@@ -506,7 +506,7 @@ namespace Trio
         private bool holdFace;
         private bool holdClock; private int clockMinutes; private Timer clockTimer;   // brace: minutes, in turn
         private bool holdUnkept; private FileSystemWatcher unkeptWatch; private bool holdRescued; private List<string> rescued;            // brace: the children of trio, while unkept
-        private bool holdDayFace, daySeconds, holdAwake; private Timer metalTimer; private long metalShown = -1;   // metal: a clock and a timer on pixels
+        private bool holdDayFace, holdAwake; private Timer metalTimer; private long metalShown = -1;   // metal: a clock and a timer on pixels
         private MatterSpec matterSpec;
         private Dictionary<Intention, Reading> wordReadings;
         private List<string[]> stateCopies = new List<string[]>();
@@ -917,7 +917,7 @@ namespace Trio
                 case "rescued": holdRescued = true; break;               // brace: autosave, its state onto the shelf
                 case "rescued:clock": break;                             // on each edge of brace's own minutes
                 case "face-of-day": holdDayFace = true; break;          // metal: the time of day, on pixels
-                case "face-seconds": daySeconds = true; break;
+                case "face-seconds": break;                               // drawn per row, from its own words
                 case "face-minutes": break;
                 case "awake": holdAwake = true; break;                    // metal: the seconds since the machine woke
                 case "state": break;                                     // keeping / copying: handled in Settle & Duplicate
@@ -1887,9 +1887,45 @@ namespace Trio
             return true;
         }
 
-        // Metal: the time of day in large digits, the seconds awake under it; repainted on each new second.
+        // Metal: one row per held intention, each drawn as its own words say (large or small digits,
+        // with or without seconds), stacked in the order of their places: what stands at the middle
+        // first, then whatever stands under it. Repainted on each new second.
+        sealed class MetalRow { public bool Face, Small, Seconds; public string Name, Under; public int Depth; }
+        private List<MetalRow> metalRows;
+
+        private List<MetalRow> MetalRows()
+        {
+            var all = new List<MetalRow>();
+            foreach (var it in field)
+            {
+                Reading r;
+                if (!wordReadings.TryGetValue(it, out r) || !r.Held) continue;
+                var row = new MetalRow { Face = r.Noun.Name == "face" };
+                Match name = Regex.Match(it.Result, @"\[([\w-]+)\]");
+                row.Name = name.Success ? name.Groups[1].Value : "";
+                row.Under = r.Place != null && r.Place.Groups["s"].Success ? r.Place.Groups["s"].Value : null;
+                if (row.Face)
+                {
+                    row.Small = r.Head.Groups["size"].Value == "small";
+                    row.Seconds = r.Head.Groups["parts"].Value.EndsWith("seconds");
+                }
+                all.Add(row);
+            }
+            // At the middle first, in the field's order; each row followed by what stands under it.
+            var ordered = new List<MetalRow>();
+            Action<MetalRow, int> place = null;
+            place = (row, depth) => {
+                if (ordered.Contains(row)) return;
+                row.Depth = depth; ordered.Add(row);
+                foreach (var c in all) if (c.Under == row.Name) place(c, depth + 1);
+            };
+            foreach (var row in all) if (row.Under == null) place(row, 0);
+            return ordered;
+        }
+
         private void BuildMetal(Panel main)
         {
+            metalRows = MetalRows();
             grid = new BufferedPanel();
             grid.Dock = DockStyle.Fill;
             grid.BackColor = Color.Black;
@@ -1912,16 +1948,40 @@ namespace Trio
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             g.Clear(Color.Black);
             int w = grid.ClientSize.Width, h = grid.ClientSize.Height;
-            int faceH = holdDayFace ? h * 3 / 5 : 0;
-            if (holdDayFace)
-                using (var f = new Font("Consolas", Math.Max(24f, w / 9f), FontStyle.Bold))
-                    CenterText(g, DateTime.Now.ToString(daySeconds ? "HH:mm:ss" : "HH:mm", CultureInfo.InvariantCulture),
-                        f, Color.FromArgb(235, 235, 240), new Rectangle(0, holdAwake ? h / 10 : 0, w, holdAwake ? faceH : h));
-            if (holdAwake)
-                using (var f = new Font("Consolas", Math.Max(14f, w / (holdDayFace ? 24f : 9f)), FontStyle.Regular))
-                    CenterText(g, MetalWords.Awake(MetalWords.SecondsAwake()) + (holdDayFace ? "  awake" : ""),
-                        f, holdDayFace ? Color.FromArgb(140, 140, 150) : Color.FromArgb(235, 235, 240),
-                        holdDayFace ? new Rectangle(0, h / 10 + faceH, w, h / 5) : new Rectangle(0, 0, w, h));
+            bool anyFace = metalRows.Exists(r => r.Face);
+            var texts = new List<string>(); var fonts = new List<Font>(); var colours = new List<Color>();
+            try
+            {
+                foreach (var row in metalRows)
+                {
+                    float size; string text; Color c;
+                    if (row.Face)
+                    {
+                        size = row.Small ? w / 22f : w / 9f;
+                        text = DateTime.Now.ToString(row.Seconds ? "HH:mm:ss" : "HH:mm", CultureInfo.InvariantCulture);
+                        c = Color.FromArgb(235, 235, 240);
+                    }
+                    else
+                    {
+                        bool alone = !anyFace && metalRows.Count == 1;
+                        // A timer is drawn smaller than the clock it stands under, whatever that clock's size.
+                        var top = metalRows.Find(r => r.Face);
+                        size = alone ? w / 9f : top != null ? (top.Small ? w / 22f : w / 9f) * 0.4f : w / 14f;
+                        text = MetalWords.Awake(MetalWords.SecondsAwake()) + (alone ? "" : "  awake");
+                        c = row.Depth == 0 && !anyFace ? Color.FromArgb(235, 235, 240) : Color.FromArgb(140, 140, 150);
+                    }
+                    texts.Add(text); fonts.Add(new Font("Consolas", Math.Max(12f, size), row.Face ? FontStyle.Bold : FontStyle.Regular)); colours.Add(c);
+                }
+                var heights = new List<int>(); int total = 0;
+                foreach (var f in fonts) { int rh = (int)(f.GetHeight(g) * 1.35f); heights.Add(rh); total += rh; }
+                int y = Math.Max(0, (h - total) / 2);
+                for (int i = 0; i < texts.Count; i++)
+                {
+                    CenterText(g, texts[i], fonts[i], colours[i], new Rectangle(0, y, w, heights[i]));
+                    y += heights[i];
+                }
+            }
+            finally { foreach (var f in fonts) f.Dispose(); }
         }
 
         private void BuildTape(Panel main)
