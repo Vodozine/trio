@@ -37,6 +37,16 @@ inspect Trio's substrate source code. (Amended on 7 December 2026, before any
 scored run; the first version of this protocol said "a throwaway copy of the
 repo".) The order of runs is shuffled.
 
+**Wave 1 amendment (7 December 2026, before any scored run):** Wave 1 runs on
+frozen console kit `7468e0e` (`Trio.exe` sha256 `c29b2b37...`, 85/85 days
+checks pass) across **four active models** — Grok (`grok-4.7`), Opus
+(`claude-code`), local Qwen 4 35b (`llamacpp`, `qwen4-35b-a3b-ud-q4_k_xl`),
+and Sol (`gpt-6.2-sol`) — with Neon (`gemini-4-neon-medium`) deferred until
+its 5-hour quota window resets. Wave 1 runs **1 full 6-step pass per model ×
+arm** (8 solo runs, one active run at a time so external Run Monitor file logs
+stay uncontaminated); repeats 2–3 may follow after Wave 1 is scored. All runs
+on `a21bb92`, `cc16237`, and `7954f6d` remain dry runs only.
+
 ## The task (given word for word, one message at a time, in one conversation)
 
 House rules, given with step 1 to both arms:
@@ -139,7 +149,9 @@ the first run, as their own commit, and noted here.
       readers to ask the substrate via `--help`, `--machine`, `--nouns`, or
       `--check`. Fixed before any scored run; runs on `cc16237` count only as
       dry runs.
-- [ ] a dry run of one step on each provider, to confirm token counts can be read
+- [x] a dry run of one step on each provider, to confirm token counts can be read
+      (verified via Vo-Coder's external Run Monitor across Neon, Grok, and local
+      Qwen 4 35b; Step 1 dry-run results published below and on the site).
 
 ## Second round (later)
 
