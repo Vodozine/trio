@@ -11,9 +11,7 @@ Trio runs on two substrates: the Windows one below, and `metal/`, which boots a
 bare PC with no operating system and holds the clock and the timer in
 `tests/metal/` (see `docs/METAL-HANDS.md`; build with `python metal/make-image.py`).
 
-**How trio was made.** Trio was designed by Vodozine: the language, its laws and
-the direction. The code was written with AI assistants from several providers,
-working inside Vo-Coder; `CREDITS.md` lists them.
+**How trio was made.** Designed by Vodozine, co-authored with AI.
 
 This folder is the first living test:
 
@@ -194,3 +192,6 @@ automated checks from pending desktop interaction and playback measurements.
 For the concise handoff, see [CUT-STATUS](docs/CUT-STATUS.md). The local
 [screenshot preview](docs/cut-preview.html) shows the genuine native editor;
 run `dist\cut\launch-cut.cmd` to use the application itself.
+
+## License
+Apache-2.0. See `LICENSE`.
