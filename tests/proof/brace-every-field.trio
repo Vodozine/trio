@@ -1,0 +1,13 @@
+field: brace-every-field
+
+there:   around trio
+that:    minutes, in turn
+result:  [clock] — brace's own minutes, held in plain sight
+
+there:   around trio, while unkept
+that:    the children of trio
+result:  [unkept] — the fields with changes not yet kept; empty when all are kept
+
+there:   the recovery shelf, around each of [unkept], between each of [clock] and the next
+that:    its state
+result:  [rescued] — autosave: a recovery copy of every field, once a minute

@@ -610,3 +610,43 @@ no-disk-write check, and clean/hostile `--harvest` scans).
 
 
 
+
+### Browser and brace join the proof stage (8 December 2026, Slice 2)
+
+Both lived fields now prove every result at runtime (`--strict` passes: browser 6/6, brace 3/3).
+Across `fields/`, 59 of 242 held intentions (24.4%) are runtime-proven.
+
+- **Browser proves against a loopback fixture, never the remote.** The proof stands up a
+  one-shot server on `127.0.0.1` and drives the same `BrowserPanel` the window uses: a typed
+  address held normalized, an open crossing (status, type, final address after a redirect), a
+  dead port closed and *named*, a page laid out as headings, paragraphs, lists and links that
+  reflows (taller at 280px, ink never past the width), a tap following `next` while a
+  `javascript:` link is refused, back and forward in one touch, reload without growing the trail.
+  The remote at the field's own address stays outside: witnessed, never crossed in a check.
+  Readable claims: `one touch away` / `where you have been`, `the place being asked for`,
+  `crossed the wire`, `why the door stayed closed` / `broken borders`, `readable text` /
+  `flowing to the window's width`, `changing the held address`, `scripts` / `styles` / `media`.
+  Refused as broken: `scripts run`, `always open` / `never closed`, `nothing hidden`.
+- **Brace proves in a scratch place.** `TrioPaths.StandIn` stands trio in a temporary store and
+  fields folder for the length of the proof; the real `store\shelf` and `store\unkept` are never
+  touched. The minute edge is now one piece, `BraceClock.Edge`, run by both the window's timer
+  and the proof: tell unkept → seen; edge → state copied byte-identical onto the shelf; work gone
+  → named "nothing written down yet", not guessed; kept → unkept empty, next edge rescues none;
+  a note from a window that is gone counts for nothing. What a check cannot prove is said in the
+  evidence: no real minute is waited. Readable claims: `once a minute` (any `N times a minute` is
+  checked against `BraceClock.MinuteMs`), `empty when all are kept`, `until it is kept`,
+  `recovery copy` / `autosave`, `held in plain sight`. Refused as broken: `every field` /
+  `all fields` (brace rescues only children that told it).
+
+Lessons harvested:
+
+- **Denials before affirmations.** A lie can sit inside an otherwise honest piece
+  (`autosave: a recovery copy of every field`). The first reader matched `recovery copy` and
+  passed the lie; claim readers must test refusals first. Caught by its own hostile fixture.
+- **A proof must stand in a place, not in the user's place.** Anything that writes (brace's shelf)
+  is proved inside a scratch stand-in, the same rule as `--check` writing no `store\`.
+- **Border naming gap (open):** a refused connection on a dead loopback port is named
+  `[offline]` ("could not reach the remote host"). True enough, but "refused" and "offline" are
+  different doors; harvest for the border's fault vocabulary.
+
+`tests/proof/run.ps1` now runs 28 checks (11 hostile broken-claim fields, two no-disk-write checks).

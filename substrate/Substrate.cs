@@ -972,6 +972,8 @@ namespace Trio
                 proofs = Trio.Proofs.CheckMatter(field, matterSpec);
             else if (picture != null)
                 proofs = Trio.Proofs.CheckPicture(field, picture);
+            else if (SpeciesLabel == "brace")
+                proofs = Trio.Proofs.CheckBrace(field, wordReadings);
             else
                 proofs = Trio.Proofs.CheckWordField(field, wordReadings, SpeciesLabel);
         }
@@ -1010,16 +1012,16 @@ namespace Trio
                 if (!checkOnly && clockTimer == null)
                 {
                     clockTimer = new Timer();
-                    clockTimer.Interval = 60000;
+                    clockTimer.Interval = BraceClock.MinuteMs;
                     clockTimer.Tick += (s, e) => {
-                        clockMinutes++;
                         // Standing on the edge between one minute and the next: each unkept child, rescued.
-                        if (holdRescued && Unkept.Field != null) rescued = Unkept.Rescue(Unkept.Children());
+                        var r = BraceClock.Edge(ref clockMinutes, holdRescued && Unkept.Field != null);
+                        if (r != null) rescued = r;
                         BuildStatus();
                     };
                     clockTimer.Start();
                 }
-                sb.Append("  ·  clock: minute " + (clockMinutes + 1) + " since brace stood");
+                sb.Append("  ·  " + BraceClock.Strip(clockMinutes));
             }
             if (holdUnkept)
             {

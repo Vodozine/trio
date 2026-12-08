@@ -43,6 +43,21 @@ namespace Trio
         };
     }
 
+    // Brace's own minutes. The window's timer stands on each edge through Edge; a proof steps the same edges.
+    static class BraceClock
+    {
+        public const int MinuteMs = 60000;
+
+        // One edge between a minute and the next: the minute turns, and (when rescuing) each unkept child is rescued.
+        public static List<string> Edge(ref int minutes, bool rescue)
+        {
+            minutes++;
+            return rescue ? Unkept.Rescue(Unkept.Children()) : null;
+        }
+
+        public static string Strip(int minutes) { return "clock: minute " + (minutes + 1) + " since brace stood"; }
+    }
+
     // The unkept state, told across windows. A window tells only about its own field;
     // brace reads, never writes. A note from a window that is gone counts for nothing.
     static class Unkept

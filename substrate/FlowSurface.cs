@@ -325,6 +325,12 @@ namespace Trio
         public readonly int ContentHeight;
         public readonly List<FlowLinkHit> Links;
 
+        // The right-most edge any laid-out text reaches; a proof reads it to see text flow to the width.
+        public int MaxInkRight
+        {
+            get { int m = 0; foreach (var s in _segments) if (s.Bounds.Right > m) m = s.Bounds.Right; return m; }
+        }
+
         private readonly List<LayoutDecoration> _decorations;
         private readonly List<LayoutSegment> _segments;
         private readonly List<LayoutSegment> _linkSegments;

@@ -83,8 +83,21 @@ namespace Trio
     static class TrioPaths
     {
         public static string BaseDir { get { return AppDomain.CurrentDomain.BaseDirectory; } }
-        public static string Store { get { return Path.Combine(BaseDir, "store"); } }
-        public static string Fields { get { return Path.Combine(BaseDir, "fields"); } }
+        // A proof may stand trio in a scratch place for a moment, so it never touches the real store.
+        [ThreadStatic] static string storeAt, fieldsAt;
+        public static string Store { get { return storeAt ?? Path.Combine(BaseDir, "store"); } }
+        public static string Fields { get { return fieldsAt ?? Path.Combine(BaseDir, "fields"); } }
+        public static IDisposable StandIn(string store, string fields)
+        {
+            string oldStore = storeAt, oldFields = fieldsAt;
+            storeAt = store; fieldsAt = fields;
+            return new Restore(delegate { storeAt = oldStore; fieldsAt = oldFields; });
+        }
+        sealed class Restore : IDisposable
+        {
+            readonly Action undo; public Restore(Action undo) { this.undo = undo; }
+            public void Dispose() { undo(); }
+        }
         public static string StoreFile(string name) { return Path.Combine(Store, name); }
     }
 

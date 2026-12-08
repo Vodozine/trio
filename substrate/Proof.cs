@@ -170,7 +170,7 @@ namespace Trio
         }
     }
 
-    static class Proofs
+    static partial class Proofs
     {
         // ---- Matter (sand) runtime proofs ----
 
@@ -873,6 +873,9 @@ namespace Trio
             var cut = species as CutSpecies;
             if (cut != null && cut.Prose != null)
                 return CheckWordField(field, cut.Prose.Readings, "cut");
+            var browser = species as BrowserSpecies;
+            if (browser != null)
+                return CheckBrowser(field, browser);
             foreach (var it in field)
             {
                 if (it.Outside || !it.Held) continue;

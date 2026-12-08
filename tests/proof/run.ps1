@@ -36,6 +36,8 @@ Assert-Check 'icon'    @('--check', '--strict', (Join-Path $root 'fields\icon.tr
 Assert-Check 'cat'     @('--check', '--strict', (Join-Path $root 'fields\cat.trio'))     0 @('results: \d+ proven')
 Assert-Check 'glass'   @('--check', '--strict', (Join-Path $root 'fields\glass.trio'))   0 @('results: \d+ proven')
 Assert-Check 'drawing' @('--check', '--strict', (Join-Path $root 'fields\drawing.trio')) 0 @('results: \d+ proven')
+Assert-Check 'browser-strict' @('--check', '--strict', '--proofs', (Join-Path $root 'fields\browser.trio')) 0 @('6 proven', 'loopback fixture', 'javascript: link refused True', 'the script did not run')
+Assert-Check 'brace-strict'   @('--check', '--strict', '--proofs', (Join-Path $root 'fields\brace.trio'))   0 @('3 proven', 'byte-identical onto the shelf True', 'rescued none True', 'no real minute waited')
 Assert-Check 'glow-strict' @('--check', '--strict', (Join-Path $root 'fields\glow.trio')) 0 @('6 proven')
 
 # --strict catches honest unverified intentions
@@ -51,6 +53,10 @@ Assert-Check 'hostile-fake-opaque'   @('--check', (Join-Path $root 'tests\proof\
 Assert-Check 'hostile-fake-halo'     @('--check', (Join-Path $root 'tests\proof\glow-fake-halo.trio'))     2 @('broken results:', 'claims halo falloff')
 Assert-Check 'hostile-off-center'    @('--check', (Join-Path $root 'tests\proof\glow-off-center.trio'))    2 @('broken results:', 'claims centered')
 Assert-Check 'hostile-fake-still'    @('--check', (Join-Path $root 'tests\proof\drawing-fake-still.trio')) 2 @('broken results:', 'claims still')
+Assert-Check 'hostile-scripts-run'   @('--check', (Join-Path $root 'tests\proof\browser-scripts-run.trio'))  2 @('broken results:', 'runs no scripts')
+Assert-Check 'hostile-always-open'   @('--check', (Join-Path $root 'tests\proof\browser-always-open.trio'))  2 @('broken results:', 'the door does close')
+Assert-Check 'hostile-twice-minute'  @('--check', (Join-Path $root 'tests\proof\brace-twice-a-minute.trio')) 2 @('broken results:', 'not twice')
+Assert-Check 'hostile-every-field'   @('--check', (Join-Path $root 'tests\proof\brace-every-field.trio'))    2 @('broken results:', 'not every field')
 
 # Side-effect free check: --check on glow must not write store\glow.png beside artifacts\proof\Trio.exe
 $storeOut = Join-Path $out 'store'
@@ -60,9 +66,15 @@ $noWrite = -not (Test-Path (Join-Path $storeOut 'glow.png'))
 if (-not $noWrite) { $fail++ }
 "{0}  [no-disk-write] --check writes no store\glow.png" -f ($(if ($noWrite) {'pass'} else {'FAIL'}))
 
+# Side-effect free brace: its proof tells, rescues and keeps only in a scratch store
+& "$out\Trio.exe" --check (Join-Path $root 'fields\brace.trio') | Out-Null
+$braceClean = (-not (Test-Path (Join-Path $storeOut 'shelf'))) -and (-not (Test-Path (Join-Path $storeOut 'unkept')))
+if (-not $braceClean) { $fail++ }
+"{0}  [no-disk-write] brace --check writes no store\shelf or store\unkept" -f ($(if ($braceClean) {'pass'} else {'FAIL'}))
+
 # Harvester checks
-Assert-Check 'harvest-fields'  @('--harvest', (Join-Path $root 'fields'))      0 @('TRIO HARVEST', '1\. BROKEN RESULTS \(0\)', 'picture\s+41/41\s+proven', 'matter\s+6/8\s+proven')
-Assert-Check 'harvest-hostile' @('--harvest', (Join-Path $root 'tests\proof')) 2 @('1\. BROKEN RESULTS \(7\)')
+Assert-Check 'harvest-fields'  @('--harvest', (Join-Path $root 'fields'))      0 @('TRIO HARVEST', '1\. BROKEN RESULTS \(0\)', 'picture\s+41/41\s+proven', 'matter\s+6/8\s+proven', 'browser\s+6/6\s+proven', 'brace\s+3/3\s+proven')
+Assert-Check 'harvest-hostile' @('--harvest', (Join-Path $root 'tests\proof')) 2 @('1\. BROKEN RESULTS \(11\)')
 
 if ($fail -gt 0) { throw "$fail proof check(s) failed" }
 "all runtime proof and harvester checks passed"
