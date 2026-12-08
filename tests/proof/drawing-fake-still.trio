@@ -1,0 +1,13 @@
+﻿field: drawing-fake-still
+
+there:   the canvas
+that:    a square, one hundred to a side, holding a drawing as time runs
+result:  [scene] — live motion
+
+there:   the canvas
+that:    a stroke of teal through 20,50 and 80,50, open, with width 2
+result:  [rail] — a horizontal rail
+
+there:   the canvas, above [rail]
+that:    a disc of gold spanning 6, traveling [rail] at 20 hundredths per second
+result:  [rider] — still

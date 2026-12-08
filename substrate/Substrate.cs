@@ -510,6 +510,8 @@ namespace Trio
         private MatterSpec matterSpec;
         private Dictionary<Intention, Reading> wordReadings;
         private List<string[]> stateCopies = new List<string[]>();
+        private bool checkOnly;
+        private ProofReport proofs = new ProofReport();
 
         private bool holdWorld, holdSling, holdQueue, holdCastle, holdPopping, holdGScore, holdAgain;
         private int queueBirds = 2, pigTotal = 3;
@@ -539,10 +541,22 @@ namespace Trio
         private static readonly string[] DayFull = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" };
         private static readonly string[] DayMini = { "Su", "Mo", "Tu", "We", "Th", "Fr", "Sa" };
 
-        public SubstrateForm(List<Intention> parsedField)
+        public SubstrateForm(List<Intention> parsedField) : this(parsedField, false) { }
+
+        public SubstrateForm(List<Intention> parsedField, bool checkOnlyMode)
         {
             field = parsedField;
+            checkOnly = checkOnlyMode;
             Settle();
+            RunProofs();
+
+            if (checkOnly)
+            {
+                string sd = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "store");
+                storeFile = Path.Combine(sd, FieldParser.FieldName + "-memory.tsv");
+                BuildStatus();
+                return;
+            }
 
             Text = "Trio — " + FieldParser.FieldName;
             try
@@ -924,6 +938,43 @@ namespace Trio
 
         public string StatusText { get { return status == null ? "" : status.Text; } }
         public int UnheldCount { get { return unheld.Count; } }
+        public int BrokenCount { get { return proofs.BrokenCount; } }
+        public ProofReport Proofs { get { return proofs; } }
+        public Dictionary<Intention, string> UnheldReasons
+        {
+            get
+            {
+                var map = new Dictionary<Intention, string>(why);
+                if (picture != null)
+                    foreach (var kv in picture.Unheld) map[kv.Key] = kv.Value;
+                return map;
+            }
+        }
+        public string SpeciesLabel
+        {
+            get
+            {
+                if (matterSpec != null) return "matter";
+                if (picture != null) return "picture";
+                if (tapeTracks.Count > 0 || holdReels || holdCounter || holdTransport || holdTaking || holdSounding) return "tape";
+                if (sliders.Count > 0 || mapSpec != null || shapers.Count > 0) return "vpd";
+                if (holdWorld || holdSling || holdCastle) return "birds";
+                if (holdClock || holdUnkept || holdRescued) return "brace";
+                if (holdDayFace || holdAwake) return "metal";
+                if (holdGrid || holdHeading || holdMini || holdUpcoming || holdPalettes) return "calendar";
+                return "field";
+            }
+        }
+
+        private void RunProofs()
+        {
+            if (matterSpec != null)
+                proofs = Trio.Proofs.CheckMatter(field, matterSpec);
+            else if (picture != null)
+                proofs = Trio.Proofs.CheckPicture(field, picture);
+            else
+                proofs = Trio.Proofs.CheckWordField(field, wordReadings, SpeciesLabel);
+        }
 
         // ---- honesty strip ----
 
@@ -947,6 +998,8 @@ namespace Trio
             int heldCount = holdable - unheld.Count;
             var sb = new StringBuilder();
             sb.Append(string.Format("{0} of {1} intentions held", heldCount, holdable));
+            string proofSeg = proofs.StripSegment();
+            if (proofSeg.Length > 0) sb.Append("  ·  ").Append(proofSeg);
             if (holdMemory) sb.Append("  ·  memory: store\\" + Path.GetFileName(storeFile));
             else if (holdKeeping) sb.Append("  ·  keeping: store\\" + FieldParser.FieldName + "-*.wav");
             else if (holdFace) sb.Append("  ·  face kept: store\\" + FieldParser.NameOf(field) + ".png + .ico");
@@ -954,7 +1007,7 @@ namespace Trio
             if (holdClock)
             {
                 // The clock is held in plain sight: each edge between one minute and the next is shown.
-                if (clockTimer == null)
+                if (!checkOnly && clockTimer == null)
                 {
                     clockTimer = new Timer();
                     clockTimer.Interval = 60000;
@@ -980,7 +1033,7 @@ namespace Trio
                     sb.Append("  ·  rescued: " + (rescued == null ? "at the first minute's edge"
                         : rescued.Count == 0 ? "none at minute " + (clockMinutes + 1)
                         : string.Join(", ", rescued.ToArray()) + " at minute " + (clockMinutes + 1)) + ", onto store\\shelf");
-                if (unkeptWatch == null && Unkept.Field != null)
+                if (!checkOnly && unkeptWatch == null && Unkept.Field != null)
                 {
                     string folder = Path.Combine(TrioPaths.Store, "unkept");
                     Directory.CreateDirectory(folder);
@@ -2484,10 +2537,25 @@ namespace Trio
             {
                 UseUtf8Console();
                 Console.WriteLine("Trio — a substrate for .trio fields");
-                Console.WriteLine("  Trio.exe <field.trio>          open a field");
-                Console.WriteLine("  Trio.exe --check <field.trio>  settle without a window; print the honesty strip (exit 0 all held, 2 unheld)");
-                Console.WriteLine("  Trio.exe --nouns               list every noun and required place held by this substrate");
-                Console.WriteLine("  Trio.exe --machine             list the places this machine offers");
+                Console.WriteLine("  Trio.exe <field.trio>                            open a field");
+                Console.WriteLine("  Trio.exe --check [--proofs] [--strict] <field>   settle and prove results headlessly (exit 0 ok, 2 unheld/broken)");
+                Console.WriteLine("  Trio.exe --harvest [--all] [folder|field.trio]   scan fields for grammar gaps and unverified results");
+                Console.WriteLine("  Trio.exe --nouns                                 list every noun and required place held by this substrate");
+                Console.WriteLine("  Trio.exe --machine                               list the places this machine offers");
+                return;
+            }
+            if (args.Length > 0 && args[0] == "--harvest")
+            {
+                UseUtf8Console();
+                bool showAll = false;
+                string target = null;
+                for (int i = 1; i < args.Length; i++)
+                {
+                    if (args[i] == "--all") showAll = true;
+                    else if (target == null) target = args[i];
+                }
+                if (string.IsNullOrEmpty(target)) target = Path.Combine(baseDir, "fields");
+                Environment.ExitCode = Harvester.Run(target, showAll);
                 return;
             }
             if (args.Length > 0 && args[0] == "--nouns")
@@ -2506,8 +2574,20 @@ namespace Trio
                 return;
             }
             bool check = args.Length > 0 && args[0] == "--check";
-            if (check) args = args.Length > 1 ? new[] { args[1] } : new string[0];
-            string path = args.Length > 0 ? args[0] : Path.Combine(baseDir, "fields\\calendar.trio");
+            bool showProofs = false;
+            bool strict = false;
+            string argPath = null;
+            if (check)
+            {
+                for (int i = 1; i < args.Length; i++)
+                {
+                    if (args[i] == "--proofs") showProofs = true;
+                    else if (args[i] == "--strict") strict = true;
+                    else if (argPath == null) argPath = args[i];
+                }
+            }
+            else if (args.Length > 0) argPath = args[0];
+            string path = argPath != null ? argPath : Path.Combine(baseDir, "fields\\calendar.trio");
             if (!File.Exists(path))
             {
                 if (check)
@@ -2525,30 +2605,20 @@ namespace Trio
             try
             {
                 path = Path.GetFullPath(path);
-                if (!check) Unkept.Field = path;
-                var field = FieldParser.Parse(path);
-                var species = SpeciesHost.Read(field, path);
                 if (check)
                 {
-                    // Headless confession: settle the field, print the honesty strip, show no window.
+                    // Headless confession + runtime result proof stage: no window, no store writes.
                     UseUtf8Console();
-                    var prose = species as CutSpecies;
-                    var browser = species as BrowserSpecies;
-                    if ((prose != null && prose.Prose != null) || browser != null)
-                        using (var form = new SpeciesForm(field, species))
-                        {
-                            Console.WriteLine(FieldParser.NameOf(field) + ": " + form.Strip);
-                            Environment.ExitCode = form.Unheld == 0 ? 0 : 2;
-                            return;
-                        }
-                    if (species != null) { Console.WriteLine(FieldParser.NameOf(field) + ": claimed whole by species " + species.Name); return; }
-                    using (var form = new SubstrateForm(field))
-                    {
-                        Console.WriteLine(FieldParser.NameOf(field) + ": " + form.StatusText);
-                        Environment.ExitCode = form.UnheldCount == 0 ? 0 : 2;
-                    }
+                    var outcome = Harvester.Evaluate(path);
+                    Console.WriteLine(outcome.Name + ": " + outcome.Strip);
+                    if (showProofs) Console.Write(outcome.Proofs.DetailedLines(outcome.Field, outcome.UnheldReasons));
+                    bool fail = outcome.Unheld > 0 || outcome.Proofs.BrokenCount > 0 || (strict && outcome.Proofs.UnverifiedCount > 0);
+                    Environment.ExitCode = fail ? 2 : 0;
                     return;
                 }
+                Unkept.Field = path;
+                var field = FieldParser.Parse(path);
+                var species = SpeciesHost.Read(field, path);
                 if (species != null)
                 {
                     var shown = new SpeciesForm(field, species);

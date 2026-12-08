@@ -1,0 +1,5 @@
+﻿field: glow-off-center
+
+there:   the canvas
+that:    a disc of gold at 20,20, spanning 10
+result:  [dot] — centered

@@ -239,9 +239,12 @@ namespace Trio
             status.Font = new Font("Segoe UI", 8.25f);
             status.TextAlign = ContentAlignment.MiddleLeft;
             status.Padding = new Padding(10, 0, 0, 0);
+            var proofs = Proofs.CheckSpecies(field, species);
             int holdable = field.Count - outside.Count;
             var sb = new StringBuilder();
             sb.Append(string.Format("{0} of {1} intentions held  ·  {2}", holdable - unheld.Count, holdable, species.Name));
+            string proofSeg = proofs.StripSegment();
+            if (proofSeg.Length > 0) sb.Append("  ·  ").Append(proofSeg);
             foreach (var it in outside)
                 sb.Append("  ·  outside, not ours to hold: “" + it.ShortName() + "”");
             if (unheld.Count > 0)

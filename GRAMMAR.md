@@ -567,4 +567,46 @@ Every place in a field stands inside an outermost place: **the machine itself**.
   `there:` places. Rather than searching historical notes, query the substrate itself with
   `Trio.exe --help`, `Trio.exe --machine`, `Trio.exe --nouns`, or `Trio.exe --check <field.trio>`.
 
+## Field notes: runtime result proofs and the harvester (8 December 2026)
+
+Until now, `--check` proved only keeping (frozen, read back, compared) while other results
+were verified only by external test harnesses. `--check` now runs a headless **runtime proof
+stage** (`substrate/Proof.cs`) with three honest verdicts per held intention:
+
+- **`proven`** — the runtime ran a real headless check and verified the promise (matter
+  conservation/motion/barriers/brush geometry, rendered picture pixels and containment, the
+  independent quadratic halo equation and zero outer ring at extent, in-memory PNG/ICO
+  round-trip with no disk writes, shuffled-order pixel identity, and keeping/copy round-trips).
+- **`unverified`** — syntax and references held, but the result is still unchecked prose or
+  depends on live hardware/pointer input (named honestly rather than claimed proven).
+- **`broken`** — a runtime check or checkable `result:` claim failed; `--check` names the
+  broken promise and exits 2.
+
+First checkable `result:` claims, earned on `fields/sand.trio` and `fields/glow.trio`:
+
+- **Matter (`sand`)**: `none lost` / `conserved`, `falling` / `dunes made of falling`,
+  `spreading sideways`, `unmoved` / `walls and floors`, `clean start` / `swept empty`,
+  `N grains across` (checked against `2 * radius`), and `always flat in the end` (refused as
+  `broken` via a two-basin separated-water counterexample; `fields/sand.trio` updated to the
+  honest `falling, spreading sideways, none lost`).
+- **Pictures (`glow`, `icon`, `cat`, `glass`, `drawing`)**: `kept as a still picture` /
+  `still`, `N separate lights` / `N halos`, `falling smoothly away` / `fades to zero at edge` /
+  `no outer ring` / `light following`, `no halo`, `opaque`, `translucent` / `see-through`,
+  `moving` / `traveling`, `centered`, `order independent`.
+
+New CLI flags:
+
+- `Trio.exe --check --proofs <field.trio>` — prints per-intention `[PROVEN]` / `[UNVERIFIED]`
+  / `[BROKEN]` evidence lines alongside the honesty strip.
+- `Trio.exe --check --strict <field.trio>` — exits 2 if any held intention remains unverified
+  (all five picture fields already pass strict mode: 41 of 41 proven).
+- `Trio.exe --harvest [--all] [folder|field.trio]` — scans one field or a whole folder
+  headlessly and reports broken results, unheld grammar gaps, runtime proof coverage by
+  species, and unverified result lines ready to harvest next. Across `fields/`, 50 of 242 held
+  intentions (20.7%) are now runtime-proven (picture 41/41, matter 6/8, cut 2/39, tape 1/12).
+
+`tests/proof/run.ps1` runs 20 checks (positive, `--strict`, 7 hostile broken-claim fields,
+no-disk-write check, and clean/hostile `--harvest` scans).
+
+
 

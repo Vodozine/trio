@@ -1,0 +1,13 @@
+﻿field: glow-wrong-count
+
+there:   the canvas
+that:    a square, one hundred to a side, kept as a picture when it settles
+result:  [study] — five separate lights on night, kept as a still picture
+
+there:   the canvas
+that:    a rounded tile of midnight, from 2,2 to 98,98, with radius 8
+result:  [ground] — night
+
+there:   the canvas, above [ground]
+that:    a disc of white at 50,50, spanning 12, with a halo of teal extending 9 hundredths at 70 percent strength
+result:  [beacon] — teal light falling smoothly away from a white core

@@ -1,0 +1,5 @@
+﻿field: glow-fake-opaque
+
+there:   the canvas
+that:    a rounded tile of teal, from 20,20 to 80,80, at half strength
+result:  [card] — opaque

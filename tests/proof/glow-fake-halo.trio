@@ -1,0 +1,5 @@
+﻿field: glow-fake-halo
+
+there:   the canvas
+that:    a disc of white at 50,50, spanning 14
+result:  [orb] — fades to zero at edge
