@@ -22,6 +22,10 @@ HTTPS honestly closed as `[no-tls]` until TLS 1.3 is added).
 
 **How trio was made.** Designed by Vodozine, co-authored with AI.
 
+**Want to help?** Read [CONTRIBUTING.md](CONTRIBUTING.md): it explains the loop we
+work by (field first, read the confession, add only what it asks for, prove the
+result) and how the harvester points you at what to do next.
+
 This folder is the first living test:
 
 - `SPEC.md` — the seed specification of the language.
@@ -42,12 +46,43 @@ build.cmd
 Trio.exe                     (holds fields\calendar.trio by default)
 Trio.exe some.trio           (holds any field you point it at)
 Trio.exe --check some.trio   (confess what holds and what doesn't, no window)
+Trio.exe --check --proofs some.trio   (plus one proof line per intention)
+Trio.exe --check --strict some.trio   (also fail on any result not yet proven)
+Trio.exe --harvest fields    (scan every field: broken, unheld, proof coverage, to-do)
 Trio.exe --machine           (list the places this machine offers)
 Trio.exe --nouns             (list the nouns and required places this build holds)
 Trio.exe --help              (CLI usage)
 ```
 
 Conformance suite (`tests/days/run.ps1`): **85 of 85** checks pass.
+Runtime proof suite (`tests/proof/run.ps1`): **28 of 28** checks pass.
+
+## Runtime proofs and the harvester
+
+`--check` doesn't stop at parsing. It runs each species' mechanism headlessly and
+gives every held result a verdict: **proven** (the runtime tested the claim and it
+held), **unverified** (no proof yet, said plainly), or **broken** (the runtime caught
+the field lying; exit 2). Checks never write to `store\`: brace proves its autosave in
+a scratch folder, and the browser proves itself against a loopback server on
+`127.0.0.1`, never the real remote.
+
+```
+$ Trio.exe --check tests\proof\sand-always-flat.trio
+sand-always-flat: 2 of 2 intentions held  ·  broken results: “the water” (water does
+not level across separated basins (29 left vs 0 right) — “always flat in the end” is
+false for trapped water)  ·  results: 1 proven, 1 broken
+exit 2
+```
+
+That one was a real lie in our own `fields/sand.trio`, caught on the first run.
+
+`Trio.exe --harvest fields` runs every field and lists broken results, unheld grammar
+gaps, proof coverage per species, and the unverified result lines waiting for a proof.
+Today **59 of 242** held results are runtime-proven (picture 41/41, browser 6/6,
+brace 3/3, matter 6/8, cut 2/39, tape 1/12; most other species 0). The harvester is
+how the grammar keeps growing: whatever we build, its gaps and unproven claims land on
+that list. See [CONTRIBUTING.md](CONTRIBUTING.md) and the field notes at the end of
+`GRAMMAR.md`.
 
 In the calendar: click a day to give it a note ("the asking"), right-click a
 day to release its notes. Notes persist in `store\calendar-memory.tsv`

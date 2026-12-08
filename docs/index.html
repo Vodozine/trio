@@ -323,6 +323,7 @@
     <div class="num">04 — THE LAW THAT MAKES IT DIFFERENT</div>
     <h2>The runtime must confess.</h2>
     <p class="big">Every running field shows an <b>honesty strip</b>: <i>N of M intentions held</i>, plus the reason for every one it can't hold. Silent degradation is a spec violation. Run headless, it exits <b>0</b> when everything is held and <b>2</b> when anything isn't, so it fits straight into CI.</p>
+    <p class="big" style="margin-top:18px">It doesn't stop at <i>held</i>. <code>--check</code> runs each species' mechanism headlessly and gives every result a verdict: <b style="color:var(--held)">proven</b> (the runtime tested the claim and it held), <b>unverified</b> (no proof yet, said plainly), or <b style="color:var(--unheld)">broken</b> (the runtime caught the field lying, exit 2). Its first run caught a lie in our own sand field.</p>
     <div class="term">
       <div class="bar"><i></i><i></i><i></i><span>Trio.exe --check</span></div>
       <pre id="confess"></pre>
@@ -335,10 +336,37 @@
   <div class="wrap reveal">
     <div class="num">05 — HOW IT GROWS</div>
     <h2>The grammar is harvested,<br>never designed ahead.</h2>
-    <p class="big">The working loop is four steps. <b>Write the field you wish existed. Run it. Read the confession. Add only the primitive it asks for.</b> Every word in <code>GRAMMAR.md</code> was earned by a real field, and the doc records which one, along with the bug that paid for each law. It's a disciplined way for <b>humans and AI to co-author</b> a system without speculative abstraction.</p>
+    <p class="big">The working loop: <b>Write the field you wish existed. Run it. Read the confession. Add only the primitive it asks for. Then make the runtime prove the result, and write a field that lies to show the proof catches it.</b> Every word in <code>GRAMMAR.md</code> was earned by a real field, and the doc records which one, along with the bug that paid for each law. It's a disciplined way for <b>humans and AI to co-author</b> a system without speculative abstraction.</p>
+    <p class="big" style="margin-top:18px"><b>The harvester keeps the loop running while we work.</b> <code>Trio.exe --harvest</code> runs every field headlessly and prints four to-do lists: results the runtime caught lying, grammar some field wants and doesn't have yet, proof coverage per species, and every result line still waiting for a proof. Whatever we build (a browser feature, a brace rule, a game), its gaps land on that list and become the next grammar and the next proofs.</p>
+    <div class="term">
+      <div class="bar"><i></i><i></i><i></i><span>Trio.exe --harvest fields</span></div>
+      <pre class="static">TRIO HARVEST — 36 fields scanned (fields)
+Intentions: 242 holdable (242 held, 0 unheld, 2 outside)
+Results:    <span class="ok">59 proven</span>, 183 unverified, <span class="ok">0 broken</span> (24.4% runtime-proven)
+
+1. BROKEN RESULTS (0)
+  (none)
+
+2. UNHELD GRAMMAR GAPS (0 distinct)
+  (none)
+
+3. RUNTIME PROOF COVERAGE BY SPECIES
+  brace          <span class="ok">3/3   proven</span>  (0 unverified, 0 broken, 0 unheld)
+  browser        <span class="ok">6/6   proven</span>  (0 unverified, 0 broken, 0 unheld)
+  calendar       0/13  proven  (13 unverified, 0 broken, 0 unheld)
+  cut            2/39  proven  (37 unverified, 0 broken, 0 unheld)
+  matter         6/8   proven  (2 unverified, 0 broken, 0 unheld)
+  picture       <span class="ok">41/41  proven</span>  (0 unverified, 0 broken, 0 unheld)
+  …
+
+4. UNVERIFIED RESULTS TO HARVEST (183 total, showing first 15 — pass --all for every line)
+  <span class="why">anim.trio          the motion       place changing with time</span>
+  …</pre>
+    </div>
     <div class="stats">
       <div class="stat"><div class="v" style="color:var(--there)">36</div><div class="l">fields running: a browser (on Windows and bare metal), calendar, two-track tape, 1080p video editor, vector drawing, pong, Life, a synth, n-body…</div></div>
       <div class="stat"><div class="v" style="color:var(--that)">85/85</div><div class="l">conformance checks pass, each a field plus the exact confession it must give</div></div>
+      <div class="stat"><div class="v" style="color:var(--held)">59/242</div><div class="l">results proven by the runtime itself; 28/28 proof checks pass, including 11 fields written to lie</div></div>
       <div class="stat"><div class="v" style="color:var(--result)">~13.6k</div><div class="l">lines of C# in the Windows substrate on <code>master</code> (~15k with the browser branch). No SDK, no NuGet; builds with the <code>csc</code> in every Windows install</div></div>
       <div class="stat"><div class="v" style="color:var(--held)">0</div><div class="l">verbs. The video editor saves itself back <i>as prose</i>, and refuses by name when it can't say something</div></div>
     </div>
@@ -544,6 +572,7 @@ wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
       <div class="step" style="--c:var(--held)"><div class="tag">STEP 1 · DONE</div><h3>The machine as a place</h3><p>The substrate reads what this machine offers (pixels, keys, pointer, sound out, microphone, a clock, a disk, a network) before any field. <code>Trio.exe --machine</code> prints it, and every honesty strip ends with it.</p></div>
       <div class="step" style="--c:var(--held)"><div class="tag">FIRST BOOT · DONE</div><h3>A clock on a machine with no OS</h3><p>The clock and the timer (<code>tests/metal/</code>) boot on a bare PC through <code>metal/</code>, a Rust substrate with no standard library and our own boot sector. Verified in QEMU from CD and disk, then on a live bare x86-64 VM. See <code>docs/METAL-HANDS.md</code>.</p></div>
       <div class="step" style="--c:var(--held)"><div class="tag">STEP 1½ · DONE (ON BRANCH)</div><h3>The border and the browser &mdash; Windows and bare metal</h3><p>Reusable Network Border, HTML-free Flow UI Surface, and <code>fields/browser.trio</code> (<code>6 of 6</code> held, <code>the remote</code> witnessed outside) live on <code>browser-substrate</code>: text-and-link browsing committed on Windows (<code>7468e0e</code>) with raster image loading underway, and a zero-OS bare-metal HTTP browser (<code>7466ce5</code>) verified in QEMU (13/13) and on a live diskless x86-64 VM (11/11) over PS/2 keys and Intel <code>e1000</code> DHCP/DNS/TCP/HTTP/1.1. Next on the wire: TLS 1.3 (HTTPS) and merging to <code>master</code>.</p></div>
+      <div class="step" style="--c:var(--held)"><div class="tag">STEP 1¾ · DONE</div><h3>The runtime proves its own results</h3><p><code>--check</code> now gives every result a verdict (proven, unverified or broken) and <code>--harvest</code> turns every field into a to-do list. Pictures, the browser and brace prove all their results; sand proves 6 of 8. 59 of 242 results are proven so far; the rest are named, not hidden.</p></div>
       <div class="step" style="--c:var(--there)"><div class="tag">STEP 2 · THE SDK</div><h3>Split the reader; publish the spec</h3><p>Pull the grammar reader (already about 290 platform-free lines in <code>Words.cs</code>) out of the substrate. Turn the 85 checks into a portable conformance suite; the bare-metal reader is the first to need it. <b>Any reader that passes it is Trio, whatever it's written in.</b> A kit for adding a noun (its words, its place, its refusals) completes the SDK.</p></div>
       <div class="step" style="--c:var(--that)"><div class="tag">STEP 3</div><h3>A third substrate (web / cross-platform)</h3><p>Run the same fields in an ordinary web browser or WebGPU host so Mac, Linux and phones join Windows and bare metal. Start as confession only (<code>--check</code>) and draw later. This tests portability across a third host and settles the reader's long-term language.</p></div>
       <div class="step" style="--c:var(--that)"><div class="tag">STEP 3½</div><h3>Compile against a machine profile</h3><p><code>--check</code> is already a compiler's front half. The back half turns a field into native code for a given machine, and the confession <i>is</i> the build report: "12 of 12 held on pixels + keys + clock: built." A compiled Trio program can't pretend.</p></div>
@@ -776,7 +805,7 @@ wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
     <h2>What isn't true yet.</h2>
     <p class="big">A language built on confession should confess too.</p>
     <div class="limits">
-      <div><b>Results are proven by harnesses, not yet by the runtime.</b>Many results are verified in-house: pictures pixel by pixel against fixed fixtures, the glow against its own equation, cut's exports decoded frame by frame with FFmpeg, falling sand conserved, the needle seen swinging while recording, a deleted intention gone from the rendered window. But those are separate test harnesses. Inside <code>--check</code> itself, only keeping is proven: frozen, read back and compared. Making the runtime check its own results is the largest open gap.</div>
+      <div><b>Most results are not yet proven by the runtime.</b><code>--check</code> now proves results itself: pictures pixel by pixel and the glow against its own equation, sand conserved, the browser against a loopback server, brace's autosave in a scratch folder. But that's 59 of 242 results. Cut proves 2 of 39, tape 1 of 12, and the calendar, games and labs none yet; they still rely on separate harnesses or nothing. Proofs read a closed list of phrases per species, and they don't wait a real minute or cross to a real remote; the evidence lines say so.</div>
       <div><b>Bare-metal browsing is HTTP-only and text-only so far.</b>The bare-metal substrate proves PS/2 keys, PCI Intel <code>e1000</code>, DHCP/DNS/TCP, HTTP/1.1, and 80-column HTML in QEMU and on a live bare x86-64 VM with zero OS and zero heap. But HTTPS stays honestly closed as <code>[no-tls]</code> until TLS 1.3 is added, gzip is refused as <code>[unheld-encoding]</code>, pixels/images wait for a framebuffer, and the bare-metal reader is still a second copy rather than shared code.</div>
       <div><b>The bare machine still polls.</b>With no interrupts yet, both the clock and the bare-metal browser poll hardware (RTC/RDTSC, PS/2, e1000 rings) and keep one CPU core busy. Interrupts and sleep between events are still ahead.</div>
       <div><b>The browser substrate lives on a branch, and the web is huge.</b>The Network Border, HTML-free Flow surface, and bare-metal HTTP browser are committed on <code>browser-substrate</code>, with raster image loading underway &mdash; not yet merged to <code>master</code>. JavaScript, full CSS layout, forms, and SVG/WebP remain honestly unheld and named on every page's confession bar.</div>
@@ -805,7 +834,30 @@ wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
       <span>conformance &amp; testing</span>
       <span>writing fields that break things</span>
     </div>
-    <p class="big" style="margin:48px auto 0;font-size:17px">Start with <code>SPEC.md</code> (68 lines), then <code>GRAMMAR.md</code>, then <code>fields/cut-turn.trio</code> and <code>substrate/Words.cs</code>. For bare metal and the browser border, see <code>docs/METAL-HANDS.md</code>, <code>docs/METAL-BROWSER-HANDS.md</code>, and <code>metal/src/</code> (on <code>browser-substrate</code>). Each one can be read in a single sitting.</p>
+    <div class="loops" style="text-align:left;margin-top:48px">
+      <div class="loop ours">
+        <h3>How a contribution flows</h3>
+        <ol>
+          <li>Write the field you wish existed, in plain triads.</li>
+          <li>Run <code>Trio.exe --check</code> and read the confession.</li>
+          <li>Add only the noun or rule it asks for.</li>
+          <li>Prove the result, and add a field that lies to show the proof catches it.</li>
+          <li>Note the new law in <code>GRAMMAR.md</code>; run the suites; open a pull request.</li>
+        </ol>
+        <div class="cost">full guide: <a href="https://github.com/Vodozine/trio/blob/master/CONTRIBUTING.md" style="color:var(--there)">CONTRIBUTING.md</a></div>
+      </div>
+      <div class="loop">
+        <h3>Not sure where to start?</h3>
+        <ol>
+          <li>Run <code>Trio.exe --harvest fields</code>.</li>
+          <li>Pick a species at <code>0/N</code> and prove its results.</li>
+          <li>Or write a field that breaks things: a lie the runtime misses, or true prose the grammar refuses.</li>
+          <li>Open an issue with the field and its confession pasted in.</li>
+        </ol>
+        <div class="cost">no C# needed to write fields · every confession is a bug report</div>
+      </div>
+    </div>
+    <p class="big" style="margin:48px auto 0;font-size:17px">Start with <code>CONTRIBUTING.md</code>, then <code>SPEC.md</code> (68 lines), then <code>GRAMMAR.md</code>, then <code>fields/cut-turn.trio</code> and <code>substrate/Words.cs</code>. For bare metal and the browser border, see <code>docs/METAL-HANDS.md</code>, <code>docs/METAL-BROWSER-HANDS.md</code>, and <code>metal/src/</code> (on <code>browser-substrate</code>). Each one can be read in a single sitting.</p>
   </div>
 </section>
 
@@ -863,8 +915,8 @@ function runConfess(){
   const el=document.getElementById('confess');
   const lines=[
     ['cmd','$ Trio.exe --check fields/brace.trio'],
-    ['','brace — the orbit around trio: '],['ok','3 of 3 intentions held'],
-    ['','  ·  clock: minute 1 since brace stood  ·  unkept: none of 35 children\n  ·  rescued: at the first minute\'s edge, onto store\\shelf\n  ·  the machine offers pixels, keys, pointer, sound out, microphone,\n     a clock, a disk, a network\n'],
+    ['','brace — the orbit around trio: '],['ok','3 of 3 intentions held'],['','  ·  '],['ok','results: 3 proven'],
+    ['','\n  ·  clock: minute 1 since brace stood  ·  unkept: none of 36 children\n  ·  rescued: at the first minute\'s edge, onto store\\shelf\n  ·  the machine offers pixels, keys, pointer, sound out, microphone,\n     a clock, a disk, a network\n'],
     ['','exit '],['ok','0\n\n'],
     ['cmd','$ Trio.exe --check tests/brace/rescue-swapped.trio'],
     ['','\nbrace-rescue-swapped: '],['no','2 of 3 intentions held'],
@@ -872,6 +924,9 @@ function runConfess(){
     ['','exit '],['no','2\n\n'],
     ['cmd','$ Trio.exe --check tests/cut-turn/old-dissolve.trio'],
     ['','\ncut-turn-old-dissolve: '],['no','8 of 9 intentions held'],['','  ·  not holdable by this substrate:\n  '],['why','“[crossing]” (cut: how long it lasts belongs to the place:\n   between [a piece] and [the next], half a second wide)\n'],
+    ['','exit '],['no','2\n\n'],
+    ['cmd','$ Trio.exe --check tests/proof/sand-always-flat.trio'],
+    ['','\nsand-always-flat: 2 of 2 intentions held  ·  '],['no','broken results:'],['why',' “the water” (water does not\n   level across separated basins (29 left vs 0 right) — “always flat\n   in the end” is false for trapped water)\n'],['','  ·  results: 1 proven, '],['no','1 broken\n'],
     ['','exit '],['no','2\n\n'],
     ['cmd','$ Trio.exe --check fields/calendar.trio'],
     ['','\ncalendar: '],['ok','13 of 13 intentions held'],['','  ·  memory: store\\calendar-memory.tsv\n  ·  '],['why','outside, not ours to hold: “the joining”\n'],
