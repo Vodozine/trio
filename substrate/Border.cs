@@ -35,6 +35,8 @@ namespace Trio
         public int MaxBytes;       // default 2 * 1024 * 1024
         public int MaxRedirects;   // default 8
         public string UserAgent;   // default "Trio-Browser/0.1 (Windows)"
+        public bool KeepBytes;     // default false; when true, raw body bytes are retained for every payload kind
+        public string Accept;      // default null; when set, sent as the Accept header
 
         public BorderOptions()
         {
@@ -42,6 +44,8 @@ namespace Trio
             MaxBytes = 2 * 1024 * 1024;
             MaxRedirects = 8;
             UserAgent = "Trio-Browser/0.1 (Windows)";
+            KeepBytes = false;
+            Accept = null;
         }
 
         internal BorderOptions Snapshot()
@@ -51,6 +55,8 @@ namespace Trio
             copy.MaxBytes = MaxBytes > 0 ? MaxBytes : (2 * 1024 * 1024);
             copy.MaxRedirects = MaxRedirects >= 0 ? MaxRedirects : 0;
             copy.UserAgent = string.IsNullOrEmpty(UserAgent) ? "Trio-Browser/0.1 (Windows)" : UserAgent;
+            copy.KeepBytes = KeepBytes;
+            copy.Accept = string.IsNullOrEmpty(Accept) ? null : Accept;
             return copy;
         }
     }
@@ -70,6 +76,7 @@ namespace Trio
         public readonly int RedirectCount;
         public readonly long ElapsedMs;
         public readonly BorderFault Fault;   // null when Kind == Open; non-null when Kind == Closed
+        public readonly byte[] Bytes;    // raw body when constructed with bytes; otherwise empty. Not used unless KeepBytes.
 
         public bool IsHttpError
         {
@@ -80,7 +87,7 @@ namespace Trio
             string requestedUrl, string finalUrl, BorderKind kind,
             int statusCode, string statusText, string contentType, string mediaType,
             PayloadKind payload, string text, long byteLength, int redirectCount,
-            long elapsedMs, BorderFault fault)
+            long elapsedMs, BorderFault fault, byte[] bytes = null)
         {
             RequestedUrl = requestedUrl ?? "";
             FinalUrl = finalUrl ?? "";
@@ -99,6 +106,7 @@ namespace Trio
             Fault = kind == BorderKind.Open
                 ? null
                 : (fault ?? new BorderFault("io-error", "The border stayed closed.", ""));
+            Bytes = bytes != null ? bytes : new byte[0];
         }
 
         public string Summary()
@@ -347,7 +355,9 @@ namespace Trio
                 req.Method = "GET";
                 req.AllowAutoRedirect = false;
                 req.UserAgent = opts.UserAgent;
-                req.Accept = "text/html, application/xhtml+xml, text/plain;q=0.9, application/json;q=0.9, */*;q=0.1";
+                req.Accept = string.IsNullOrEmpty(opts.Accept)
+                    ? "text/html, application/xhtml+xml, text/plain;q=0.9, application/json;q=0.9, */*;q=0.1"
+                    : opts.Accept;
                 req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
                 req.Timeout = remainingMs;
                 req.ReadWriteTimeout = remainingMs;
@@ -438,7 +448,7 @@ namespace Trio
                     }
 
                     PayloadKind baseKind = ClassifyMediaType(mediaType);
-                    bool keepTextBytes = (baseKind == PayloadKind.Html || baseKind == PayloadKind.PlainText);
+                    bool keepTextBytes = opts.KeepBytes || (baseKind == PayloadKind.Html || baseKind == PayloadKind.PlainText);
 
                     byte[] payloadBytes;
                     long totalBytes;
@@ -459,6 +469,12 @@ namespace Trio
                         text = DecodeText(payloadBytes, charset);
                     }
 
+                    byte[] heldBytes = null;
+                    if (opts.KeepBytes)
+                    {
+                        heldBytes = payloadBytes != null ? payloadBytes : new byte[0];
+                    }
+
                     return new BorderCrossing(
                         requested,
                         currentUri.AbsoluteUri,
@@ -472,7 +488,8 @@ namespace Trio
                         totalBytes,
                         redirectCount,
                         sw.ElapsedMilliseconds,
-                        null);
+                        null,
+                        heldBytes);
                 }
                 catch (WebException wex)
                 {

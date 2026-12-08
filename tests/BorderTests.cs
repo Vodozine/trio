@@ -391,6 +391,28 @@ class BorderTests
                     && asyncBad.Fault != null && asyncBad.Fault.Code == "unsupported-scheme",
                     "CrossAsync delivers Closed fault crossing without throwing");
             }
+
+            BorderOptions keepOn = new BorderOptions();
+            keepOn.KeepBytes = true;
+            BorderCrossing kept = NetworkBorder.Cross(root + "/png", keepOn);
+            bool keptMatch = kept.Bytes != null && kept.Bytes.Length == pngBytes.Length;
+            if (keptMatch)
+            {
+                for (int i = 0; i < pngBytes.Length; i++)
+                {
+                    if (kept.Bytes[i] != pngBytes[i]) keptMatch = false;
+                }
+            }
+            Check(kept.Kind == BorderKind.Open && kept.Payload == PayloadKind.Binary
+                && kept.MediaType == "image/png" && kept.Text == "" && keptMatch,
+                "KeepBytes true retains raw PNG bytes on a Binary crossing");
+
+            BorderOptions keepOff = new BorderOptions();
+            keepOff.KeepBytes = false;
+            BorderCrossing dropped = NetworkBorder.Cross(root + "/png", keepOff);
+            Check(dropped.Kind == BorderKind.Open && dropped.Payload == PayloadKind.Binary
+                && dropped.Text == "" && (dropped.Bytes == null || dropped.Bytes.Length == 0),
+                "KeepBytes false leaves PNG Text empty and Bytes unused");
         }
         finally
         {

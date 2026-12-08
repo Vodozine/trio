@@ -1,4 +1,4 @@
-// Browser — natural-prose browser species, HTML-to-blocks reader, and BrowserPanel.
+// Browser -- natural-prose browser species, HTML-to-blocks reader, and BrowserPanel.
 // Composes Seam 1 (NetworkBorder in Border.cs) and Seam 2 (FlowSurfaceControl in FlowSurface.cs)
 // without leaking HTML into FlowSurface or UI into Border.
 
@@ -8,6 +8,7 @@ using System.Drawing;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace Trio
@@ -46,9 +47,9 @@ namespace Trio
                 Say = "an HTTP crossing for [address]",
                 Flag = "crossing",
                 MaterialKinds = new[] { "address" },
-                Place = @"the border\s*(?:—|–|-)\s*the network door",
-                PlaceSay = "the border — the network door",
-                PlaceWhy = "a crossing stands at the border — the network door",
+                Place = "the border\\s*(?:\u2014|\u2013|-)\\s*the network door",
+                PlaceSay = "the border \u2014 the network door",
+                PlaceWhy = "a crossing stands at the border \u2014 the network door",
                 Mods = new[] {
                     new Modifier(@"carrying back status", "carry-status", "carrying back status"),
                     new Modifier(@"final address", "carry-final", "final address"),
@@ -254,7 +255,7 @@ namespace Trio
         public string Why(Intention it)
         {
             if (it == null) return "empty intention";
-            if (SpeciesBase.Outside(it)) return "outside — witnessed from our side of the border, never held";
+            if (SpeciesBase.Outside(it)) return "outside \u2014 witnessed from our side of the border, never held";
             Reading r;
             if (Readings.TryGetValue(it, out r)) return r.Why;
             return Clause.WhyNoNoun(it, BrowserWords.Nouns);
@@ -526,6 +527,244 @@ namespace Trio
             return -1;
         }
 
+        const int PictureCap = 24;
+
+        static void EmitPicture(
+            List<FlowBlock> blocks,
+            PageConfession confession,
+            Dictionary<string, string> attrs,
+            string currentHref,
+            string finalUrl,
+            string idAttr,
+            ref int pendingPictures)
+        {
+            string src = "";
+            string alt = "";
+            string widthRaw = "";
+            string heightRaw = "";
+            if (attrs != null)
+            {
+                string tmp;
+                if (attrs.TryGetValue("src", out tmp) && tmp != null) src = tmp;
+                if (attrs.TryGetValue("alt", out tmp) && tmp != null) alt = tmp;
+                if (attrs.TryGetValue("width", out tmp) && tmp != null) widthRaw = tmp;
+                if (attrs.TryGetValue("height", out tmp) && tmp != null) heightRaw = tmp;
+            }
+
+            var runs = new List<FlowRun>();
+            if (currentHref != null)
+            {
+                string linkText = alt.Trim();
+                if (linkText.Length == 0) linkText = "image";
+                runs.Add(new FlowRun(FlowRunKind.Link, linkText, currentHref));
+            }
+
+            var block = new FlowBlock(FlowBlockKind.Picture, runs, 0, null, idAttr);
+            block.PictureUrl = src;
+            block.PictureAlt = alt;
+            block.PictureWidthHint = PositiveIntAttr(widthRaw);
+            block.PictureHeightHint = PositiveIntAttr(heightRaw);
+            block.PictureBytes = null;
+            block.PictureFault = null;
+            block.PictureHeld = false;
+
+            string faultText;
+            bool pending;
+            ClassifyPicture(src, finalUrl, pendingPictures, out faultText, out pending);
+            if (pending)
+            {
+                pendingPictures++;
+                confession.Images++;
+            }
+            else
+            {
+                block.PictureFault = faultText;
+                block.PictureHeld = false;
+                confession.Images++;
+            }
+
+            blocks.Add(block);
+        }
+
+        static void ClassifyPicture(string src, string finalUrl, int seen, out string faultText, out bool pending)
+        {
+            faultText = null;
+            pending = false;
+            string raw = src ?? "";
+            string trimmed = raw.Trim();
+            if (trimmed.Length == 0)
+            {
+                faultText = "empty src";
+                return;
+            }
+            if (trimmed.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            {
+                faultText = "not held (data:)";
+                return;
+            }
+            if (SrcEndsWith(trimmed, ".svg") || SrcEndsWith(trimmed, ".webp"))
+            {
+                faultText = "not held (svg/webp)";
+                return;
+            }
+
+            string resolved;
+            BorderFault fault;
+            if (!NetworkBorder.TryResolveLink(finalUrl, trimmed, out resolved, out fault))
+            {
+                faultText = PictureFaultText(fault);
+                return;
+            }
+
+            if (seen >= PictureCap)
+            {
+                faultText = "picture cap";
+                return;
+            }
+
+            pending = true;
+        }
+
+        static bool IsVoidTag(string tag)
+        {
+            return tag == "area" || tag == "base" || tag == "br" || tag == "col" ||
+                tag == "embed" || tag == "hr" || tag == "img" || tag == "input" ||
+                tag == "link" || tag == "meta" || tag == "param" || tag == "source" ||
+                tag == "track" || tag == "wbr";
+        }
+
+        static bool StyleSaysDisplayNone(string style)
+        {
+            if (string.IsNullOrEmpty(style)) return false;
+            int i = 0;
+            while (i < style.Length)
+            {
+                int semi = style.IndexOf(';', i);
+                string decl = semi < 0 ? style.Substring(i) : style.Substring(i, semi - i);
+                int colon = decl.IndexOf(':');
+                if (colon > 0)
+                {
+                    string name = decl.Substring(0, colon).Trim();
+                    string val = decl.Substring(colon + 1).Trim();
+                    if (string.Equals(name, "display", StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(val, "none", StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                if (semi < 0) break;
+                i = semi + 1;
+            }
+            return false;
+        }
+
+        static bool IsHiddenElement(Dictionary<string, string> attrs)
+        {
+            if (attrs == null) return false;
+            if (attrs.ContainsKey("hidden")) return true;
+
+            string style;
+            if (attrs.TryGetValue("style", out style) && StyleSaysDisplayNone(style))
+                return true;
+
+            string aria;
+            if (attrs.TryGetValue("aria-hidden", out aria) &&
+                string.Equals((aria ?? "").Trim(), "true", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            string cls;
+            if (!attrs.TryGetValue("class", out cls) || string.IsNullOrEmpty(cls))
+                return false;
+
+            string[] parts = cls.Split(new[] { ' ', '\t', '\r', '\n', '\f' }, StringSplitOptions.RemoveEmptyEntries);
+            bool dNone = false;
+            bool desktopVisible = false;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string tok = parts[i];
+                if (string.Equals(tok, "dropdown-menu", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "modal", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "sr-only", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "visually-hidden", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "screen-reader-text", StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (string.Equals(tok, "d-none", StringComparison.OrdinalIgnoreCase))
+                    dNone = true;
+                if (string.Equals(tok, "d-sm-block", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-sm-flex", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-sm-inline", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-sm-inline-block", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-sm-inline-flex", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-md-block", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-md-flex", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-md-inline", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-md-inline-block", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-md-inline-flex", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-lg-block", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-lg-flex", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-lg-inline", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-lg-inline-block", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-lg-inline-flex", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-xl-block", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-xl-flex", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-xl-inline", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-xl-inline-block", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(tok, "d-xl-inline-flex", StringComparison.OrdinalIgnoreCase))
+                    desktopVisible = true;
+            }
+            return dNone && !desktopVisible;
+        }
+
+        static bool IsLazyImageStub(Dictionary<string, string> attrs)
+        {
+            if (attrs == null || attrs.ContainsKey("src")) return false;
+            foreach (string key in attrs.Keys)
+            {
+                if (key != null && key.StartsWith("data-", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        static bool IsUnheldUpfrontSrc(string src)
+        {
+            string raw = src ?? "";
+            string trimmed = raw.Trim();
+            if (trimmed.Length == 0) return true;
+            if (trimmed.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return true;
+            if (SrcEndsWith(trimmed, ".svg") || SrcEndsWith(trimmed, ".webp")) return true;
+            return false;
+        }
+
+        static string PictureFaultText(BorderFault fault)
+        {
+            if (fault == null) return "unresolved src";
+            if (!string.IsNullOrEmpty(fault.Summary)) return fault.Summary;
+            if (!string.IsNullOrEmpty(fault.Code)) return fault.Code;
+            return "unresolved src";
+        }
+
+        static bool SrcEndsWith(string src, string ext)
+        {
+            string path = src;
+            int q = path.IndexOf('?');
+            if (q >= 0) path = path.Substring(0, q);
+            int h = path.IndexOf('#');
+            if (h >= 0) path = path.Substring(0, h);
+            return path.EndsWith(ext, StringComparison.OrdinalIgnoreCase);
+        }
+
+        static int PositiveIntAttr(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return 0;
+            string s = raw.Trim();
+            int cut = 0;
+            while (cut < s.Length && char.IsDigit(s[cut])) cut++;
+            if (cut == 0) return 0;
+            int n;
+            if (!int.TryParse(s.Substring(0, cut), NumberStyles.None, CultureInfo.InvariantCulture, out n))
+                return 0;
+            return n > 0 ? n : 0;
+        }
+
         public static HtmlReadResult Read(string html, string finalUrl)
         {
             string src = html ?? "";
@@ -539,7 +778,10 @@ namespace Trio
             int emDepth = 0;
             int codeDepth = 0;
             string currentHref = null;
+            int pendingPictures = 0;
             var listStack = new Stack<ListFrame>();
+            var hiddenStack = new Stack<string>();
+            int navDepth = 0;
 
             bool blockOpen = false;
             FlowBlockKind curKind = FlowBlockKind.Paragraph;
@@ -568,6 +810,17 @@ namespace Trio
                 }
                 else
                 {
+                    if (curKind == FlowBlockKind.NavBar)
+                    {
+                        for (int ri = curRuns.Count - 1; ri >= 0; ri--)
+                        {
+                            var run = curRuns[ri];
+                            string trimmed = run.Text == null ? "" : run.Text.Trim();
+                            if (trimmed.Length == 0) curRuns.RemoveAt(ri);
+                            else if (!string.Equals(trimmed, run.Text, StringComparison.Ordinal))
+                                curRuns[ri] = new FlowRun(run.Kind, trimmed, run.Target);
+                        }
+                    }
                     // Trim leading/trailing whitespace across runs
                     while (curRuns.Count > 0)
                     {
@@ -601,8 +854,38 @@ namespace Trio
                 curAnchor = null;
             };
 
+            Action ensureNavBar = delegate
+            {
+                if (blockOpen && curKind == FlowBlockKind.NavBar) return;
+                flushBlock();
+                blockOpen = true;
+                curKind = FlowBlockKind.NavBar;
+                curIndent = 0;
+                curBullet = null;
+                curAnchor = pendingAnchor;
+                pendingAnchor = null;
+            };
+
+            Action breakNavRun = delegate
+            {
+                if (navDepth <= 0 || !blockOpen || curKind != FlowBlockKind.NavBar) return;
+                if (curRuns.Count == 0) return;
+                int lastIdx = curRuns.Count - 1;
+                var last = curRuns[lastIdx];
+                string t = last.Text.TrimEnd(' ');
+                if (t.Length == 0) curRuns.RemoveAt(lastIdx);
+                else if (t != last.Text) curRuns[lastIdx] = new FlowRun(last.Kind, t, last.Target);
+            };
+
             Action<FlowBlockKind, int, string, string> startBlock = delegate(FlowBlockKind kind, int indent, string bullet, string anchor)
             {
+                if (navDepth > 0)
+                {
+                    ensureNavBar();
+                    if (!string.IsNullOrEmpty(anchor) && string.IsNullOrEmpty(curAnchor))
+                        curAnchor = anchor;
+                    return;
+                }
                 flushBlock();
                 blockOpen = true;
                 curKind = kind;
@@ -614,6 +897,7 @@ namespace Trio
 
             Action<string> appendText = delegate(string rawText)
             {
+                if (hiddenStack.Count > 0) return;
                 if (inHead || string.IsNullOrEmpty(rawText)) return;
                 string decoded = DecodeEntities(rawText);
                 if (inPre)
@@ -624,6 +908,12 @@ namespace Trio
                 }
                 string norm = CollapseWhitespace(decoded);
                 if (norm.Length == 0) return;
+                if (navDepth > 0)
+                {
+                    ensureNavBar();
+                    norm = norm.Trim();
+                    if (norm.Length == 0) return;
+                }
                 if (!blockOpen)
                 {
                     if (norm == " ") return;
@@ -653,7 +943,12 @@ namespace Trio
                     var prev = curRuns[curRuns.Count - 1];
                     if (prev.Kind == rk && string.Equals(prev.Target, target, StringComparison.Ordinal))
                     {
-                        curRuns[curRuns.Count - 1] = new FlowRun(rk, prev.Text + norm, target);
+                        string joined = prev.Text + norm;
+                        if (navDepth > 0 && curKind == FlowBlockKind.NavBar
+                            && prev.Text.Length > 0 && norm.Length > 0
+                            && !prev.Text.EndsWith(" ") && !norm.StartsWith(" "))
+                            joined = prev.Text + " " + norm;
+                        curRuns[curRuns.Count - 1] = new FlowRun(rk, joined, target);
                         return;
                     }
                 }
@@ -716,6 +1011,13 @@ namespace Trio
 
                 if (closing)
                 {
+                    if (hiddenStack.Count > 0 && string.Equals(tag, hiddenStack.Peek(), StringComparison.Ordinal))
+                    {
+                        hiddenStack.Pop();
+                        continue;
+                    }
+                    if (hiddenStack.Count > 0) continue;
+
                     switch (tag)
                     {
                         case "head": inHead = false; break;
@@ -723,13 +1025,22 @@ namespace Trio
                         case "h1": case "h2": case "h3": case "h4": case "h5": case "h6":
                         case "p": case "blockquote": case "li":
                         case "div": case "section": case "article": case "main":
-                        case "header": case "footer": case "nav": case "aside":
+                        case "header": case "footer": case "aside":
                         case "dl": case "dt": case "dd": case "tr":
                         case "figure": case "figcaption":
+                            if (navDepth > 0)
+                            {
+                                if (tag == "li" || tag == "p") breakNavRun();
+                            }
+                            else flushBlock();
+                            break;
+                        case "nav":
+                            if (navDepth > 0) navDepth--;
                             flushBlock();
                             break;
                         case "ul": case "ol":
-                            flushBlock();
+                            if (navDepth > 0) flushBlock();
+                            else flushBlock();
                             if (listStack.Count > 0) listStack.Pop();
                             break;
                         case "strong": case "b":
@@ -742,6 +1053,7 @@ namespace Trio
                             if (codeDepth > 0) codeDepth--;
                             break;
                         case "a":
+                            if (navDepth > 0) breakNavRun();
                             currentHref = null;
                             break;
                     }
@@ -755,8 +1067,21 @@ namespace Trio
                 if (attrs.TryGetValue("id", out tmpId) && !string.IsNullOrEmpty(tmpId.Trim()))
                     idAttr = tmpId.Trim();
 
-                // Raw/skipped elements (still counted for confession!)
-                if (tag == "script" || tag == "style" || tag == "noscript" || tag == "template" || tag == "svg" || tag == "iframe")
+                bool tagHidden = IsHiddenElement(attrs);
+                bool voidTag = IsVoidTag(tag) || selfClosing;
+                if (hiddenStack.Count > 0)
+                {
+                    if (tagHidden && !voidTag) hiddenStack.Push(tag);
+                    continue;
+                }
+                if (tagHidden)
+                {
+                    if (!voidTag) hiddenStack.Push(tag);
+                    continue;
+                }
+
+                // Raw/skipped elements (still counted for confession!). noscript is visible fallback.
+                if (tag == "script" || tag == "style" || tag == "template" || tag == "svg" || tag == "iframe")
                 {
                     if (tag == "script") confession.Scripts++;
                     else if (tag == "style") confession.Styles++;
@@ -800,7 +1125,34 @@ namespace Trio
                         confession.Styles++;
                     continue;
                 }
-                if (tag == "img") { confession.Images++; continue; }
+                if (tag == "img")
+                {
+                    if (IsLazyImageStub(attrs)) continue;
+                    if (navDepth > 0)
+                    {
+                        string navSrc = "";
+                        string navAlt = "";
+                        string navTmp;
+                        if (attrs.TryGetValue("src", out navTmp) && navTmp != null) navSrc = navTmp;
+                        if (attrs.TryGetValue("alt", out navTmp) && navTmp != null) navAlt = navTmp;
+                        if (IsUnheldUpfrontSrc(navSrc))
+                        {
+                            confession.Images++;
+                            string label = navAlt.Trim();
+                            if (label.Length > 0)
+                            {
+                                ensureNavBar();
+                                FlowRunKind rk = currentHref != null ? FlowRunKind.Link : FlowRunKind.Strong;
+                                string target = currentHref;
+                                curRuns.Add(new FlowRun(rk, label, target));
+                            }
+                            continue;
+                        }
+                    }
+                    if (navDepth > 0) flushBlock();
+                    EmitPicture(blocks, confession, attrs, currentHref, finalUrl, idAttr, ref pendingPictures);
+                    continue;
+                }
                 if (tag == "form" || tag == "input" || tag == "select" || tag == "textarea") { confession.Forms++; }
                 if (tag == "video" || tag == "audio") { confession.Media++; }
                 if (tag == "table") { confession.Tables++; flushBlock(); }
@@ -842,15 +1194,25 @@ namespace Trio
                         if (!selfClosing) inPre = true;
                         break;
                     case "ul":
-                        flushBlock();
+                        if (navDepth > 0) flushBlock();
+                        else flushBlock();
                         listStack.Push(new ListFrame { Ordered = false, Counter = 0 });
                         break;
                     case "ol":
-                        flushBlock();
+                        if (navDepth > 0) flushBlock();
+                        else flushBlock();
                         listStack.Push(new ListFrame { Ordered = true, Counter = 0 });
                         break;
                     case "li":
                     {
+                        if (navDepth > 0)
+                        {
+                            ensureNavBar();
+                            breakNavRun();
+                            if (!string.IsNullOrEmpty(idAttr) && string.IsNullOrEmpty(curAnchor))
+                                curAnchor = idAttr;
+                            break;
+                        }
                         int indent = listStack.Count > 0 ? listStack.Count - 1 : 0;
                         string bullet = "\u2022";
                         if (listStack.Count > 0)
@@ -871,13 +1233,19 @@ namespace Trio
                     }
                     case "br":
                         if (inPre) preText.Append('\n');
+                        else if (navDepth > 0) breakNavRun();
                         else flushBlock();
                         break;
                     case "div": case "section": case "article": case "main":
-                    case "header": case "footer": case "nav": case "aside":
+                    case "header": case "footer": case "aside":
                     case "dl": case "dt": case "dd": case "tr":
                     case "figure": case "figcaption":
+                        if (navDepth > 0) ensureNavBar();
+                        else flushBlock();
+                        break;
+                    case "nav":
                         flushBlock();
+                        navDepth++;
                         break;
                     case "td": case "th":
                         if (blockOpen && curRuns.Count > 0) appendText(" \u00B7 ");
@@ -893,6 +1261,11 @@ namespace Trio
                         break;
                     case "a":
                     {
+                        if (navDepth > 0)
+                        {
+                            ensureNavBar();
+                            breakNavRun();
+                        }
                         string nameAttr;
                         if (string.IsNullOrEmpty(idAttr) && attrs.TryGetValue("name", out nameAttr) && !string.IsNullOrEmpty(nameAttr.Trim()))
                         {
@@ -1067,7 +1440,7 @@ namespace Trio
             surface.BringToFront();
 
             currentAddress = this.spec.InitialUrl ?? "";
-            SetConfession("ready — no crossing yet", false);
+            SetConfession("ready \u2014 no crossing yet", false);
             UpdateTrailButtons();
             LayoutTopBar();
             // IMPORTANT: NEVER start network I/O in constructor! OnHandleCreated kicks off initial crossing.
@@ -1155,15 +1528,15 @@ namespace Trio
             BorderFault fault;
             if (target.StartsWith("#"))
             {
-                confessionLabel.Text = "in-page anchor: " + target + "  ·  " + currentConfessionText;
+                confessionLabel.Text = "in-page anchor: " + target + "  \u00B7  " + currentConfessionText;
             }
             else if (NetworkBorder.TryResolveLink(BaseUrlForLinks(), target, out resolved, out fault))
             {
-                confessionLabel.Text = "link: " + resolved + "  ·  " + currentConfessionText;
+                confessionLabel.Text = "link: " + resolved + "  \u00B7  " + currentConfessionText;
             }
             else
             {
-                confessionLabel.Text = "unheld link [" + fault.Code + "]: " + target + "  ·  " + currentConfessionText;
+                confessionLabel.Text = "unheld link [" + fault.Code + "]: " + target + "  \u00B7  " + currentConfessionText;
             }
         }
 
@@ -1221,12 +1594,12 @@ namespace Trio
                 var closed = new BorderCrossing(
                     toCross, "", BorderKind.Closed, 0, "", "", "", PayloadKind.Empty, "", 0, 0, 0,
                     new BorderFault("no-crossing", "This field does not hold a network crossing.", ""));
-                ApplyCrossing(closed, frag);
+                ApplyCrossing(closed, frag, true);
                 return closed;
             }
 
             BorderCrossing crossing = NetworkBorder.Cross(toCross, borderOptions);
-            ApplyCrossing(crossing, frag);
+            ApplyCrossing(crossing, frag, true);
             return crossing;
         }
 
@@ -1286,7 +1659,7 @@ namespace Trio
                 var closed = new BorderCrossing(
                     toCross, "", BorderKind.Closed, 0, "", "", "", PayloadKind.Empty, "", 0, 0, 0,
                     new BorderFault("no-crossing", "This field does not hold a network crossing.", ""));
-                ApplyCrossing(closed, frag);
+                ApplyCrossing(closed, frag, false);
                 return;
             }
 
@@ -1302,7 +1675,7 @@ namespace Trio
                 Action finish = delegate
                 {
                     if (IsDisposed || mySeq != requestSeq) return;
-                    ApplyCrossing(crossing, frag);
+                    ApplyCrossing(crossing, frag, false);
                 };
                 if (IsHandleCreated && InvokeRequired)
                 {
@@ -1358,7 +1731,7 @@ namespace Trio
                 }
                 bool jumped = surface.ScrollToAnchor(anchor);
                 if (!jumped)
-                    SetConfession("anchor #" + anchor + " not found on this page  ·  " + currentConfessionText, true);
+                    SetConfession("anchor #" + anchor + " not found on this page  \u00B7  " + currentConfessionText, true);
                 return jumped;
             }
 
@@ -1381,7 +1754,7 @@ namespace Trio
             {
                 bool jumped = surface.ScrollToAnchor(frag);
                 if (!jumped)
-                    SetConfession("anchor #" + frag + " not found on this page  ·  " + currentConfessionText, true);
+                    SetConfession("anchor #" + frag + " not found on this page  \u00B7  " + currentConfessionText, true);
                 return jumped;
             }
 
@@ -1390,7 +1763,7 @@ namespace Trio
             return true;
         }
 
-        void ApplyCrossing(BorderCrossing crossing, string pendingFragment)
+        void ApplyCrossing(BorderCrossing crossing, string pendingFragment, bool synchronous)
         {
             currentCrossing = crossing;
             if (crossing == null)
@@ -1414,7 +1787,7 @@ namespace Trio
                 currentDocument = new FlowDocument("Border closed", blocks);
                 surface.Document = currentDocument;
                 string conf = "border closed [" + f.Code + "]: " + f.Summary;
-                if (!string.IsNullOrEmpty(f.Detail)) conf += "  ·  " + f.Detail;
+                if (!string.IsNullOrEmpty(f.Detail)) conf += "  \u00B7  " + f.Detail;
                 SetConfession(conf, true);
                 UpdateTrailButtons();
                 return;
@@ -1437,15 +1810,29 @@ namespace Trio
                 {
                     docBlocks.Add(MakeSingleBlock(
                         FlowBlockKind.Notice, FlowRunKind.Plain,
-                        "HTTP " + crossing.StatusCode + " " + crossing.StatusText + " — showing the response returned by the remote host."));
+                        "HTTP " + crossing.StatusCode + " " + crossing.StatusText + " \u2014 showing the response returned by the remote host."));
                 }
                 docBlocks.AddRange(read.Document.Blocks);
                 currentDocument = new FlowDocument(read.Document.Title, docBlocks);
-                surface.Document = currentDocument;
-                if (!string.IsNullOrEmpty(pendingFragment))
-                    surface.ScrollToAnchor(pendingFragment);
-                bool warn = crossing.IsHttpError || read.Confession.TotalUnheld > 0;
-                SetConfession(wireSummary + "  ·  " + read.Confession.Summary(), warn);
+
+                if (synchronous)
+                {
+                    HoldPendingPictures(currentDocument, displayUrl, currentConfession);
+                    surface.Document = currentDocument;
+                    if (!string.IsNullOrEmpty(pendingFragment))
+                        surface.ScrollToAnchor(pendingFragment);
+                    bool warnSync = crossing.IsHttpError || currentConfession.TotalUnheld > 0;
+                    SetConfession(wireSummary + "  \u00B7  " + currentConfession.Summary(), warnSync);
+                }
+                else
+                {
+                    surface.Document = currentDocument;
+                    if (!string.IsNullOrEmpty(pendingFragment))
+                        surface.ScrollToAnchor(pendingFragment);
+                    bool warnAsync = crossing.IsHttpError || currentConfession.TotalUnheld > 0;
+                    SetConfession(wireSummary + "  \u00B7  " + currentConfession.Summary(), warnAsync);
+                    BeginPictureFill(currentDocument, displayUrl, requestSeq, wireSummary, crossing.IsHttpError);
+                }
             }
             else if (crossing.Payload == PayloadKind.PlainText)
             {
@@ -1455,21 +1842,21 @@ namespace Trio
                 {
                     blocks.Add(MakeSingleBlock(
                         FlowBlockKind.Notice, FlowRunKind.Plain,
-                        "HTTP " + crossing.StatusCode + " " + crossing.StatusText + " — plain-text response."));
+                        "HTTP " + crossing.StatusCode + " " + crossing.StatusText + " \u2014 plain-text response."));
                 }
                 string media = string.IsNullOrEmpty(crossing.MediaType) ? "text/plain" : crossing.MediaType;
-                blocks.Add(MakeSingleBlock(FlowBlockKind.Notice, FlowRunKind.Plain, "Plain text (" + media + ") — " + displayUrl));
+                blocks.Add(MakeSingleBlock(FlowBlockKind.Notice, FlowRunKind.Plain, "Plain text (" + media + ") \u2014 " + displayUrl));
                 blocks.Add(MakeSingleBlock(FlowBlockKind.Preformatted, FlowRunKind.Code, crossing.Text ?? ""));
                 currentDocument = new FlowDocument(displayUrl, blocks);
                 surface.Document = currentDocument;
-                SetConfession(wireSummary + "  ·  rendered as plain text (" + media + ")", crossing.IsHttpError);
+                SetConfession(wireSummary + "  \u00B7  rendered as plain text (" + media + ")", crossing.IsHttpError);
             }
             else if (crossing.Payload == PayloadKind.Binary)
             {
                 currentConfession = new PageConfession();
                 string media = string.IsNullOrEmpty(crossing.MediaType) ? "application/octet-stream" : crossing.MediaType;
                 var blocks = new List<FlowBlock>();
-                blocks.Add(MakeSingleBlock(FlowBlockKind.Heading1, FlowRunKind.Plain, "Binary payload — not held as text"));
+                blocks.Add(MakeSingleBlock(FlowBlockKind.Heading1, FlowRunKind.Plain, "Binary payload \u2014 not held as text"));
                 blocks.Add(MakeSingleBlock(
                     FlowBlockKind.Notice, FlowRunKind.Plain,
                     "Received " + crossing.ByteLength + " bytes of " + media + " from " + displayUrl + "."));
@@ -1479,7 +1866,7 @@ namespace Trio
                 currentDocument = new FlowDocument(displayUrl, blocks);
                 surface.Document = currentDocument;
                 SetConfession(
-                    wireSummary + "  ·  binary payload (" + media + ", " + crossing.ByteLength + " B) — not held by this substrate",
+                    wireSummary + "  \u00B7  binary payload (" + media + ", " + crossing.ByteLength + " B) \u2014 not held by this substrate",
                     true);
             }
             else
@@ -1492,10 +1879,115 @@ namespace Trio
                     "HTTP " + crossing.StatusCode + " " + crossing.StatusText + " returned 0 bytes from " + displayUrl + "."));
                 currentDocument = new FlowDocument(displayUrl, blocks);
                 surface.Document = currentDocument;
-                SetConfession(wireSummary + "  ·  empty body (0 B)", crossing.IsHttpError);
+                SetConfession(wireSummary + "  \u00B7  empty body (0 B)", crossing.IsHttpError);
             }
 
             UpdateTrailButtons();
+        }
+
+        static List<FlowBlock> PendingPictures(FlowDocument doc)
+        {
+            var pending = new List<FlowBlock>();
+            if (doc == null || doc.Blocks == null) return pending;
+            for (int i = 0; i < doc.Blocks.Count; i++)
+            {
+                FlowBlock b = doc.Blocks[i];
+                if (b != null && b.Kind == FlowBlockKind.Picture && b.PictureFault == null && !b.PictureHeld)
+                    pending.Add(b);
+            }
+            return pending;
+        }
+
+        void HoldPendingPictures(FlowDocument doc, string displayUrl, PageConfession confession)
+        {
+            List<FlowBlock> pending = PendingPictures(doc);
+            for (int i = 0; i < pending.Count; i++)
+            {
+                FlowBlock block = pending[i];
+                PictureFetch fetch = PictureCrossing.Fetch(displayUrl, block.PictureUrl, borderOptions);
+                ApplyPictureFetch(block, fetch, confession, true);
+            }
+        }
+
+        static void ApplyPictureFetch(FlowBlock block, PictureFetch fetch, PageConfession confession, bool alreadyCounted)
+        {
+            if (block == null) return;
+            bool wireHeld = fetch != null && fetch.Held && fetch.Bytes != null && fetch.Bytes.Length > 0;
+            int decodedW = 0;
+            int decodedH = 0;
+            string decodeFault = null;
+            bool decoded = false;
+            if (wireHeld)
+                decoded = FlowPicture.TryDecode(fetch.Bytes, out decodedW, out decodedH, out decodeFault);
+            if (wireHeld && decoded)
+            {
+                block.PictureBytes = fetch.Bytes;
+                block.PictureHeld = true;
+                block.PictureFault = null;
+                if (alreadyCounted && confession != null && confession.Images > 0)
+                    confession.Images--;
+            }
+            else
+            {
+                block.PictureBytes = null;
+                block.PictureHeld = false;
+                if (wireHeld)
+                {
+                    if (!string.IsNullOrEmpty(decodeFault))
+                        block.PictureFault = decodeFault;
+                    else
+                        block.PictureFault = "cannot decode";
+                }
+                else
+                {
+                    block.PictureFault = PictureFetchFault(fetch);
+                }
+                if (!alreadyCounted && confession != null)
+                    confession.Images++;
+            }
+        }
+
+        static string PictureFetchFault(PictureFetch fetch)
+        {
+            if (fetch == null) return "picture fetch failed";
+            if (fetch.Fault != null)
+            {
+                if (!string.IsNullOrEmpty(fetch.Fault.Summary)) return fetch.Fault.Summary;
+                if (!string.IsNullOrEmpty(fetch.Fault.Code)) return fetch.Fault.Code;
+            }
+            return "not held";
+        }
+
+        void BeginPictureFill(FlowDocument doc, string displayUrl, int seq, string wireSummary, bool httpError)
+        {
+            List<FlowBlock> pending = PendingPictures(doc);
+            if (pending.Count == 0) return;
+            BorderOptions opts = borderOptions;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                var fetches = new List<PictureFetch>();
+                for (int i = 0; i < pending.Count; i++)
+                {
+                    if (seq != requestSeq || IsDisposed) return;
+                    fetches.Add(PictureCrossing.Fetch(displayUrl, pending[i].PictureUrl, opts));
+                }
+                if (seq != requestSeq || IsDisposed) return;
+                Action apply = delegate
+                {
+                    if (IsDisposed || seq != requestSeq) return;
+                    if (currentDocument != doc || currentConfession == null) return;
+                    for (int i = 0; i < pending.Count && i < fetches.Count; i++)
+                    {
+                        ApplyPictureFetch(pending[i], fetches[i], currentConfession, true);
+                    }
+                    surface.RefreshPictures();
+                    bool warn = httpError || currentConfession.TotalUnheld > 0;
+                    SetConfession(wireSummary + "  \u00B7  " + currentConfession.Summary(), warn);
+                };
+                if (IsDisposed || !IsHandleCreated) return;
+                try { BeginInvoke(apply); }
+                catch { }
+            });
         }
 
         static FlowBlock MakeSingleBlock(FlowBlockKind blockKind, FlowRunKind runKind, string text)
@@ -1510,11 +2002,11 @@ namespace Trio
             var sb = new StringBuilder();
             sb.Append("HTTP ").Append(c.StatusCode);
             if (!string.IsNullOrEmpty(c.StatusText)) sb.Append(' ').Append(c.StatusText);
-            if (!string.IsNullOrEmpty(c.MediaType)) sb.Append("  ·  ").Append(c.MediaType);
-            sb.Append("  ·  ").Append(c.ByteLength).Append(" B");
-            sb.Append("  ·  ").Append(c.ElapsedMs).Append(" ms");
+            if (!string.IsNullOrEmpty(c.MediaType)) sb.Append("  \u00B7  ").Append(c.MediaType);
+            sb.Append("  \u00B7  ").Append(c.ByteLength).Append(" B");
+            sb.Append("  \u00B7  ").Append(c.ElapsedMs).Append(" ms");
             if (c.RedirectCount > 0)
-                sb.Append("  ·  ").Append(c.RedirectCount).Append(c.RedirectCount == 1 ? " redirect" : " redirects");
+                sb.Append("  \u00B7  ").Append(c.RedirectCount).Append(c.RedirectCount == 1 ? " redirect" : " redirects");
             return sb.ToString();
         }
     }

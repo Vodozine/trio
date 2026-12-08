@@ -22,7 +22,9 @@ namespace Trio
         ListItem,
         Preformatted,
         Rule,
-        Notice
+        Notice,
+        Picture,
+        NavBar
     }
 
     public enum FlowRunKind
@@ -94,6 +96,16 @@ namespace Trio
         public readonly string Bullet;   // e.g. "•" or "1." for ListItem, else null
         public readonly List<FlowRun> Runs;
         public readonly string AnchorId; // optional fragment id, else null
+
+        // Picture slot. Mutable so a later fetch can fill bytes without rebuilding the block.
+        // Defaults stay null / 0 / false. Not part of the constructor.
+        public string PictureUrl;
+        public string PictureAlt;
+        public int PictureWidthHint;
+        public int PictureHeightHint;
+        public byte[] PictureBytes;
+        public string PictureFault;
+        public bool PictureHeld;
 
         public FlowBlock(FlowBlockKind kind, List<FlowRun> runs, int indentLevel, string bullet, string anchorId)
         {
@@ -290,7 +302,9 @@ namespace Trio
             Rule,
             PreBox,
             NoticeBox,
-            Bullet
+            NavBarBox,
+            Bullet,
+            Picture
         }
 
         private sealed class LayoutDecoration
@@ -299,6 +313,10 @@ namespace Trio
             public Rectangle Bounds;
             public string Text;
             public Font Font;
+            public byte[] PictureBytes;
+            public string PictureAlt;
+            public string PictureFault;
+            public int LinkIndex;
         }
 
         private sealed class LayoutSegment
@@ -328,6 +346,7 @@ namespace Trio
         private readonly List<LayoutDecoration> _decorations;
         private readonly List<LayoutSegment> _segments;
         private readonly List<LayoutSegment> _linkSegments;
+        private readonly List<LayoutDecoration> _pictures;
         private readonly Dictionary<string, int> _anchorsExact;
         private readonly Dictionary<string, int> _anchorsIgnoreCase;
 
@@ -338,6 +357,7 @@ namespace Trio
             List<LayoutDecoration> decorations,
             List<LayoutSegment> segments,
             List<LayoutSegment> linkSegments,
+            List<LayoutDecoration> pictures,
             Dictionary<string, int> anchorsExact,
             Dictionary<string, int> anchorsIgnoreCase)
         {
@@ -347,6 +367,7 @@ namespace Trio
             _decorations = decorations;
             _segments = segments;
             _linkSegments = linkSegments;
+            _pictures = pictures != null ? pictures : new List<LayoutDecoration>();
             _anchorsExact = anchorsExact;
             _anchorsIgnoreCase = anchorsIgnoreCase;
         }
@@ -374,12 +395,13 @@ namespace Trio
             var decorations = new List<LayoutDecoration>();
             var segments = new List<LayoutSegment>();
             var linkSegments = new List<LayoutSegment>();
+            var pictures = new List<LayoutDecoration>();
             var anchorsExact = new Dictionary<string, int>(StringComparer.Ordinal);
             var anchorsIgnoreCase = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
             if (doc == null || doc.Blocks == null || doc.Blocks.Count == 0)
             {
-                return new FlowLayout(vw, py * 2, links, decorations, segments, linkSegments, anchorsExact, anchorsIgnoreCase);
+                return new FlowLayout(vw, py * 2, links, decorations, segments, linkSegments, new List<LayoutDecoration>(), anchorsExact, anchorsIgnoreCase);
             }
 
             // Track logical links: index -> target, label, union bounds
@@ -411,6 +433,110 @@ namespace Trio
                 int contentRight = vw - px;
                 if (contentRight < contentLeft + 16)
                     contentRight = contentLeft + 16;
+
+                if (block.Kind == FlowBlockKind.Picture)
+                {
+                    int slotWidth = Math.Max(1, contentRight - contentLeft);
+                    int pixelWidth = 0;
+                    int pixelHeight = 0;
+                    bool hasBytes = false;
+                    string fault = block.PictureFault;
+                    if (block.PictureBytes != null)
+                    {
+                        string decodeFault;
+                        int decodedW;
+                        int decodedH;
+                        if (FlowPicture.TryDecode(block.PictureBytes, out decodedW, out decodedH, out decodeFault))
+                        {
+                            pixelWidth = decodedW;
+                            pixelHeight = decodedH;
+                            hasBytes = true;
+                        }
+                        else
+                        {
+                            hasBytes = false;
+                            if (!string.IsNullOrEmpty(decodeFault))
+                                fault = decodeFault;
+                        }
+                    }
+
+                    Size picSize = FlowPicture.LayoutSize(
+                        slotWidth,
+                        pixelWidth,
+                        pixelHeight,
+                        block.PictureWidthHint,
+                        block.PictureHeightHint,
+                        hasBytes);
+                    int picW = picSize.Width;
+                    int picH = picSize.Height;
+                    if (picW < 1) picW = 1;
+                    if (picW > slotWidth) picW = slotWidth;
+                    if (picH < 1) picH = 1;
+
+                    int pictureLink = -1;
+                    if (block.Runs != null)
+                    {
+                        for (int ri = 0; ri < block.Runs.Count; ri++)
+                        {
+                            FlowRun run = block.Runs[ri];
+                            if (run == null) continue;
+                            if (run.Kind != FlowRunKind.Link) continue;
+                            if (string.IsNullOrEmpty(run.Target)) continue;
+
+                            pictureLink = linkTargets.Count;
+                            string label = run.Text;
+                            if (string.IsNullOrEmpty(label))
+                                label = block.PictureAlt;
+                            if (string.IsNullOrEmpty(label))
+                                label = "image";
+                            linkTargets.Add(run.Target);
+                            linkLabels.Add(label);
+                            linkBounds.Add(new Rectangle(contentLeft, y, picW, picH));
+                            linkHasBounds.Add(true);
+                            break;
+                        }
+                    }
+
+                    pictures.Add(new LayoutDecoration
+                    {
+                        Kind = DecorationKind.Picture,
+                        Bounds = new Rectangle(contentLeft, y, picW, picH),
+                        PictureBytes = hasBytes ? block.PictureBytes : null,
+                        PictureAlt = block.PictureAlt,
+                        PictureFault = fault,
+                        LinkIndex = pictureLink
+                    });
+                    y += picH;
+                    prevKind = block.Kind;
+                    continue;
+                }
+
+                if (block.Kind == FlowBlockKind.NavBar)
+                {
+                    int barPadX = 10;
+                    int barPadY = 6;
+                    int boxLeft = contentLeft;
+                    int boxWidth = Math.Max(24, contentRight - contentLeft);
+                    int innerLeft = boxLeft + barPadX;
+                    int innerWidth = Math.Max(8, boxWidth - barPadX * 2);
+                    int boxTop = y;
+                    int textY = boxTop + barPadY;
+
+                    textY = LayoutNavBar(
+                        block, g, innerLeft, innerWidth, textY,
+                        segments, linkSegments, linkTargets, linkLabels, linkBounds, linkHasBounds);
+
+                    int minH = barPadY * 2 + FlowFontCache.GetLineHeight(g, FlowFontCache.GetFont(FlowBlockKind.NavBar, FlowRunKind.Plain));
+                    int boxHeight = Math.Max(minH, (textY - boxTop) + barPadY);
+                    decorations.Add(new LayoutDecoration
+                    {
+                        Kind = DecorationKind.NavBarBox,
+                        Bounds = new Rectangle(boxLeft, boxTop, boxWidth, boxHeight)
+                    });
+                    y = boxTop + boxHeight;
+                    prevKind = block.Kind;
+                    continue;
+                }
 
                 if (block.Kind == FlowBlockKind.Rule)
                 {
@@ -516,7 +642,7 @@ namespace Trio
             }
 
             int totalHeight = y + py;
-            return new FlowLayout(vw, totalHeight, links, decorations, segments, linkSegments, anchorsExact, anchorsIgnoreCase);
+            return new FlowLayout(vw, totalHeight, links, decorations, segments, linkSegments, pictures, anchorsExact, anchorsIgnoreCase);
         }
 
         private static int TopSpacing(FlowBlockKind prev, FlowBlockKind current)
@@ -537,7 +663,10 @@ namespace Trio
                     return 12;
                 case FlowBlockKind.Preformatted:
                 case FlowBlockKind.Notice:
+                case FlowBlockKind.Picture:
                     return 12;
+                case FlowBlockKind.NavBar:
+                    return prev == FlowBlockKind.NavBar ? 6 : 8;
                 default:
                     if (prev == FlowBlockKind.Heading1 || prev == FlowBlockKind.Heading2)
                         return 8;
@@ -666,6 +795,213 @@ namespace Trio
             return y;
         }
 
+        private static int LayoutNavBar(
+            FlowBlock block,
+            Graphics g,
+            int innerLeft,
+            int innerWidth,
+            int startY,
+            List<LayoutSegment> segments,
+            List<LayoutSegment> linkSegments,
+            List<string> linkTargets,
+            List<string> linkLabels,
+            List<Rectangle> linkBounds,
+            List<bool> linkHasBounds)
+        {
+            Font sepFont = FlowFontCache.GetFont(FlowBlockKind.NavBar, FlowRunKind.Plain);
+            string sepText = " \u00B7 ";
+            Size sepSize = FlowFontCache.Measure(g, sepText, sepFont);
+            int sepW = sepSize.Width > 0 ? sepSize.Width : 12;
+
+            var pieces = new List<NavPiece>();
+            if (block.Runs != null)
+            {
+                bool needSep = false;
+                for (int ri = 0; ri < block.Runs.Count; ri++)
+                {
+                    FlowRun run = block.Runs[ri];
+                    if (run == null) continue;
+                    if (string.IsNullOrEmpty(run.Text)) continue;
+                    if (IsWhitespaceOnly(run.Text)) continue;
+
+                    if (needSep)
+                    {
+                        pieces.Add(new NavPiece
+                        {
+                            Text = sepText,
+                            Font = sepFont,
+                            RunKind = FlowRunKind.Plain,
+                            LinkIndex = -1,
+                            Width = sepW,
+                            IsSeparator = true
+                        });
+                    }
+
+                    int linkIndex = -1;
+                    if (run.Kind == FlowRunKind.Link && !string.IsNullOrEmpty(run.Target))
+                    {
+                        linkIndex = linkTargets.Count;
+                        linkTargets.Add(run.Target);
+                        string label = run.Text;
+                        if (string.IsNullOrEmpty(label))
+                            label = run.Target;
+                        linkLabels.Add(label);
+                        linkBounds.Add(Rectangle.Empty);
+                        linkHasBounds.Add(false);
+                    }
+
+                    Font font = FlowFontCache.GetFont(FlowBlockKind.NavBar, run.Kind);
+                    pieces.Add(new NavPiece
+                    {
+                        Text = run.Text,
+                        Font = font,
+                        RunKind = run.Kind,
+                        LinkIndex = linkIndex,
+                        Width = 0,
+                        IsSeparator = false
+                    });
+                    needSep = true;
+                }
+            }
+
+            int lineHeight = FlowFontCache.GetLineHeight(g, sepFont);
+            int lineGap = 3;
+            int y = startY;
+            int cursorX = innerLeft;
+            int right = innerLeft + innerWidth;
+            bool drewAny = false;
+
+            for (int pi = 0; pi < pieces.Count; pi++)
+            {
+                NavPiece piece = pieces[pi];
+                if (piece.IsSeparator)
+                {
+                    int nextW = 0;
+                    if (pi + 1 < pieces.Count)
+                        nextW = MeasureNavPiece(g, pieces[pi + 1], innerWidth);
+                    if (cursorX > innerLeft && cursorX + piece.Width + nextW > right)
+                    {
+                        y += lineHeight + lineGap;
+                        cursorX = innerLeft;
+                        continue;
+                    }
+                    if (cursorX == innerLeft)
+                        continue;
+
+                    int sepH = sepSize.Height > 0 ? sepSize.Height : lineHeight;
+                    int h = Math.Max(lineHeight, sepH);
+                    segments.Add(new LayoutSegment
+                    {
+                        BlockKind = FlowBlockKind.NavBar,
+                        RunKind = FlowRunKind.Plain,
+                        Text = piece.Text,
+                        Font = piece.Font,
+                        Bounds = new Rectangle(cursorX, y, piece.Width, h),
+                        LinkIndex = -1,
+                        CodePadX = 0
+                    });
+                    cursorX += piece.Width;
+                    drewAny = true;
+                    continue;
+                }
+
+                string remaining = piece.Text;
+                int offset = 0;
+                while (offset < remaining.Length)
+                {
+                    int remWidth = right - cursorX;
+                    if (remWidth < 4 && cursorX > innerLeft)
+                    {
+                        y += lineHeight + lineGap;
+                        cursorX = innerLeft;
+                        remWidth = innerWidth;
+                    }
+
+                    string tail = remaining.Substring(offset);
+                    int take = FitPrefixLength(g, tail, piece.Font, Math.Max(4, remWidth), cursorX == innerLeft);
+                    if (take == 0)
+                    {
+                        y += lineHeight + lineGap;
+                        cursorX = innerLeft;
+                        take = FitPrefixLength(g, tail, piece.Font, innerWidth, true);
+                    }
+                    if (take <= 0)
+                        break;
+
+                    string chunk = tail.Substring(0, take);
+                    Size sz = FlowFontCache.Measure(g, chunk, piece.Font);
+                    int h = Math.Max(lineHeight, sz.Height);
+                    int drawW = sz.Width;
+                    if (drawW < 1) drawW = 1;
+                    if (cursorX + drawW > right && cursorX == innerLeft)
+                        drawW = Math.Max(1, right - cursorX);
+
+                    var seg = new LayoutSegment
+                    {
+                        BlockKind = FlowBlockKind.NavBar,
+                        RunKind = piece.RunKind,
+                        Text = chunk,
+                        Font = piece.Font,
+                        Bounds = new Rectangle(cursorX, y, drawW, h),
+                        LinkIndex = piece.LinkIndex,
+                        CodePadX = 0
+                    };
+                    segments.Add(seg);
+                    if (piece.LinkIndex >= 0)
+                    {
+                        linkSegments.Add(seg);
+                        UpdateLinkBounds(linkBounds, linkHasBounds, piece.LinkIndex, seg.Bounds);
+                    }
+
+                    cursorX += drawW;
+                    offset += take;
+                    drewAny = true;
+                    if (offset < remaining.Length && cursorX >= right)
+                    {
+                        y += lineHeight + lineGap;
+                        cursorX = innerLeft;
+                    }
+                }
+            }
+
+            if (drewAny)
+                y += lineHeight;
+            else
+                y += lineHeight;
+            return y;
+        }
+
+        private static int MeasureNavPiece(Graphics g, NavPiece piece, int innerWidth)
+        {
+            if (piece == null) return 0;
+            if (piece.IsSeparator) return piece.Width;
+            Size sz = FlowFontCache.Measure(g, piece.Text, piece.Font);
+            int w = sz.Width;
+            if (w > innerWidth) w = innerWidth;
+            if (w < 1) w = 1;
+            return w;
+        }
+
+        private static bool IsWhitespaceOnly(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return true;
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (!char.IsWhiteSpace(text[i]))
+                    return false;
+            }
+            return true;
+        }
+
+        private sealed class NavPiece
+        {
+            public string Text;
+            public Font Font;
+            public FlowRunKind RunKind;
+            public int LinkIndex;
+            public int Width;
+            public bool IsSeparator;
+        }
         private static int LayoutInlineBlock(
             FlowBlock block,
             Graphics g,
@@ -1102,6 +1438,17 @@ namespace Trio
                         return Links[seg.LinkIndex];
                 }
             }
+
+            for (int p = 0; p < _pictures.Count; p++)
+            {
+                LayoutDecoration pic = _pictures[p];
+                if (pic.LinkIndex < 0)
+                    continue;
+                if (!pic.Bounds.Contains(docX, docY))
+                    continue;
+                if (pic.LinkIndex < Links.Count)
+                    return Links[pic.LinkIndex];
+            }
             return null;
         }
 
@@ -1207,9 +1554,50 @@ namespace Trio
                             g.FillRectangle(accent, r.X, r.Y, 3, r.Height);
                         }
                     }
+                    else if (dec.Kind == DecorationKind.NavBarBox)
+                    {
+                        using (SolidBrush b = new SolidBrush(pal.NoticeBg))
+                        using (Pen p = new Pen(pal.NoticeBorder, 1f))
+                        {
+                            g.FillRectangle(b, r);
+                            g.DrawRectangle(p, r.X, r.Y, Math.Max(0, r.Width - 1), Math.Max(0, r.Height - 1));
+                        }
+                    }
                     else if (dec.Kind == DecorationKind.Bullet)
                     {
                         TextRenderer.DrawText(g, dec.Text, dec.Font, new Point(r.X, r.Y), pal.Dim, FlowFontCache.DrawFlags);
+                    }
+                }
+
+                for (int i = 0; i < _pictures.Count; i++)
+                {
+                    LayoutDecoration pic = _pictures[i];
+                    if (pic.Bounds.Bottom < visTop || pic.Bounds.Top > visBottom)
+                        continue;
+
+                    Rectangle pr = new Rectangle(
+                        viewport.X + pic.Bounds.X,
+                        viewport.Y + pic.Bounds.Y - scrollY,
+                        pic.Bounds.Width,
+                        pic.Bounds.Height);
+                    bool pictureFocused = pic.LinkIndex >= 0 && pic.LinkIndex == focusedLinkIndex;
+                    Rectangle focusRect = new Rectangle(pr.X - 2, pr.Y - 1, pr.Width + 4, pr.Height + 2);
+                    if (pictureFocused)
+                    {
+                        using (SolidBrush fb = new SolidBrush(Color.FromArgb(42, pal.Focus.R, pal.Focus.G, pal.Focus.B)))
+                        {
+                            g.FillRectangle(fb, focusRect);
+                        }
+                    }
+
+                    FlowPicture.Paint(g, pr, pic.PictureBytes, pic.PictureAlt, pic.PictureFault, pal);
+
+                    if (pictureFocused)
+                    {
+                        using (Pen fp = new Pen(pal.Focus, 1.5f))
+                        {
+                            g.DrawRectangle(fp, focusRect.X, focusRect.Y, Math.Max(0, focusRect.Width - 1), Math.Max(0, focusRect.Height - 1));
+                        }
                     }
                 }
 
@@ -1411,6 +1799,13 @@ namespace Trio
         public void ScrollBy(int deltaY)
         {
             ScrollY = _scrollY + deltaY;
+        }
+
+        // Recompute after picture bytes arrive. Does not reset ScrollY; only clamps it.
+        public void RefreshPictures()
+        {
+            RecomputeLayout();
+            Invalidate();
         }
 
         private int EffectiveViewportWidth()

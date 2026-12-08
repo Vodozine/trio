@@ -208,11 +208,12 @@ class BrowserTests
               all.IndexOf("BODY_CSS_SECRET", StringComparison.Ordinal) < 0 &&
               all.IndexOf("HEAD_JS_SECRET", StringComparison.Ordinal) < 0 &&
               all.IndexOf("BODY_JS_SECRET", StringComparison.Ordinal) < 0 &&
-              all.IndexOf("NOSCRIPT_SECRET", StringComparison.Ordinal) < 0 &&
               all.IndexOf("HTML_COMMENT_SECRET", StringComparison.Ordinal) < 0 &&
               all.IndexOf("SVG_SECRET", StringComparison.Ordinal) < 0 &&
               all.IndexOf("IFRAME_SECRET", StringComparison.Ordinal) < 0,
-              "HtmlReader strips head/script/style/noscript/comment/svg/iframe text");
+              "HtmlReader strips head/script/style/comment/svg/iframe text");
+        Check(all.IndexOf("NOSCRIPT_SECRET", StringComparison.Ordinal) >= 0,
+              "HtmlReader keeps noscript fallback text");
 
         Check(HasBlock(doc, FlowBlockKind.Heading1, "Main Heading \u2014 \u00FE\u00F0"), "HtmlReader preserves h1 + numeric/named entities");
         Check(HasBlock(doc, FlowBlockKind.Heading2, "Second Level"), "HtmlReader preserves h2");

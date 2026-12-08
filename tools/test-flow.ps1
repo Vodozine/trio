@@ -10,11 +10,12 @@ if (-not (Test-Path -LiteralPath $compiler)) {
 
 $exe = Join-Path $outDir 'FlowSurfaceTests.exe'
 $flowSrc = Join-Path $repo 'substrate/FlowSurface.cs'
+$pictureSrc = Join-Path $repo 'substrate/FlowPicture.cs'
 $testSrc = Join-Path $repo 'tests/FlowSurfaceTests.cs'
 
 Push-Location $repo
 try {
-    & $compiler /nologo /codepage:65001 /target:exe /main:FlowSurfaceTests /r:System.Drawing.dll /r:System.Windows.Forms.dll ('/out:' + $exe) $flowSrc $testSrc
+    & $compiler /nologo /codepage:65001 /target:exe /main:FlowSurfaceTests /r:System.Drawing.dll /r:System.Windows.Forms.dll ('/out:' + $exe) $flowSrc $pictureSrc $testSrc
     if ($LASTEXITCODE -ne 0) {
         throw "FlowSurfaceTests compilation failed (exit $LASTEXITCODE)"
     }
