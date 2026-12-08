@@ -10,11 +10,13 @@ executes; a substrate holds the field continuously true. See `SPEC.md`.
 Trio runs on two substrates: the Windows one below, and `metal/`, which boots a
 bare PC with no operating system. On `master`, `metal/` holds the clock and
 timer in `tests/metal/` (see `docs/METAL-HANDS.md`; build with
-`python metal/make-image.py`). On the `browser-substrate` branch, the same
-natural-prose browser field (`fields/browser.trio`, 6 of 6 local intentions
-held + `the remote` witnessed outside) runs on both Windows (reusable Network
-Border + HTML-free Flow UI Surface, committed at `7468e0e`, with raster image
-loading underway) and bare metal (committed at `7466ce5`: 4 GB paging, polled
+`python metal/make-image.py`). The same natural-prose browser field
+(`fields/browser.trio`, 6 of 6 local intentions held + `the remote` witnessed
+outside) runs on both Windows (reusable Network Border + HTML-free Flow UI
+Surface, on `master` since `7468e0e`, with raster image loading underway) and
+bare metal (`7466ce5` on the
+[`browser-substrate`](https://github.com/Vodozine/trio/tree/browser-substrate)
+branch, not yet merged: 4 GB paging, polled
 PS/2 keys, PCI scan + Intel `e1000`, `smoltcp` DHCP/DNS/TCP, HTTP/1.1, and
 80-column HTML; zero OS, zero heap, all `unsafe` confined to `hands.rs` and
 `wake.s`; verified in QEMU 13/13 and on a live diskless x86-64 VM 11/11, with
