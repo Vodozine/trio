@@ -122,7 +122,6 @@ pairs showing the same curve, Experiment 1 is closed.
 | Qwen 4 35b (local `llamacpp`) | Trio | **PASS 6/6** | 13 | 30,260 | **2,580** | **132.2s** | 0 fails; −57% output, −15% time; self-repaired S4 before reporting |
 | Grok (`grok-4.7`) | C# | **PASS 6/6** | 127 | 217,651* | 2,811 | **113.3s** | 4 builds (0 fail); `GetTickCount64`; pause before T5 caused ~98k cache-miss fresh in |
 | Grok (`grok-4.7`) | Trio | **PASS 6/6** | 13 | 245,121* | **1,351** | 127.1s | Lowest output of any run (−52% vs Grok C#); 6 cmds (0 fail); clean refusal, no offer |
-| Sol (`gpt-6.2-sol`) | C# | SKIPPED | — | — | — | — | Not run (provider quota); closed at 7 runs (3 full model pairs) |
 
 **Honest takeaways from Experiment 1:**
 - **Consistent pattern across all 3 paired models — output down, upfront input up:** Trio scored **4/4** clean passes, cut **output tokens by 41–57%** on every paired model (`Opus −41%`, `Grok −52%`, `Qwen −57%`), shrank code 7–10× (`13` vs `94–127` lines), and trimmed active time ~15% on Opus and Qwen (Grok was slightly faster in C#: `113.3s` vs `127.1s`). However, every cold Trio chat reads `SPEC.md` + `GRAMMAR.md` once (~36 KB), raising fresh input on all 3 pairs. On a short 6-step task, that one-time read outweighs the output saving; proving total-token savings takes longer sessions (or a smaller/cached grammar) where the upfront cost amortises.
