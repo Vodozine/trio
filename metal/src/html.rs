@@ -82,6 +82,7 @@ impl Doc {
 /// Flows text into a Doc: words wrap at W, blocks open and close, links are recorded.
 pub struct Writer<'d> {
     doc: &'d mut Doc,
+    width: usize,
     y: usize,
     col: usize,
     indent: usize,
@@ -99,6 +100,10 @@ pub struct Writer<'d> {
 
 impl<'d> Writer<'d> {
     pub fn new(doc: &'d mut Doc) -> Self {
+        Self::new_width(doc, W)
+    }
+
+    pub fn new_width(doc: &'d mut Doc, width: usize) -> Self {
         doc.lines = 0;
         doc.link_count = 0;
         doc.title_len = 0;
@@ -106,6 +111,7 @@ impl<'d> Writer<'d> {
         doc.cut = false;
         Writer {
             doc,
+            width: width.clamp(16, W),
             y: 0,
             col: 0,
             indent: 0,
@@ -148,7 +154,7 @@ impl<'d> Writer<'d> {
         if self.full {
             return;
         }
-        if self.col >= W {
+        if self.col >= self.width {
             self.newline();
             if self.full {
                 return;
@@ -172,7 +178,7 @@ impl<'d> Writer<'d> {
         }
         let gap = self.word_space && self.content;
         let need = self.word_len + gap as usize;
-        if self.col + need > W && self.col > self.indent {
+        if self.col + need > self.width && self.col > self.indent {
             self.newline();
         } else if gap {
             let link = if self.word[0].link != 0 && self.last_link() == self.word[0].link { self.word[0].link } else { 0 };
@@ -200,7 +206,7 @@ impl<'d> Writer<'d> {
             self.word_space = self.pending_space;
             self.pending_space = false;
         }
-        if self.word_len >= W - self.indent.min(W - 8) {
+        if self.word_len >= self.width - self.indent.min(self.width - 8) {
             self.flush_word();
             self.word_space = false;
         }
@@ -267,7 +273,7 @@ impl<'d> Writer<'d> {
     }
 
     pub fn set_indent(&mut self, n: usize) {
-        self.indent = n.min(W / 2);
+        self.indent = n.min(self.width / 2);
         if !self.content {
             self.col = self.indent;
         }
@@ -279,7 +285,7 @@ impl<'d> Writer<'d> {
 
     pub fn rule(&mut self) {
         self.block(false);
-        for _ in self.col..W {
+        for _ in self.col..self.width {
             self.put(Cell { glyph: 0xC4, style: DIM, link: 0 });
         }
         self.block(false);
@@ -455,9 +461,14 @@ fn is_void(name: &[u8]) -> bool {
     VOID.iter().any(|v| eq(name, v))
 }
 
-/// Reads `body` (UTF-8, or Latin-1 when `latin1`) from `base` into `doc`.
+/// Reads `body` (UTF-8, or Latin-1 when `latin1`) from `base` into `doc` at full 78-column width.
 pub fn read(body: &[u8], latin1: bool, base: &str, doc: &mut Doc) {
-    let mut w = Writer::new(doc);
+    read_width(body, latin1, base, W, doc);
+}
+
+/// Reads `body` (UTF-8, or Latin-1 when `latin1`) from `base` into `doc`, wrapping at `max_cols`.
+pub fn read_width(body: &[u8], latin1: bool, base: &str, max_cols: usize, doc: &mut Doc) {
+    let mut w = Writer::new_width(doc, max_cols);
     let mut latin1 = latin1 || meta_latin1(body);
     let mut i = 0;
     let mut heading = 0u8;
@@ -719,9 +730,14 @@ pub fn read(body: &[u8], latin1: bool, base: &str, doc: &mut Doc) {
     doc.title_len = t.len();
 }
 
-/// Reads plain text (preformatted) into `doc`.
+/// Reads plain text (preformatted) into `doc` at full 78-column width.
 pub fn read_text(body: &[u8], latin1: bool, doc: &mut Doc) {
-    let mut w = Writer::new(doc);
+    read_text_width(body, latin1, W, doc);
+}
+
+/// Reads plain text (preformatted) into `doc`, wrapping at `max_cols`.
+pub fn read_text_width(body: &[u8], latin1: bool, max_cols: usize, doc: &mut Doc) {
+    let mut w = Writer::new_width(doc, max_cols);
     w.style = PRE;
     let mut i = 0;
     while i < body.len() {

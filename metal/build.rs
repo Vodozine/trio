@@ -4,7 +4,9 @@ use std::{env, path::PathBuf};
 
 fn main() {
     let here = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-    println!("cargo:rustc-link-arg=-T{}", here.join("link.ld").display());
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("none") {
+        println!("cargo:rustc-link-arg=-T{}", here.join("link.ld").display());
+    }
     println!("cargo:rerun-if-changed=link.ld");
     println!("cargo:rerun-if-changed=src/wake.s");
 

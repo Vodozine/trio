@@ -76,7 +76,7 @@ pub enum Lease {
 /// How long each part of a crossing may take before the border says so.
 const DNS_WAIT_MS: u64 = 6_000;
 const CONNECT_WAIT_MS: u64 = 8_000;
-const QUIET_WAIT_MS: u64 = 12_000;
+const QUIET_WAIT_MS: u64 = 45_000;
 
 pub const TCP_RX: usize = 64 * 1024;
 pub const TCP_TX: usize = 4 * 1024;

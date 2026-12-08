@@ -4,7 +4,8 @@
 #      (a CD start loads it all; a disk start loads only this sector);
 #   2. maps the first four gigabytes of memory to themselves (page tables at 0x1000-0x6FFF),
 #      the fourth uncached, so a PCI card's registers near 0xFE00_0000 are reachable;
-#   3. goes straight to 64-bit mode and calls kmain, the field's substrate.
+#   3. if the image is stamped for the canvas, asks the BIOS for pixels and its letters;
+#   4. goes straight to 64-bit mode and calls kmain, the field's substrate.
 # Nothing runs before or beside it. Interrupts stay off once it leaves the BIOS.
 
 .section .boot, "awx"
@@ -61,6 +62,7 @@ read:
 loaded:
     cmpl    $0x4C41544D, 0x7E00         # the mark must be here now
     jne     disk_error
+    call    pixels_wake                 # while the BIOS is still here: pixels, if the field asks
     cli
 
     inb     $0x92, %al                  # the A20 line on: memory above 1 MB is itself
@@ -156,5 +158,114 @@ dap_lba:
 boot_drive:
     .byte   0
 
-.section .stage2, "aw"
+.section .stage2, "awx"
     .long   0x4C41544D                  # "MTAL": the rest of the image is here
+.global stamp_pixels
+stamp_pixels:
+    .byte   0                           # make-image.py sets 1 when the field stands on the canvas
+
+# pixels — still 16-bit, the BIOS still here. Only when the image is stamped:
+#   the BIOS's own 8 x 16 letters (int 10h, 1130h) are copied to 0x70000;
+#   VBE (int 10h, 4F00/4F01/4F02) is asked for 800 x 600, then 1024 x 768, then 640 x 480,
+#   each at 32 bits with a linear framebuffer. The mode's answer stays at 0x71000, the
+#   BIOS's own answer at 0x71100, and "PIXL" at 0x71200 says a mode really was set.
+#   Without that mark the screen stays text, and kmain says so.
+.code16
+pixels_wake:
+    pushw   %ds
+    pushw   %es
+    movw    $0x7000, %ax
+    movw    %ax, %es
+    movl    $0, %es:0x1200              # nothing is claimed until a mode is on
+    cmpb    $0, stamp_pixels
+    je      9f
+
+    pushw   %bp                         # the letters
+    movw    $0x1130, %ax
+    movb    $6, %bh
+    int     $0x10                       # ES:BP: 256 glyphs, 16 bytes each
+    movw    %bp, %si
+    popw    %bp
+    pushw   %es
+    popw    %ds
+    movw    $0x7000, %ax
+    movw    %ax, %es
+    xorw    %di, %di
+    movw    $2048, %cx
+    cld
+    rep movsw
+    xorw    %ax, %ax
+    movw    %ax, %ds
+
+    movl    $0x32454256, %es:0x1100     # "VBE2": ask for the 2.0 answer
+    movw    $0x1100, %di
+    movw    $0x4F00, %ax
+    int     $0x10
+    cmpw    $0x004F, %ax
+    jne     9f
+    movw    $sizes, %bx
+1:
+    cmpw    $0, (%bx)
+    je      9f                          # no size we ask for is offered: text stays
+    movw    $0x7000, %ax
+    movw    %ax, %es
+    movw    %es:0x110E, %si             # the BIOS's list of modes, a far pointer
+    movw    %es:0x1110, %ax
+    movw    %ax, mode_seg
+2:
+    movw    mode_seg, %ax
+    movw    %ax, %fs
+    movw    %fs:(%si), %cx
+    cmpw    $0xFFFF, %cx
+    je      5f
+    addw    $2, %si
+    pushw   %si
+    pushw   %bx
+    pushw   %cx
+    movw    $0x7000, %ax
+    movw    %ax, %es
+    movw    $0x1000, %di
+    movw    $0x4F01, %ax
+    int     $0x10
+    popw    %cx
+    popw    %bx
+    popw    %si
+    cmpw    $0x004F, %ax
+    jne     2b
+    movw    $0x7000, %ax
+    movw    %ax, %es
+    movw    %es:0x1000, %ax
+    andw    $0x91, %ax                  # supported, graphics, linear framebuffer
+    cmpw    $0x91, %ax
+    jne     2b
+    cmpb    $32, %es:0x1019
+    jne     2b
+    movw    %es:0x1012, %ax
+    cmpw    (%bx), %ax
+    jne     2b
+    movw    %es:0x1014, %ax
+    cmpw    2(%bx), %ax
+    jne     2b
+    movw    %cx, %bx                    # this one: on, and linear
+    orw     $0x4000, %bx
+    movw    $0x4F02, %ax
+    int     $0x10
+    cmpw    $0x004F, %ax
+    jne     9f
+    movw    $0x7000, %ax
+    movw    %ax, %es
+    movl    $0x4C584950, %es:0x1200     # "PIXL"
+    jmp     9f
+5:
+    addw    $4, %bx
+    jmp     1b
+9:
+    popw    %es
+    popw    %ds
+    ret
+
+sizes:
+    .word   800, 600, 1024, 768, 640, 480, 0
+mode_seg:
+    .word   0
+.code64

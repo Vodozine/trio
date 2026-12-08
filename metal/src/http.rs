@@ -215,6 +215,301 @@ pub fn request(u: &Url, out: &mut [u8]) -> usize {
     w.len
 }
 
+/// Writes a plain-text HTTP/1.1 POST request into `out`; returns its byte length.
+pub fn post_request(host: &str, port: u16, path: &str, offers: &str, body: &str, out: &mut [u8]) -> usize {
+    let mut w = Cursor { buf: out, len: 0 };
+    let _ = write!(w, "POST {} HTTP/1.1\r\nHost: {}", path, host);
+    if port != 80 {
+        let _ = write!(w, ":{}", port);
+    }
+    let _ = write!(
+        w,
+        "\r\nUser-Agent: trio-metal/0.3 (bare metal; mother)\r\nContent-Type: text/plain; charset=utf-8\r\nX-Trio-Offers: {}\r\nContent-Length: {}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n{}",
+        offers,
+        body.len(),
+        body
+    );
+    w.len
+}
+
+/// Parses "host:port" (optional leading "http://"), returning (host, port).
+#[allow(dead_code)]
+pub fn parse_host_port(raw: &str) -> Option<(&str, u16)> {
+    let (host, port, _) = parse_ai_endpoint(raw)?;
+    Some((host, port))
+}
+
+/// Parses an AI endpoint: "host:port", "http://host:port", or "http://host:port/v1".
+/// Returns `(host, port, is_openai_v1)`.
+pub fn parse_ai_endpoint(raw: &str) -> Option<(&str, u16, bool)> {
+    let s = raw.trim();
+    let s = strip_ci(s, "http://").unwrap_or(s);
+    let (authority, path) = match s.find('/') {
+        Some(i) => (&s[..i], &s[i..]),
+        None => (s, ""),
+    };
+    let (host, port) = match authority.rfind(':') {
+        Some(c) => {
+            let p: u16 = authority[c + 1..].parse().ok()?;
+            (&authority[..c], p)
+        }
+        None => (authority, 80),
+    };
+    if host.is_empty() || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+        return None;
+    }
+    let is_v1 = strip_ci(path, "/v1").is_some();
+    Some((host, port, is_v1))
+}
+
+fn write_json_escaped(w: &mut impl Write, s: &str) {
+    for c in s.chars() {
+        match c {
+            '"' => {
+                let _ = w.write_str("\\\"");
+            }
+            '\\' => {
+                let _ = w.write_str("\\\\");
+            }
+            '\n' => {
+                let _ = w.write_str("\\n");
+            }
+            '\r' => {
+                let _ = w.write_str("\\r");
+            }
+            '\t' => {
+                let _ = w.write_str("\\t");
+            }
+            c if (c as u32) < 0x20 => {
+                let _ = write!(w, "\\u{:04x}", c as u32);
+            }
+            c => {
+                let _ = w.write_char(c);
+            }
+        }
+    }
+}
+
+struct LenCount(usize);
+
+impl Write for LenCount {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        self.0 += s.len();
+        Ok(())
+    }
+}
+
+fn write_openai_body(
+    w: &mut impl Write,
+    system_prompt: &str,
+    history: &[(&str, &str)],
+    user_prompt: &str,
+) {
+    let _ = w.write_str("{\"messages\":[{\"role\":\"system\",\"content\":\"");
+    write_json_escaped(w, system_prompt);
+    for &(role, content) in history {
+        let _ = w.write_str("\"},{\"role\":\"");
+        write_json_escaped(w, role);
+        let _ = w.write_str("\",\"content\":\"");
+        write_json_escaped(w, content);
+    }
+    let _ = w.write_str("\"},{\"role\":\"user\",\"content\":\"");
+    write_json_escaped(w, user_prompt);
+    let _ = w.write_str(
+        "\"}],\"temperature\":0.2,\"max_tokens\":512,\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+    );
+}
+
+/// Writes an OpenAI-compatible HTTP/1.1 POST /v1/chat/completions request into `out`.
+#[allow(dead_code)]
+pub fn openai_chat_request(
+    host: &str,
+    port: u16,
+    system_prompt: &str,
+    user_prompt: &str,
+    out: &mut [u8],
+) -> usize {
+    openai_chat_request_with_history(host, port, system_prompt, &[], user_prompt, out)
+}
+
+/// Writes an OpenAI-compatible HTTP/1.1 POST /v1/chat/completions request with prior turns into `out`.
+pub fn openai_chat_request_with_history(
+    host: &str,
+    port: u16,
+    system_prompt: &str,
+    history: &[(&str, &str)],
+    user_prompt: &str,
+    out: &mut [u8],
+) -> usize {
+    let mut counter = LenCount(0);
+    write_openai_body(&mut counter, system_prompt, history, user_prompt);
+    let body_len = counter.0;
+
+    let mut w = Cursor { buf: out, len: 0 };
+    let _ = write!(w, "POST /v1/chat/completions HTTP/1.1\r\nHost: {}", host);
+    if port != 80 {
+        let _ = write!(w, ":{}", port);
+    }
+    let _ = write!(
+        w,
+        "\r\nUser-Agent: trio-metal/0.3 (bare metal; mother)\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
+        body_len
+    );
+    write_openai_body(&mut w, system_prompt, history, user_prompt);
+    w.len
+}
+
+fn hex_val(b: u8) -> Option<u32> {
+    match b {
+        b'0'..=b'9' => Some((b - b'0') as u32),
+        b'a'..=b'f' => Some((b - b'a' + 10) as u32),
+        b'A'..=b'F' => Some((b - b'A' + 10) as u32),
+        _ => None,
+    }
+}
+
+/// Extracts `choices[0].message.content` from an OpenAI-compatible JSON reply into `out`.
+/// Unescapes JSON strings, strips any `<think>...</think>` prefix and optional markdown fences.
+pub fn extract_openai_content(json: &[u8], out: &mut [u8]) -> Option<usize> {
+    let choices_pos = find(json, b"\"choices\"")?;
+    let after_choices = &json[choices_pos..];
+    let msg_pos = find(after_choices, b"\"message\"")?;
+    let after_msg = &after_choices[msg_pos..];
+    let key_pos = find(after_msg, b"\"content\"")?;
+    let mut i = key_pos + b"\"content\"".len();
+    while i < after_msg.len() && (after_msg[i].is_ascii_whitespace() || after_msg[i] == b':') {
+        i += 1;
+    }
+    if i >= after_msg.len() || after_msg[i] != b'"' {
+        return None;
+    }
+    i += 1;
+
+    let mut len = 0usize;
+    let mut closed = false;
+    while i < after_msg.len() {
+        let b = after_msg[i];
+        if b == b'"' {
+            closed = true;
+            break;
+        }
+        if b == b'\\' {
+            i += 1;
+            if i >= after_msg.len() {
+                return None;
+            }
+            let esc = after_msg[i];
+            match esc {
+                b'"' | b'\\' | b'/' => {
+                    if len >= out.len() {
+                        return None;
+                    }
+                    out[len] = esc;
+                    len += 1;
+                    i += 1;
+                }
+                b'n' => {
+                    if len >= out.len() {
+                        return None;
+                    }
+                    out[len] = b'\n';
+                    len += 1;
+                    i += 1;
+                }
+                b'r' => {
+                    if len >= out.len() {
+                        return None;
+                    }
+                    out[len] = b'\r';
+                    len += 1;
+                    i += 1;
+                }
+                b't' => {
+                    if len >= out.len() {
+                        return None;
+                    }
+                    out[len] = b'\t';
+                    len += 1;
+                    i += 1;
+                }
+                b'u' => {
+                    if i + 4 >= after_msg.len() {
+                        return None;
+                    }
+                    let cp = (hex_val(after_msg[i + 1])? << 12)
+                        | (hex_val(after_msg[i + 2])? << 8)
+                        | (hex_val(after_msg[i + 3])? << 4)
+                        | hex_val(after_msg[i + 4])?;
+                    let ch = char::from_u32(cp).unwrap_or(' ');
+                    let mut enc = [0u8; 4];
+                    let s = ch.encode_utf8(&mut enc);
+                    if len + s.len() > out.len() {
+                        return None;
+                    }
+                    out[len..len + s.len()].copy_from_slice(s.as_bytes());
+                    len += s.len();
+                    i += 5;
+                }
+                _ => {
+                    if len >= out.len() {
+                        return None;
+                    }
+                    out[len] = esc;
+                    len += 1;
+                    i += 1;
+                }
+            }
+        } else {
+            if len >= out.len() {
+                return None;
+            }
+            out[len] = b;
+            len += 1;
+            i += 1;
+        }
+    }
+    if !closed {
+        return None;
+    }
+
+    // Strip optional <think>...</think> block if a reasoning model emits one.
+    let mut start = 0usize;
+    let mut end = len;
+    if let Some(t_end) = find(&out[start..end], b"</think>") {
+        start += t_end + b"</think>".len();
+    }
+    while start < end && out[start].is_ascii_whitespace() {
+        start += 1;
+    }
+    while end > start && out[end - 1].is_ascii_whitespace() {
+        end -= 1;
+    }
+    // Strip optional ```... markdown code fences.
+    if end - start >= 3 && &out[start..start + 3] == b"```" {
+        if let Some(nl) = out[start..end].iter().position(|&c| c == b'\n') {
+            start += nl + 1;
+        }
+        if end >= start + 3 && &out[end - 3..end] == b"```" {
+            end -= 3;
+        }
+        while start < end && out[start].is_ascii_whitespace() {
+            start += 1;
+        }
+        while end > start && out[end - 1].is_ascii_whitespace() {
+            end -= 1;
+        }
+    }
+
+    let final_len = end.saturating_sub(start);
+    if final_len == 0 {
+        return None;
+    }
+    if start > 0 {
+        out.copy_within(start..end, 0);
+    }
+    Some(final_len)
+}
+
 struct Cursor<'a> {
     buf: &'a mut [u8],
     len: usize,

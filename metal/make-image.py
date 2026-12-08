@@ -24,6 +24,16 @@ subprocess.run([str(objcopy), "-O", "binary", str(here / "target/x86_64-unknown-
 image = flat.read_bytes()
 image += b"\0" * (-len(image) % 512)
 assert image[510:512] == b"\x55\xaa" and image[512:516] == b"MTAL", "the image is not laid out as wake.s expects"
+
+# The stamp right after the mark (stamp_pixels in wake.s): 1 when the field stands on the
+# canvas, so wake asks the BIOS for pixels. Every other field boots in text, as before.
+field_text = Path(env.get("TRIO_FIELD", here.parent / "tests" / "metal" / "clock-and-timer.trio")).read_text(encoding="utf-8")
+canvas = any(line.split(":", 1)[1].strip().startswith("the canvas")
+             for line in field_text.splitlines() if line.strip().startswith("there:"))
+assert image[516] == 0, "the stamp byte after the mark is not where wake.s keeps it"
+image = bytearray(image)
+image[516] = 1 if canvas else 0
+image = bytes(image)
 (out / "trio-metal.img").write_bytes(image)
 
 # ---- the CD: ISO 9660 with an El Torito boot catalog ----
@@ -82,5 +92,5 @@ put(BOOT, image)
 
 (out / "trio-metal.iso").write_bytes(iso)
 field = env.get("TRIO_FIELD", "tests/metal/clock-and-timer.trio")
-print(f"field: {field}")
+print(f"field: {field}" + ("  (stands on the canvas: stamped for pixels)" if canvas else ""))
 print(f"image: {len(image)} bytes, {len(image)//512} sectors; iso: {len(iso)} bytes; out: {out}")

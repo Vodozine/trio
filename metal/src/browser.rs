@@ -54,7 +54,11 @@ pub enum Key {
     End,
     AltLeft,
     AltRight,
+    F2,
+    F3,
+    F4,
     F5,
+    Delete,
     CtrlL,
 }
 
@@ -126,6 +130,7 @@ impl Keyboard {
                 0x51 => Some(Key::PageDown),
                 0x47 => Some(Key::Home),
                 0x4F => Some(Key::End),
+                0x53 => Some(Key::Delete),
                 0x1C => Some(Key::Enter),
                 0x35 => Some(Key::Char(b'/')),
                 _ => None,
@@ -137,6 +142,9 @@ impl Keyboard {
             0x0E => return Some(Key::Backspace),
             0x0F => return Some(if shift { Key::BackTab } else { Key::Tab }),
             0x1C => return Some(Key::Enter),
+            0x3C => return Some(Key::F2),
+            0x3D => return Some(Key::F3),
+            0x3E => return Some(Key::F4),
             0x3F => return Some(Key::F5),
             0x26 if self.ctrl => return Some(Key::CtrlL),
             0x13 if self.ctrl => return Some(Key::F5),
@@ -491,7 +499,7 @@ impl Shell {
                     false
                 }
             }
-            Key::Left | Key::Right => false,
+            Key::Left | Key::Right | Key::F2 | Key::F3 | Key::F4 | Key::Delete => false,
         }
     }
 

@@ -1,13 +1,17 @@
 //! The hands: the only code that touches the machine. Every `unsafe` in trio-metal is in
-//! this file, and there are exactly eight kinds of it:
+//! this file, and there are exactly eleven kinds of it:
 //!   ports 0x70/0x71  — the clock chip (tick)
 //!   rdtsc            — the processor's cycle count, timed once against the clock chip (tick)
-//!   ports 0x60/0x64  — the PS/2 keyboard controller (keys)
+//!   ports 0x60/0x64  — the PS/2 keyboard & mouse controller (keys, pointer)
 //!   ports 0x3D4/0x3D5 — the VGA text cursor (paint)
 //!   port  0x3F8..    — the serial line (witness; for us, not for the field)
 //!   memory 0xB8000   — the screen's text cells (paint), and the BIOS's note of the screen mode at 0x449
 //!   ports 0xCF8/0xCFC — PCI configuration space (bus): find the Intel e1000 and let it reach memory
 //!   e1000 BAR0 + rings — the network card's registers and the fixed rings it reads and writes (wire)
+//!   stamp_pixels     — the one byte make-image.py set in the image: does the field ask for the canvas
+//!   memory 0x70000..0x71204 + the framebuffer — the BIOS's letters and pixel mode, kept there
+//!                      by wake.s, and the screen's own pixels (pixels)
+//!   ports 0x1F0..0x1F7, 0x3F6 — primary IDE master ATA PIO (disk)
 //! Everything else in trio-metal is ordinary code with no hardware in it.
 
 use core::arch::asm;
@@ -25,6 +29,20 @@ fn inb(port: u16) -> u8 {
     let value: u8;
     // SAFETY: as above.
     unsafe { asm!("in al, dx", out("al") value, in("dx") port, options(nomem, nostack, preserves_flags)) }
+    value
+}
+
+#[inline]
+fn outw(port: u16, value: u16) {
+    // SAFETY: only the primary IDE data port (0x1F0) is passed here.
+    unsafe { asm!("out dx, ax", in("dx") port, in("ax") value, options(nomem, nostack, preserves_flags)) }
+}
+
+#[inline]
+fn inw(port: u16) -> u16 {
+    let value: u16;
+    // SAFETY: only the primary IDE data port (0x1F0) is passed here.
+    unsafe { asm!("in ax, dx", out("ax") value, in("dx") port, options(nomem, nostack, preserves_flags)) }
     value
 }
 
@@ -108,10 +126,86 @@ fn from_bcd(v: u8) -> Option<u8> {
     }
 }
 
-// ---- keys: the PS/2 keyboard controller (polled, no IRQ) ----
+// ---- keys & pointer: the PS/2 i8042 controller (polled, no IRQ, unified demux) ----
 
 const PS2_DATA: u16 = 0x60;
 const PS2_STATUS: u16 = 0x64;
+
+struct Ring32 {
+    buf: [u8; 32],
+    head: usize,
+    tail: usize,
+}
+
+impl Ring32 {
+    const fn new() -> Self {
+        Ring32 { buf: [0; 32], head: 0, tail: 0 }
+    }
+    fn clear(&mut self) {
+        self.head = 0;
+        self.tail = 0;
+    }
+    fn push(&mut self, b: u8) {
+        let next = (self.head + 1) & 31;
+        if next != self.tail {
+            self.buf[self.head] = b;
+            self.head = next;
+        }
+    }
+    fn pop(&mut self) -> Option<u8> {
+        if self.tail == self.head {
+            None
+        } else {
+            let b = self.buf[self.tail];
+            self.tail = (self.tail + 1) & 31;
+            Some(b)
+        }
+    }
+}
+
+static mut KEY_Q: Ring32 = Ring32::new();
+static mut AUX_Q: Ring32 = Ring32::new();
+
+fn ps2_wait_in_clear() -> bool {
+    for _ in 0..100_000 {
+        if (inb(PS2_STATUS) & 0x02) == 0 {
+            return true;
+        }
+        core::hint::spin_loop();
+    }
+    false
+}
+
+fn ps2_wait_out_full() -> Option<u8> {
+    for _ in 0..100_000 {
+        let st = inb(PS2_STATUS);
+        if st != 0xFF && (st & 0x01) != 0 {
+            return Some(st);
+        }
+        core::hint::spin_loop();
+    }
+    None
+}
+
+/// Drains all waiting bytes from the shared i8042 output buffer into the keyboard and AUX rings
+/// according to status bit 5 (0 = keyboard, 1 = mouse AUX), so neither device stalls the other.
+fn drain_i8042() {
+    for _ in 0..32 {
+        let status = inb(PS2_STATUS);
+        if status == 0xFF || (status & 0x01) == 0 {
+            break;
+        }
+        let b = inb(PS2_DATA);
+        // SAFETY: single-core bare-metal kernel with interrupts disabled; no concurrent access.
+        unsafe {
+            if (status & 0x20) != 0 {
+                (*core::ptr::addr_of_mut!(AUX_Q)).push(b);
+            } else {
+                (*core::ptr::addr_of_mut!(KEY_Q)).push(b);
+            }
+        }
+    }
+}
 
 /// True when a PS/2 keyboard controller answers on 0x64; flushes any stale boot bytes.
 pub fn keys() -> bool {
@@ -124,17 +218,99 @@ pub fn keys() -> bool {
         }
         let _ = inb(PS2_DATA);
     }
+    // SAFETY: single-core bare-metal kernel with interrupts disabled.
+    unsafe {
+        (*core::ptr::addr_of_mut!(KEY_Q)).clear();
+        (*core::ptr::addr_of_mut!(AUX_Q)).clear();
+    }
     true
 }
 
-/// Reads one pending PS/2 keyboard scancode if available (ignores mouse AUX bytes on bit 5).
-pub fn poll_scancode() -> Option<u8> {
-    let status = inb(PS2_STATUS);
-    if status != 0xFF && (status & 0x21) == 0x01 {
-        Some(inb(PS2_DATA))
-    } else {
-        None
+fn ps2_aux_cmd(cmd: u8) -> bool {
+    if !ps2_wait_in_clear() {
+        return false;
     }
+    outb(PS2_STATUS, 0xD4);
+    if !ps2_wait_in_clear() {
+        return false;
+    }
+    outb(PS2_DATA, cmd);
+    for _ in 0..16 {
+        let Some(st) = ps2_wait_out_full() else {
+            return false;
+        };
+        let b = inb(PS2_DATA);
+        if (st & 0x20) != 0 {
+            return b == 0xFA;
+        }
+    }
+    false
+}
+
+/// Enables the PS/2 auxiliary mouse port in polled mode (no IRQs). Returns true only when
+/// an AUX mouse actually acknowledges Set Defaults (0xF6) and Enable Reporting (0xF4).
+pub fn mouse() -> bool {
+    if inb(PS2_STATUS) == 0xFF {
+        return false;
+    }
+    // Flush any stale bytes first.
+    for _ in 0..32 {
+        if (inb(PS2_STATUS) & 0x01) == 0 {
+            break;
+        }
+        let _ = inb(PS2_DATA);
+    }
+    // 1. Enable auxiliary device on the i8042 controller.
+    if !ps2_wait_in_clear() {
+        return false;
+    }
+    outb(PS2_STATUS, 0xA8);
+
+    // 2. Read controller config byte, enable AUX clock (clear bit 5), keep IRQs off (clear bits 0..1).
+    if !ps2_wait_in_clear() {
+        return false;
+    }
+    outb(PS2_STATUS, 0x20);
+    if ps2_wait_out_full().is_none() {
+        return false;
+    }
+    let mut cfg = inb(PS2_DATA);
+    cfg &= !0x23;
+    if !ps2_wait_in_clear() {
+        return false;
+    }
+    outb(PS2_STATUS, 0x60);
+    if !ps2_wait_in_clear() {
+        return false;
+    }
+    outb(PS2_DATA, cfg);
+
+    // 3. Set Defaults (0xF6) and Enable Data Reporting (0xF4) — both must ACK 0xFA.
+    if !ps2_aux_cmd(0xF6) {
+        return false;
+    }
+    if !ps2_aux_cmd(0xF4) {
+        return false;
+    }
+    // SAFETY: single-core bare-metal kernel with interrupts disabled.
+    unsafe {
+        (*core::ptr::addr_of_mut!(AUX_Q)).clear();
+    }
+    true
+}
+
+/// Reads one pending PS/2 keyboard scancode if available.
+pub fn poll_scancode() -> Option<u8> {
+    drain_i8042();
+    // SAFETY: single-core bare-metal kernel with interrupts disabled.
+    unsafe { (*core::ptr::addr_of_mut!(KEY_Q)).pop() }
+}
+
+/// Reads one pending PS/2 auxiliary mouse byte if available.
+pub fn poll_mouse_byte() -> Option<u8> {
+    drain_i8042();
+    // SAFETY: single-core bare-metal kernel with interrupts disabled.
+    unsafe { (*core::ptr::addr_of_mut!(AUX_Q)).pop() }
 }
 
 // ---- tick: milliseconds, from the cycle count timed against one clock-chip second ----
@@ -524,6 +700,331 @@ pub fn set_cursor(col: usize, row: usize) {
 pub fn hide_cursor() {
     outb(0x3D4, 0x0A);
     outb(0x3D5, 0x20); // bit 5 disables the hardware cursor
+}
+
+// ---- pixels: the linear framebuffer wake asked the BIOS for ----
+
+extern "C" {
+    static stamp_pixels: u8;
+}
+
+/// Whether the image was built for a field that stands on the canvas.
+pub fn canvas_asked() -> bool {
+    // SAFETY: a byte inside the loaded image, written only by make-image.py before boot.
+    unsafe { core::ptr::addr_of!(stamp_pixels).read_volatile() != 0 }
+}
+
+/// The widest and tallest screen the back buffer can hold.
+pub const MAX_W: usize = 1024;
+pub const MAX_H: usize = 768;
+
+/// The pixel mode the BIOS really switched on, read from the answer wake kept at 0x71000.
+pub struct Screen {
+    pub width: usize,
+    pub height: usize,
+    pub base: u32,
+    pitch: usize,
+    /// Where red, green and blue sit inside one 32-bit pixel.
+    pub shift: (u32, u32, u32),
+}
+
+const PIXL: u32 = 0x4C58_4950;
+
+pub fn screen() -> Result<Screen, &'static str> {
+    // SAFETY: 0x71000..0x71204 is low memory wake owns: it clears the mark at 0x71200 on
+    // every start and writes it only after the BIOS has switched the mode at 0x71000 on.
+    let (mark, pitch, w, h, bpp, r, g, b, base) = unsafe {
+        let at = |o: usize| (0x71000 + o) as *const u8;
+        (
+            (at(0x200) as *const u32).read_volatile(),
+            (at(16) as *const u16).read_volatile(),
+            (at(18) as *const u16).read_volatile(),
+            (at(20) as *const u16).read_volatile(),
+            at(25).read_volatile(),
+            at(32).read_volatile(),
+            at(34).read_volatile(),
+            at(36).read_volatile(),
+            (at(40) as *const u32).read_volatile(),
+        )
+    };
+    if mark != PIXL {
+        return Err("the BIOS switched on no pixel mode (no VBE 2.0, or none of 800x600, 1024x768, 640x480 at 32 bits)");
+    }
+    let (w, h, pitch) = (w as usize, h as usize, pitch as usize);
+    if bpp != 32 || w == 0 || h == 0 || w > MAX_W || h > MAX_H || pitch < w * 4 || base == 0 {
+        return Err("the BIOS's pixel mode is not one this substrate can paint");
+    }
+    if r > 24 || g > 24 || b > 24 {
+        return Err("the BIOS's pixel mode puts its colours where this substrate cannot reach");
+    }
+    Ok(Screen { width: w, height: h, base, pitch, shift: (r as u32, g as u32, b as u32) })
+}
+
+/// The BIOS's own 8 x 16 letters, 256 of them, copied by wake.s. Only kept when a pixel
+/// mode is on, so asked for only after `screen()` said yes.
+pub fn font(_proof: &Screen) -> &'static [u8; 4096] {
+    // SAFETY: wake.s copied 4096 bytes to 0x70000 before it set the mode a Screen proves.
+    unsafe { &*(0x70000 as *const [u8; 4096]) }
+}
+
+static mut BACK: [u32; MAX_W * MAX_H] = [0; MAX_W * MAX_H];
+static mut BACK_TAKEN: bool = false;
+
+/// The back buffer, where the picture is made before the screen sees it. Given out once.
+pub fn back() -> Option<&'static mut [u32]> {
+    // SAFETY: one processor, no interrupts: the flag makes this the only &mut ever made.
+    unsafe {
+        if *core::ptr::addr_of!(BACK_TAKEN) {
+            return None;
+        }
+        *core::ptr::addr_of_mut!(BACK_TAKEN) = true;
+        Some(&mut *core::ptr::addr_of_mut!(BACK))
+    }
+}
+
+/// Copies a finished picture to the screen, row by row.
+pub fn present(s: &Screen, back: &[u32]) {
+    for y in 0..s.height {
+        let row = &back[y * s.width..(y + 1) * s.width];
+        // SAFETY: inside the framebuffer the BIOS named: height rows of pitch bytes, each
+        // holding width 32-bit pixels, in the identity-mapped first four gigabytes.
+        let dst = (s.base as usize + y * s.pitch) as *mut u32;
+        for (x, &p) in row.iter().enumerate() {
+            unsafe { dst.add(x).write_volatile(p) }
+        }
+    }
+}
+
+// ---- disk: primary IDE master (ide0) via ATA PIO ----
+
+const ATA_DATA: u16 = 0x1F0;
+const ATA_SECCNT: u16 = 0x1F2;
+const ATA_LBA0: u16 = 0x1F3;
+const ATA_LBA1: u16 = 0x1F4;
+const ATA_LBA2: u16 = 0x1F5;
+const ATA_DEV: u16 = 0x1F6;
+const ATA_CMD: u16 = 0x1F7;
+const ATA_STAT: u16 = 0x1F7;
+const ATA_CTRL: u16 = 0x3F6;
+const ATA_ALTSTAT: u16 = 0x3F6;
+
+const ATA_BSY: u8 = 0x80;
+const ATA_DF: u8 = 0x20;
+const ATA_DRQ: u8 = 0x08;
+const ATA_ERR: u8 = 0x01;
+
+pub struct Disk {
+    pub sectors: u64,
+    pub lba48: bool,
+    model: [u8; 40],
+    model_len: usize,
+}
+
+impl Disk {
+    pub fn model(&self) -> &str {
+        core::str::from_utf8(&self.model[..self.model_len]).unwrap_or("ATA disk")
+    }
+}
+
+fn ata_delay() {
+    for _ in 0..4 {
+        let _ = inb(ATA_ALTSTAT);
+    }
+}
+
+fn ata_wait_not_busy() -> Result<u8, &'static str> {
+    for _ in 0..2_000_000u32 {
+        let st = inb(ATA_ALTSTAT);
+        if st & ATA_BSY == 0 {
+            return Ok(st);
+        }
+        core::hint::spin_loop();
+    }
+    Err("ATA drive timed out")
+}
+
+fn ata_wait_drq() -> Result<(), &'static str> {
+    for _ in 0..2_000_000u32 {
+        let st = inb(ATA_ALTSTAT);
+        if st & ATA_BSY != 0 {
+            core::hint::spin_loop();
+            continue;
+        }
+        if st & (ATA_ERR | ATA_DF) != 0 {
+            return Err("ATA drive reported an error");
+        }
+        if st & ATA_DRQ != 0 {
+            return Ok(());
+        }
+        core::hint::spin_loop();
+    }
+    Err("ATA drive timed out waiting for data")
+}
+
+/// Probes primary IDE master (ide0) with ATA IDENTIFY. Rejects floating buses, ATAPI
+/// drives, and tiny/unready devices without writing anything.
+pub fn disk() -> Result<Disk, &'static str> {
+    if inb(ATA_STAT) == 0xFF {
+        return Err("no primary IDE controller or drive");
+    }
+    outb(ATA_CTRL, 0x02); // nIEN = 1: polled PIO, no IRQ 14
+    ata_delay();
+    outb(ATA_DEV, 0xA0); // primary master
+    ata_delay();
+    outb(ATA_SECCNT, 0);
+    outb(ATA_LBA0, 0);
+    outb(ATA_LBA1, 0);
+    outb(ATA_LBA2, 0);
+    outb(ATA_CMD, 0xEC); // IDENTIFY DEVICE
+    ata_delay();
+
+    let st = inb(ATA_STAT);
+    if st == 0 || st == 0xFF {
+        return Err("no drive on primary IDE master (ide0)");
+    }
+    let st = ata_wait_not_busy()?;
+    if inb(ATA_LBA1) != 0 || inb(ATA_LBA2) != 0 {
+        return Err("primary IDE master is not an ATA hard disk");
+    }
+    if st & (ATA_ERR | ATA_DF) != 0 {
+        return Err("ATA IDENTIFY failed");
+    }
+    ata_wait_drq()?;
+
+    let mut id = [0u16; 256];
+    for w in &mut id {
+        *w = inw(ATA_DATA);
+    }
+    ata_delay();
+
+    let mut model = [b' '; 40];
+    for i in 0..20 {
+        let w = id[27 + i];
+        let hi = (w >> 8) as u8;
+        let lo = (w & 0xFF) as u8;
+        model[i * 2] = if (0x20..=0x7E).contains(&hi) { hi } else { b' ' };
+        model[i * 2 + 1] = if (0x20..=0x7E).contains(&lo) { lo } else { b' ' };
+    }
+    let mut model_len = 40;
+    while model_len > 0 && model[model_len - 1] == b' ' {
+        model_len -= 1;
+    }
+
+    let lba48 = (id[83] & (1 << 10)) != 0;
+    let sectors = if lba48 {
+        (id[100] as u64)
+            | ((id[101] as u64) << 16)
+            | ((id[102] as u64) << 32)
+            | ((id[103] as u64) << 48)
+    } else {
+        (id[60] as u64) | ((id[61] as u64) << 16)
+    };
+    if sectors < crate::store::MIN_DISK_SECTORS {
+        return Err("ATA disk reports too few sectors");
+    }
+    Ok(Disk { sectors, lba48, model, model_len })
+}
+
+impl crate::store::BlockDevice for Disk {
+    fn sectors(&self) -> u64 {
+        self.sectors
+    }
+
+    fn read_sector(&mut self, lba: u64, buf: &mut [u8; 512]) -> Result<(), &'static str> {
+        if lba >= self.sectors {
+            return Err("sector out of range");
+        }
+        ata_wait_not_busy()?;
+        if self.lba48 {
+            outb(ATA_DEV, 0x40);
+            ata_delay();
+            outb(ATA_SECCNT, 0);
+            outb(ATA_LBA0, (lba >> 24) as u8);
+            outb(ATA_LBA1, (lba >> 32) as u8);
+            outb(ATA_LBA2, (lba >> 40) as u8);
+            outb(ATA_SECCNT, 1);
+            outb(ATA_LBA0, lba as u8);
+            outb(ATA_LBA1, (lba >> 8) as u8);
+            outb(ATA_LBA2, (lba >> 16) as u8);
+            outb(ATA_CMD, 0x24); // READ SECTORS EXT
+        } else {
+            if lba >= (1 << 28) {
+                return Err("sector exceeds LBA28");
+            }
+            outb(ATA_DEV, 0xE0 | ((lba >> 24) as u8 & 0x0F));
+            ata_delay();
+            outb(ATA_SECCNT, 1);
+            outb(ATA_LBA0, lba as u8);
+            outb(ATA_LBA1, (lba >> 8) as u8);
+            outb(ATA_LBA2, (lba >> 16) as u8);
+            outb(ATA_CMD, 0x20); // READ SECTORS
+        }
+        ata_delay();
+        ata_wait_drq()?;
+        for i in 0..256 {
+            let w = inw(ATA_DATA);
+            buf[i * 2] = (w & 0xFF) as u8;
+            buf[i * 2 + 1] = (w >> 8) as u8;
+        }
+        ata_delay();
+        Ok(())
+    }
+
+    fn write_sector(&mut self, lba: u64, buf: &[u8; 512]) -> Result<(), &'static str> {
+        if lba >= self.sectors {
+            return Err("sector out of range");
+        }
+        ata_wait_not_busy()?;
+        if self.lba48 {
+            outb(ATA_DEV, 0x40);
+            ata_delay();
+            outb(ATA_SECCNT, 0);
+            outb(ATA_LBA0, (lba >> 24) as u8);
+            outb(ATA_LBA1, (lba >> 32) as u8);
+            outb(ATA_LBA2, (lba >> 40) as u8);
+            outb(ATA_SECCNT, 1);
+            outb(ATA_LBA0, lba as u8);
+            outb(ATA_LBA1, (lba >> 8) as u8);
+            outb(ATA_LBA2, (lba >> 16) as u8);
+            outb(ATA_CMD, 0x34); // WRITE SECTORS EXT
+        } else {
+            if lba >= (1 << 28) {
+                return Err("sector exceeds LBA28");
+            }
+            outb(ATA_DEV, 0xE0 | ((lba >> 24) as u8 & 0x0F));
+            ata_delay();
+            outb(ATA_SECCNT, 1);
+            outb(ATA_LBA0, lba as u8);
+            outb(ATA_LBA1, (lba >> 8) as u8);
+            outb(ATA_LBA2, (lba >> 16) as u8);
+            outb(ATA_CMD, 0x30); // WRITE SECTORS
+        }
+        ata_delay();
+        ata_wait_drq()?;
+        for i in 0..256 {
+            let w = u16::from_le_bytes([buf[i * 2], buf[i * 2 + 1]]);
+            outw(ATA_DATA, w);
+        }
+        ata_delay();
+        let st = ata_wait_not_busy()?;
+        if st & (ATA_ERR | ATA_DF) != 0 {
+            return Err("ATA write failed");
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), &'static str> {
+        ata_wait_not_busy()?;
+        outb(ATA_DEV, 0xE0);
+        ata_delay();
+        outb(ATA_CMD, if self.lba48 { 0xEA } else { 0xE7 }); // CACHE FLUSH EXT / CACHE FLUSH
+        ata_delay();
+        let st = ata_wait_not_busy()?;
+        if st & (ATA_ERR | ATA_DF) != 0 {
+            return Err("ATA cache flush failed");
+        }
+        Ok(())
+    }
 }
 
 // ---- witness: the serial line, COM1 ----
