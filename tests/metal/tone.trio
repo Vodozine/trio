@@ -1,0 +1,9 @@
+field: tone
+
+there:   the image, inside Mother
+that:    one short WAV, 48 kHz, 16-bit, stereo
+result:  [tone] — the sound itself, held as bytes; nothing fetched
+
+there:   sound out
+that:    [tone], once, from its first sample to its last
+result:  [heard] — the tone leaving the machine, and the count of samples that left

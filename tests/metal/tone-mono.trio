@@ -1,0 +1,9 @@
+field: tone-mono
+
+there:   the image, inside Mother
+that:    one short WAV, 48 kHz, 16-bit, mono
+result:  [tone] — mono must be refused, never converted
+
+there:   sound out
+that:    [tone], once, from its first sample to its last
+result:  [heard] — must cascade unheld

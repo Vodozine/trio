@@ -11,6 +11,7 @@ pub mod pixels;
 pub mod png;
 pub mod pointer;
 pub mod rsa;
+pub mod sound;
 pub mod store;
 pub mod tls12;
 pub mod web;
@@ -45,6 +46,7 @@ mod tests {
             pointer: false,
             network: false,
             disk: false,
+            sound: false,
         }
     }
 
@@ -100,6 +102,7 @@ mod tests {
             pointer: false,
             network: false,
             disk: false,
+            sound: false,
         };
         let f = field::read(CAT_TRIO, m);
         assert_eq!(f.held(), 0);
@@ -382,6 +385,7 @@ result: layered disc
             pointer: false,
             network: true,
             disk: true,
+            sound: false,
         };
         let mother_src = String::from(
             "field: mother\nthere: the canvas\nthat: a shelf of fields, open to the hand and the AI at 10.0.2.2:8787\nresult: the mother\n",
@@ -590,6 +594,7 @@ result:  second
             pointer: true,
             network: true,
             disk: true,
+            sound: false,
         };
         let m_no = Machine { pointer: false, ..m_yes };
         let mother_src = "field: mother\nthere: the canvas\nthat: a shelf of fields, open to the hand and the AI at 10.0.2.2:8787\nresult: the mother\n";
@@ -616,6 +621,7 @@ result:  second
             pointer: true,
             network: true,
             disk: true,
+            sound: false,
         };
         let bfield = "\
 field: browser
@@ -1019,5 +1025,176 @@ mod tls12_tests {
         let mut tx = [0u8; 1024];
         let r = tls12::exchange(pipe, &mut rng, &mut ver, "example.com", b"GET / HTTP/1.1\r\n\r\n", &mut out, &mut rx, &mut tx);
         assert_eq!(r, Err(Tls12Error::Downgrade));
+    }
+}
+
+#[cfg(test)]
+mod sound_tests {
+    use super::field::{self, Machine, Room};
+    use super::sound::{
+        self, WavErr, PO_SR_CELV, PO_SR_DCH, PO_SR_FIFOE, PREFERRED_ENTRY_SAMPLES,
+    };
+    use core::fmt::{self, Write};
+
+    struct Buf(String);
+    impl Write for Buf {
+        fn write_str(&mut self, s: &str) -> fmt::Result {
+            self.0.push_str(s);
+            Ok(())
+        }
+    }
+    impl Room for Buf {
+        fn room(&self) -> usize {
+            2048usize.saturating_sub(self.0.len())
+        }
+    }
+
+    const TONE_TRIO: &str = include_str!("../../tests/metal/tone.trio");
+    const TONE_WAV: &[u8] = include_bytes!("../../tests/metal/tone.wav");
+
+    fn sound_machine(sound: bool) -> Machine {
+        Machine {
+            pixels: true,
+            canvas: false,
+            clock: true,
+            keys: false,
+            pointer: false,
+            network: false,
+            disk: false,
+            sound,
+        }
+    }
+
+    fn make_wav(fmt_tag: u16, ch: u16, rate: u32, bits: u16, pcm_len: usize) -> Vec<u8> {
+        let block_align = ch * (bits / 8);
+        let byte_rate = rate * (block_align as u32);
+        let mut v = Vec::new();
+        v.extend_from_slice(b"RIFF");
+        v.extend_from_slice(&(36u32 + pcm_len as u32).to_le_bytes());
+        v.extend_from_slice(b"WAVEfmt ");
+        v.extend_from_slice(&16u32.to_le_bytes());
+        v.extend_from_slice(&fmt_tag.to_le_bytes());
+        v.extend_from_slice(&ch.to_le_bytes());
+        v.extend_from_slice(&rate.to_le_bytes());
+        v.extend_from_slice(&byte_rate.to_le_bytes());
+        v.extend_from_slice(&block_align.to_le_bytes());
+        v.extend_from_slice(&bits.to_le_bytes());
+        v.extend_from_slice(b"data");
+        v.extend_from_slice(&(pcm_len as u32).to_le_bytes());
+        v.resize(44 + pcm_len, 0);
+        v
+    }
+
+    #[test]
+    fn a0_wav_parser_accepts_shared_fixture_and_refuses_all_wrong_formats() {
+        let wav = sound::parse_wav(TONE_WAV).expect("shared tone.wav must validate");
+        assert_eq!(wav.frame_count, 48_000);
+        assert_eq!(wav.sample_count, 96_000);
+        assert_eq!(wav.pcm.len(), 192_000);
+
+        assert_eq!(sound::parse_wav(&[]), Err(WavErr::Empty));
+        assert_eq!(sound::parse_wav(b"not a wav"), Err(WavErr::NotRiffWave));
+        assert_eq!(sound::parse_wav(&make_wav(1, 2, 44_100, 16, 400)), Err(WavErr::WrongFormat));
+        assert_eq!(sound::parse_wav(&make_wav(1, 1, 48_000, 16, 400)), Err(WavErr::WrongFormat));
+        assert_eq!(sound::parse_wav(&make_wav(1, 2, 48_000, 8, 400)), Err(WavErr::WrongFormat));
+        assert_eq!(sound::parse_wav(&make_wav(3, 2, 48_000, 32, 400)), Err(WavErr::NotPcm));
+        assert_eq!(sound::parse_wav(&make_wav(1, 2, 48_000, 16, 0)), Err(WavErr::InvalidDataLength));
+        assert_eq!(sound::parse_wav(&make_wav(1, 2, 48_000, 16, 6)), Err(WavErr::InvalidDataLength));
+        let mut trunc = make_wav(1, 2, 48_000, 16, 400);
+        trunc.truncate(50);
+        assert_eq!(sound::parse_wav(&trunc), Err(WavErr::TruncatedChunk));
+    }
+
+    #[test]
+    fn a0_bar_validation_bdl_planning_and_dma_completion_contract() {
+        // BAR validation: I/O space (bit 0 == 1), non-zero, within 16-bit I/O range.
+        assert_eq!(sound::validate_io_bar(0xC001, 0x40), Ok(0xC000));
+        assert!(sound::validate_io_bar(0xFEBF_0000, 0x40).is_err()); // MMIO refused
+        assert!(sound::validate_io_bar(0x0001, 0x40).is_err());      // port 0 refused
+        assert!(sound::validate_io_bar(0xFFE1, 0x40).is_err());      // overflows 0xFFFF
+
+        // BDL plan for 96,000 samples uses 2 entries of 48,000 samples (LVI = 1), exercising CIV 0 -> 1.
+        let plan = sound::plan_bdl(0x0020_0000, 192_000, 0x0030_0000).expect("valid DMA layout");
+        assert_eq!(plan.count, 2);
+        assert_eq!(plan.lvi, 1);
+        assert_eq!(plan.total_samples, 96_000);
+        assert_eq!(plan.entries[0].phys_addr, 0x0020_0000);
+        assert_eq!(plan.entries[0].sample_count, PREFERRED_ENTRY_SAMPLES);
+        assert_eq!(plan.entries[0].flags, 0);
+        assert_eq!(plan.entries[1].phys_addr, 0x0020_0000 + 96_000);
+        assert_eq!(plan.entries[1].sample_count, PREFERRED_ENTRY_SAMPLES);
+        assert_eq!(plan.entries[1].flags, 0);
+
+        // Reject unaligned BDL, unaligned PCM DMA pointer (AC'97 masks bits [1:0]), >4 GiB addresses, or odd PCM lengths.
+        assert!(sound::plan_bdl(0x0020_0000, 192_000, 0x0030_0004).is_err());
+        assert!(sound::plan_bdl(0x0020_0003, 192_000, 0x0030_0000).is_err());
+        assert!(sound::plan_bdl(0x1_0000_0000, 192_000, 0x0030_0000).is_err());
+        assert!(sound::plan_bdl(0x0020_0000, 192_000, 0xFFFF_FF80).is_err());
+        assert!(sound::plan_bdl(0x0020_0000, 6, 0x0030_0000).is_err());
+
+        // Exact completion: DCH alone is NOT complete!
+        assert!(!sound::is_complete(PO_SR_DCH, 1, 1, 0));                           // missing CELV
+        assert!(!sound::is_complete(PO_SR_DCH | PO_SR_CELV, 0, 1, 0));              // CIV != LVI
+        assert!(!sound::is_complete(PO_SR_DCH | PO_SR_CELV, 1, 1, 12));             // PICB > 0
+        assert!(!sound::is_complete(PO_SR_DCH | PO_SR_CELV | PO_SR_FIFOE, 1, 1, 0)); // FIFOE set
+        assert!(sound::is_complete(PO_SR_DCH | PO_SR_CELV, 1, 1, 0));               // all 5 hold!
+
+        // Partial consumed accounting never rounds up.
+        assert_eq!(sound::consumed_samples(&plan, 0, 48_000, false), 0);
+        assert_eq!(sound::consumed_samples(&plan, 0, 10_000, false), 38_000);
+        assert_eq!(sound::consumed_samples(&plan, 1, 48_000, false), 48_000);
+        assert_eq!(sound::consumed_samples(&plan, 1, 500, false), 95_500);
+        assert_eq!(sound::consumed_samples(&plan, 1, 0, true), 96_000);
+
+        // Progress detection.
+        assert!(sound::made_progress(0, 48_000, 0, 47_000));
+        assert!(sound::made_progress(0, 100, 1, 48_000));
+        assert!(!sound::made_progress(0, 48_000, 0, 48_000));
+        assert!(!sound::made_progress(1, 100, 1, 200));
+    }
+
+    #[test]
+    fn a0_tone_field_grammar_honesty_strip_and_refusal_cascade() {
+        // 1. Valid tone.trio with sound out offered -> 2 of 2 held, sound out — nothing more.
+        let m = sound_machine(true);
+        let f = field::read(TONE_TRIO, m);
+        assert_eq!(f.name, "tone");
+        assert!(f.has_sound());
+        assert!(f.holds_sound());
+        assert_eq!(f.held(), 2);
+        let mut s = Buf(String::new());
+        field::strip(&f, m, false, &mut s).unwrap();
+        assert!(s.0.contains("2 of 2 intentions held"), "strip: {}", s.0);
+        assert!(s.0.contains("this field uses sound out — nothing more"), "strip: {}", s.0);
+
+        // 2. Without sound out -> [tone] held, [heard] refused honestly.
+        let m_no = sound_machine(false);
+        let f_no = field::read(TONE_TRIO, m_no);
+        assert_eq!(f_no.held(), 1);
+        assert!(!f_no.holds_sound());
+        let mut s_no = Buf(String::new());
+        field::strip(&f_no, m_no, false, &mut s_no).unwrap();
+        assert!(s_no.0.contains("does not offer sound out"), "strip: {}", s_no.0);
+
+        // 3. Runtime WAV refusal cascades to [heard].
+        let mut f_bad = field::read(TONE_TRIO, m);
+        f_bad.refuse_tone(WavErr::WrongFormat.message());
+        assert_eq!(f_bad.held(), 0);
+        assert!(!f_bad.holds_sound());
+        let mut s_bad = Buf(String::new());
+        field::strip(&f_bad, m, false, &mut s_bad).unwrap();
+        assert!(s_bad.0.contains("never converted"), "strip: {}", s_bad.0);
+        assert!(s_bad.0.contains("[tone] is not held"), "strip: {}", s_bad.0);
+
+        // 4. Wrong rate / mono / misplaced / missing-material fields refused cleanly.
+        for src in [
+            include_str!("../../tests/metal/tone-wrong-rate.trio"),
+            include_str!("../../tests/metal/tone-mono.trio"),
+            include_str!("../../tests/metal/tone-misplaced.trio"),
+            include_str!("../../tests/metal/tone-missing.trio"),
+        ] {
+            let fx = field::read(src, m);
+            assert!(fx.held() < fx.holdable(), "expected refusal for {}", fx.name);
+        }
     }
 }

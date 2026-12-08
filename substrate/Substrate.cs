@@ -507,6 +507,7 @@ namespace Trio
         private bool holdClock; private int clockMinutes; private Timer clockTimer;   // brace: minutes, in turn
         private bool holdUnkept; private FileSystemWatcher unkeptWatch; private bool holdRescued; private List<string> rescued;            // brace: the children of trio, while unkept
         private bool holdDayFace, holdAwake; private Timer metalTimer; private long metalShown = -1;   // metal: a clock and a timer on pixels
+        private bool holdMetalTone, holdMetalHeard; private MetalWav metalWav; private MetalPlayResult metalPlayResult;   // metal: a built-in tone on sound out
         private MatterSpec matterSpec;
         private Dictionary<Intention, Reading> wordReadings;
         private List<string[]> stateCopies = new List<string[]>();
@@ -605,7 +606,7 @@ namespace Trio
                 return;
             }
 
-            if (holdDayFace || holdAwake)
+            if (holdDayFace || holdAwake || holdMetalTone || holdMetalHeard)
             {
                 BuildMetal(main);
                 return;
@@ -664,6 +665,18 @@ namespace Trio
         {
             matterSpec = MatterSpec.Read(field);
             var days = Clause.ReadAll(field, Vocabulary.All());
+            bool anyToneFell = false;
+            foreach (var pair in days)
+            {
+                if (pair.Value.Held && pair.Value.Noun.Name == "tone")
+                {
+                    MetalWav wav; string wavWhy;
+                    if (!MetalSound.LoadFor(field, out wav, out wavWhy))
+                    { pair.Value.Why = "tone: " + wavWhy; anyToneFell = true; }
+                    else metalWav = wav;
+                }
+            }
+            if (anyToneFell) Clause.Cascade(days, field);
             wordReadings = days;
             var lanes = new SortedDictionary<int, string>();
             int stateKeepings = 0;
@@ -917,6 +930,10 @@ namespace Trio
                 case "face-seconds": break;                               // drawn per row, from its own words
                 case "face-minutes": break;
                 case "awake": holdAwake = true; break;                    // metal: the seconds since the machine woke
+                case "metal-tone": holdMetalTone = true; break;           // metal: a built-in WAV held in the image
+                case "metal-heard": holdMetalHeard = true; break;         // metal: the tone played once on sound out
+                case "tone-once": break;
+                case "tone-full": break;
                 case "state": break;                                     // keeping / copying: handled in Settle & Duplicate
                 default: throw new InvalidOperationException("Days declares a flag the substrate does not hold: " + flag);
             }
@@ -924,6 +941,17 @@ namespace Trio
 
         public string StatusText { get { return status == null ? "" : status.Text; } }
         public int UnheldCount { get { return unheld.Count; } }
+        public bool HasMetalSound { get { return holdMetalHeard && metalWav != null; } }
+
+        public MetalPlayResult PlayMetalTone()
+        {
+            if (!holdMetalHeard || metalWav == null || unheld.Count > 0)
+                return new MetalPlayResult { Ok = false, Why = "field does not hold a playable tone" };
+            metalPlayResult = MetalSound.Play(metalWav);
+            BuildStatus();
+            if (grid != null) grid.Invalidate();
+            return metalPlayResult;
+        }
 
         // ---- honesty strip ----
 
@@ -1009,8 +1037,11 @@ namespace Trio
                 if (anyNoNoun) sb.Append("  ·  " + Clause.HeldNouns(Vocabulary.All()));
             }
             if (MetalOnly())                                         // the exact list of hands a bare machine must offer
-                sb.Append("  ·  of all the machine offers, this field uses " + string.Join(" and ", MetalWords.Uses) + " — nothing more");
+                sb.Append("  ·  of all the machine offers, this field uses " + MetalWords.UsesLine(wordReadings.Values) + " — nothing more");
             else sb.Append("  ·  " + Machine.Line());                // the outermost place, said last
+            if (metalPlayResult != null)
+                sb.Append("  ·  consumed: " + metalPlayResult.ConsumedSamples + " samples of " + metalPlayResult.TotalSamples
+                    + (metalPlayResult.Ok ? "" : " (" + metalPlayResult.Why + ")"));
             status.Text = sb.ToString();
         }
 
@@ -1882,7 +1913,7 @@ namespace Trio
         // places it uses are known exactly, and the strip may say "nothing more".
         private bool MetalOnly()
         {
-            if (!(holdDayFace || holdAwake) || unheld.Count > 0 || outsideOnes.Count > 0 || wordReadings == null) return false;
+            if (!(holdDayFace || holdAwake || holdMetalTone || holdMetalHeard) || unheld.Count > 0 || outsideOnes.Count > 0 || wordReadings == null) return false;
             foreach (var it in field)
             {
                 Reading r;
@@ -1904,6 +1935,7 @@ namespace Trio
             {
                 Reading r;
                 if (!wordReadings.TryGetValue(it, out r) || !r.Held) continue;
+                if (r.Noun.Name != "face" && r.Noun.Name != "timer") continue;
                 var row = new MetalRow { Face = r.Noun.Name == "face" };
                 Match name = Regex.Match(it.Result, @"\[([\w-]+)\]");
                 row.Name = name.Success ? name.Groups[1].Value : "";
@@ -1936,14 +1968,19 @@ namespace Trio
             grid.Paint += MetalPaint;
             main.Controls.Add(grid);
             grid.BringToFront();
-            metalTimer = new Timer();
-            metalTimer.Interval = 100;
-            metalTimer.Tick += delegate {
-                long now = DateTime.Now.Ticks / TimeSpan.TicksPerSecond;
-                if (now != metalShown) { metalShown = now; grid.Invalidate(); }
-            };
-            metalTimer.Start();
-            FormClosed += delegate { metalTimer.Stop(); };
+            if (holdDayFace || holdAwake)
+            {
+                metalTimer = new Timer();
+                metalTimer.Interval = 100;
+                metalTimer.Tick += delegate {
+                    long now = DateTime.Now.Ticks / TimeSpan.TicksPerSecond;
+                    if (now != metalShown) { metalShown = now; grid.Invalidate(); }
+                };
+                metalTimer.Start();
+                FormClosed += delegate { metalTimer.Stop(); };
+            }
+            if (holdMetalHeard && metalWav != null)
+                Shown += delegate { PlayMetalTone(); };
         }
 
         private void MetalPaint(object sender, PaintEventArgs e)
@@ -1952,6 +1989,23 @@ namespace Trio
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             g.Clear(Color.Black);
             int w = grid.ClientSize.Width, h = grid.ClientSize.Height;
+            if (metalRows.Count == 0 && (holdMetalTone || holdMetalHeard))
+            {
+                string top = metalWav != null
+                    ? "tone: " + metalWav.SampleRate + " Hz, " + metalWav.BitsPerSample + "-bit, stereo (" + metalWav.SampleCount + " samples)"
+                    : "tone: not held";
+                string sub = metalPlayResult != null
+                    ? "consumed: " + metalPlayResult.ConsumedSamples + " samples of " + metalPlayResult.TotalSamples
+                        + (metalPlayResult.Ok ? " (" + metalPlayResult.ElapsedMs + " ms)" : " — " + metalPlayResult.Why)
+                    : (holdMetalHeard ? "ready on sound out" : "held as bytes");
+                using (var f1 = new Font("Consolas", Math.Max(14f, w / 42f), FontStyle.Bold))
+                using (var f2 = new Font("Consolas", Math.Max(12f, w / 56f), FontStyle.Regular))
+                {
+                    CenterText(g, top, f1, Color.FromArgb(235, 235, 240), new Rectangle(0, h / 2 - 42, w, 40));
+                    CenterText(g, sub, f2, Color.FromArgb(140, 140, 150), new Rectangle(0, h / 2 + 6, w, 34));
+                }
+                return;
+            }
             bool anyFace = metalRows.Exists(r => r.Face);
             var texts = new List<string>(); var fonts = new List<Font>(); var colours = new List<Color>();
             try
@@ -2486,6 +2540,7 @@ namespace Trio
                 Console.WriteLine("Trio — a substrate for .trio fields");
                 Console.WriteLine("  Trio.exe <field.trio>          open a field");
                 Console.WriteLine("  Trio.exe --check <field.trio>  settle without a window; print the honesty strip (exit 0 all held, 2 unheld)");
+                Console.WriteLine("  Trio.exe --play <field.trio>   settle and play a metal tone headlessly; print strip and consumed count");
                 Console.WriteLine("  Trio.exe --nouns               list every noun and required place held by this substrate");
                 Console.WriteLine("  Trio.exe --machine             list the places this machine offers");
                 return;
@@ -2506,11 +2561,12 @@ namespace Trio
                 return;
             }
             bool check = args.Length > 0 && args[0] == "--check";
-            if (check) args = args.Length > 1 ? new[] { args[1] } : new string[0];
+            bool play = args.Length > 0 && args[0] == "--play";
+            if (check || play) args = args.Length > 1 ? new[] { args[1] } : new string[0];
             string path = args.Length > 0 ? args[0] : Path.Combine(baseDir, "fields\\calendar.trio");
             if (!File.Exists(path))
             {
-                if (check)
+                if (check || play)
                 {
                     UseUtf8Console();
                     Console.Error.WriteLine("No field found at: " + path);
@@ -2525,10 +2581,10 @@ namespace Trio
             try
             {
                 path = Path.GetFullPath(path);
-                if (!check) Unkept.Field = path;
+                if (!check && !play) Unkept.Field = path;
                 var field = FieldParser.Parse(path);
                 var species = SpeciesHost.Read(field, path);
-                if (check)
+                if (check || play)
                 {
                     // Headless confession: settle the field, print the honesty strip, show no window.
                     UseUtf8Console();
@@ -2544,8 +2600,17 @@ namespace Trio
                     if (species != null) { Console.WriteLine(FieldParser.NameOf(field) + ": claimed whole by species " + species.Name); return; }
                     using (var form = new SubstrateForm(field))
                     {
+                        if (play && form.UnheldCount == 0 && form.HasMetalSound)
+                        {
+                            MetalPlayResult pr = form.PlayMetalTone();
+                            Console.WriteLine(FieldParser.NameOf(field) + ": " + form.StatusText);
+                            Console.WriteLine("consumed: " + pr.ConsumedSamples + " samples of " + pr.TotalSamples + " (" + pr.ElapsedMs + " ms)");
+                            if (!pr.Ok) Console.Error.WriteLine("play failed: " + pr.Why);
+                            Environment.ExitCode = pr.Ok ? 0 : 2;
+                            return;
+                        }
                         Console.WriteLine(FieldParser.NameOf(field) + ": " + form.StatusText);
-                        Environment.ExitCode = form.UnheldCount == 0 ? 0 : 2;
+                        Environment.ExitCode = (form.UnheldCount == 0 && !play) ? 0 : 2;
                     }
                     return;
                 }
@@ -2566,7 +2631,7 @@ namespace Trio
             catch (Exception ex)
             {
                 Environment.ExitCode = 1;
-                if (check)
+                if (check || play)
                 {
                     UseUtf8Console();
                     Console.Error.WriteLine("Could not open field: " + path + " — " + ex.Message);

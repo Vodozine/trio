@@ -1,0 +1,9 @@
+field: tone-wrong-rate
+
+there:   the image, inside Mother
+that:    one short WAV, 44100 Hz, 16-bit, stereo
+result:  [tone] — wrong sample rate, must be refused
+
+there:   sound out
+that:    [tone], once, from its first sample to its last
+result:  [heard] — must cascade unheld

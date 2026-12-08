@@ -21,6 +21,7 @@ mod png;
 mod pointer;
 mod roots;
 mod rsa;
+mod sound;
 mod store;
 mod tls;
 mod tls12;
@@ -63,6 +64,15 @@ fn loader_witness() {
 /// The field, built into the image: there is no disk to read it from.
 static FIELD: &str = include_str!(env!("TRIO_FIELD_PATH"));
 
+#[repr(C, align(8))]
+struct AlignedWav<const N: usize>([u8; N]);
+
+/// Built-in tone WAV when the field asks for one; empty for all other fields.
+/// 8-byte aligned so canonical 44-byte WAV headers leave PCM data 4-byte aligned for AC'97 DMA.
+static TONE_WAV_ALIGNED: AlignedWav<{ include_bytes!(concat!(env!("OUT_DIR"), "/tone.wav")).len() }> =
+    AlignedWav(*include_bytes!(concat!(env!("OUT_DIR"), "/tone.wav")));
+static TONE_WAV: &[u8] = &TONE_WAV_ALIGNED.0;
+
 const BRIGHT: u8 = 0x0F;
 const GREY: u8 = 0x07;
 const DIM: u8 = 0x08;
@@ -88,8 +98,9 @@ pub extern "C" fn kmain() -> ! {
         pointer: false,
         network: false,
         disk: false,
+        sound: false,
     };
-    // The wire and disk are only asked for when the field asks for them: a clock field boots as before.
+    // The wire, disk, and sound card are only asked for when the field asks for them.
     let probe_f = field::read(FIELD, machine);
     let mut wire = Err("this field asks for no network");
     if probe_f.has_browser() || probe_f.has_mother() {
@@ -103,6 +114,71 @@ pub extern "C" fn kmain() -> ! {
     }
     if probe_f.has_mother() {
         machine.pointer = hands::mouse();
+    }
+    if probe_f.has_sound() {
+        let cal = hands::calibrate();
+        let mut sound_dev = if cal {
+            hands::sound()
+        } else {
+            Err(hands::SoundErr::Failed("no clock to time sound out by"))
+        };
+        machine.sound = !matches!(&sound_dev, Err(hands::SoundErr::NotFound));
+        let mut f = field::read(FIELD, machine);
+        if let Err(hands::SoundErr::Failed(why)) = &sound_dev {
+            f.refuse_heard(why);
+            machine.sound = false;
+        }
+
+        let mut consumed: u32 = 0;
+        let mut total: u32 = 0;
+        let mut diag: Option<(u16, u8, u8, u16, u64)> = None;
+
+        match sound::parse_wav(TONE_WAV) {
+            Err(wav_err) => {
+                f.refuse_tone(wav_err.message());
+            }
+            Ok(wav) => {
+                total = wav.sample_count;
+                if f.holds_sound() {
+                    if let Ok(ref mut dev) = sound_dev {
+                        let outcome = dev.play(&wav);
+                        consumed = outcome.consumed;
+                        total = outcome.total;
+                        diag = Some((outcome.sr, outcome.civ, outcome.lvi, outcome.picb, outcome.elapsed_ms));
+                        if !outcome.ok {
+                            f.refuse_heard(outcome.reason.unwrap_or("sound out failed"));
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut said = Text::<2048>::new();
+        let _ = field::strip(&f, machine, witness, &mut said);
+        if pixels {
+            hands::clear(GREY);
+            face::strip(said.as_str(), if f.held() == f.holdable() && f.holdable() > 0 { GREY } else { DIM });
+        }
+        if witness {
+            hands::send("\r\ntrio-metal: ");
+            hands::send(if f.name.is_empty() { "a field with no name" } else { f.name });
+            hands::send(": ");
+            hands::send(said.as_str());
+            hands::send("\r\n");
+            let mut wline = Text::<160>::new();
+            let _ = write!(wline, "consumed: {} samples of {}\r\n", consumed, total);
+            if let Some((sr, civ, lvi, picb, ms)) = diag {
+                let _ = write!(
+                    wline,
+                    "ac97: sr={:#06x} civ={} lvi={} picb={} elapsed={}ms\r\n",
+                    sr, civ, lvi, picb, ms
+                );
+            }
+            hands::send(wline.as_str());
+        }
+        loop {
+            core::hint::spin_loop();
+        }
     }
     let mut f = field::read(FIELD, machine);
 

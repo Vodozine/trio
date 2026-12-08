@@ -1,5 +1,5 @@
 //! The hands: the only code that touches the machine. Every `unsafe` in trio-metal is in
-//! this file, and there are exactly twelve kinds of it:
+//! this file, and there are exactly thirteen kinds of it:
 //!   ports 0x70/0x71  — the clock chip (tick, calendar)
 //!   rdtsc            — the processor's cycle count, timed once against the clock chip (tick)
 //!   cpuid / rdrand   — hardware cryptographic entropy for TLS 1.3 (entropy)
@@ -7,7 +7,8 @@
 //!   ports 0x3D4/0x3D5 — the VGA text cursor (paint)
 //!   port  0x3F8..    — the serial line (witness; for us, not for the field)
 //!   memory 0xB8000   — the screen's text cells (paint), and the BIOS's note of the screen mode at 0x449
-//!   ports 0xCF8/0xCFC — PCI configuration space (bus): find the Intel e1000 and let it reach memory
+//!   ports 0xCF8/0xCFC — PCI configuration space (bus): find the Intel e1000 or AC'97 and let it reach memory
+//!   AC'97 BAR0/BAR1 + BDL — the sound card's mixer/bus-master I/O ports and static BDL/PCM DMA read (sound)
 //!   e1000 BAR0 + rings — the network card's registers and the fixed rings it reads and writes (wire)
 //!   stamp_pixels     — the one byte make-image.py set in the image: does the field ask for the canvas
 //!   memory 0x70000..0x71204 + the framebuffer — the BIOS's letters and pixel mode, kept there
@@ -1140,6 +1141,290 @@ impl crate::store::BlockDevice for Disk {
             return Err("ATA cache flush failed");
         }
         Ok(())
+    }
+}
+
+// ---- sound: Intel 82801AA AC'97 (8086:2415), polled, static BDL (no interrupts) ----
+
+#[repr(C, align(8))]
+struct BdlStorage([crate::sound::BdlEntry; crate::sound::MAX_BDL_ENTRIES]);
+
+static mut AC97_BDL: BdlStorage = BdlStorage([crate::sound::BdlEntry::ZERO; crate::sound::MAX_BDL_ENTRIES]);
+
+pub enum SoundErr {
+    NotFound,
+    Failed(&'static str),
+}
+
+pub struct SoundOut {
+    pub nabmbar: u16,
+}
+
+pub struct PlayOutcome {
+    pub ok: bool,
+    pub consumed: u32,
+    pub total: u32,
+    pub elapsed_ms: u64,
+    pub reason: Option<&'static str>,
+    pub sr: u16,
+    pub civ: u8,
+    pub lvi: u8,
+    pub picb: u16,
+}
+
+fn find_ac97() -> Result<(u16, u16), SoundErr> {
+    for bus in 0..=255u8 {
+        for dev in 0..32u8 {
+            for func in 0..8u8 {
+                let id = pci_read(bus, dev, func, 0x00);
+                if id & 0xFFFF == 0xFFFF {
+                    if func == 0 {
+                        break;
+                    }
+                    continue;
+                }
+                if id == crate::sound::AC97_PCI_ID {
+                    let bar0 = pci_read(bus, dev, func, 0x10);
+                    let bar1 = pci_read(bus, dev, func, 0x14);
+                    let nambar = crate::sound::validate_io_bar(bar0, 0x40).map_err(SoundErr::Failed)?;
+                    let nabmbar = crate::sound::validate_io_bar(bar1, 0x40).map_err(SoundErr::Failed)?;
+                    let cmd = pci_read(bus, dev, func, 0x04) & 0xFFFF;
+                    pci_write(bus, dev, func, 0x04, cmd | 0x0005); // I/O space + bus master
+                    return Ok((nambar, nabmbar));
+                }
+                if func == 0 && (pci_read(bus, dev, 0, 0x0C) >> 16) & 0x80 == 0 {
+                    break;
+                }
+            }
+        }
+    }
+    Err(SoundErr::NotFound)
+}
+
+fn ac97_reset_po_channel(nabmbar: u16) -> Result<(), &'static str> {
+    use crate::sound::{CHANNEL_RESET_DEADLINE_MS, NABM_PO_CR, NABM_PO_SR, PO_CR_RR, PO_SR_W1C_MASK};
+    outb(nabmbar + NABM_PO_CR, 0x00);
+    outb(nabmbar + NABM_PO_CR, PO_CR_RR);
+    let start = millis();
+    let mut spins: u32 = 0;
+    loop {
+        if (inb(nabmbar + NABM_PO_CR) & PO_CR_RR) == 0 {
+            outw(nabmbar + NABM_PO_SR, PO_SR_W1C_MASK);
+            return Ok(());
+        }
+        spins = spins.wrapping_add(1);
+        if millis().saturating_sub(start) > CHANNEL_RESET_DEADLINE_MS || spins > 50_000_000 {
+            return Err("sound out channel reset stuck");
+        }
+        core::hint::spin_loop();
+    }
+}
+
+/// Finds and initializes an Intel 82801AA AC'97 sound controller (8086:2415).
+pub fn sound() -> Result<SoundOut, SoundErr> {
+    use crate::sound::{
+        CODEC_WAKE_DEADLINE_MS, GLOB_CNT_COLD_RESET, GLOB_STA_PCR, NABM_GLOB_CNT, NABM_GLOB_STA,
+        NAM_MASTER_VOL, NAM_MUTE_BIT, NAM_PCM_OUT_VOL, NAM_RESET,
+    };
+    let (nambar, nabmbar) = find_ac97()?;
+
+    // 1. Cold reset the codec and wait boundedly for Primary Codec Ready (PCR).
+    outl(nabmbar + NABM_GLOB_CNT, GLOB_CNT_COLD_RESET);
+    let wake_start = millis();
+    let mut wake_ok = false;
+    let mut spins: u32 = 0;
+    loop {
+        if (inl(nabmbar + NABM_GLOB_STA) & GLOB_STA_PCR) != 0 {
+            wake_ok = true;
+            break;
+        }
+        spins = spins.wrapping_add(1);
+        if millis().saturating_sub(wake_start) > CODEC_WAKE_DEADLINE_MS || spins > 100_000_000 {
+            break;
+        }
+        core::hint::spin_loop();
+    }
+    if !wake_ok {
+        return Err(SoundErr::Failed("sound out codec did not wake"));
+    }
+
+    // 2. Mandatory PCM-Out channel reset + W1C status clear (do not trust PCR alone on QEMU).
+    ac97_reset_po_channel(nabmbar).map_err(SoundErr::Failed)?;
+
+    // 3. Reset mixer and unmute Master + PCM-Out at 0 dB; read back to confirm unmuted.
+    outw(nambar + NAM_RESET, 0x0000);
+    outw(nambar + NAM_MASTER_VOL, 0x0000);
+    outw(nambar + NAM_PCM_OUT_VOL, 0x0000);
+    let master_rb = inw(nambar + NAM_MASTER_VOL);
+    let pcm_rb = inw(nambar + NAM_PCM_OUT_VOL);
+    if (master_rb & NAM_MUTE_BIT) != 0 || (pcm_rb & NAM_MUTE_BIT) != 0 {
+        return Err(SoundErr::Failed("sound out mixer stayed muted"));
+    }
+
+    Ok(SoundOut { nabmbar })
+}
+
+impl SoundOut {
+    /// Plays a validated 48 kHz / 16-bit / stereo PCM WAV once through AC'97 bus-master DMA.
+    pub fn play(&mut self, wav: &crate::sound::Wav<'_>) -> PlayOutcome {
+        use crate::sound::{
+            self, NABM_PO_BDBAR, NABM_PO_CIV, NABM_PO_CR, NABM_PO_LVI, NABM_PO_PICB, NABM_PO_SR,
+            PO_CR_RPBM, PO_SR_DCH, PO_SR_FIFOE, PO_SR_W1C_MASK, STALL_DEADLINE_MS, TOTAL_MARGIN_MS,
+        };
+
+        let bdl_phys = (&raw const AC97_BDL) as u64;
+        let pcm_phys = wav.pcm.as_ptr() as u64;
+        let plan = match sound::plan_bdl(pcm_phys, wav.pcm.len(), bdl_phys) {
+            Ok(p) => p,
+            Err(why) => {
+                return PlayOutcome {
+                    ok: false,
+                    consumed: 0,
+                    total: wav.sample_count,
+                    elapsed_ms: 0,
+                    reason: Some(why),
+                    sr: 0,
+                    civ: 0,
+                    lvi: 0,
+                    picb: 0,
+                };
+            }
+        };
+
+        // SAFETY: single-threaded bare-metal kernel; AC'97 DMA is stopped before writing BDL.
+        unsafe {
+            AC97_BDL.0 = plan.entries;
+        }
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+
+        if let Err(why) = ac97_reset_po_channel(self.nabmbar) {
+            return PlayOutcome {
+                ok: false,
+                consumed: 0,
+                total: plan.total_samples,
+                elapsed_ms: 0,
+                reason: Some(why),
+                sr: inw(self.nabmbar + NABM_PO_SR),
+                civ: inb(self.nabmbar + NABM_PO_CIV),
+                lvi: plan.lvi,
+                picb: inw(self.nabmbar + NABM_PO_PICB),
+            };
+        }
+
+        outw(self.nabmbar + NABM_PO_SR, PO_SR_W1C_MASK);
+        outl(self.nabmbar + NABM_PO_BDBAR, bdl_phys as u32);
+        outb(self.nabmbar + NABM_PO_LVI, plan.lvi);
+
+        let start_ms = millis();
+        let mut last_progress_ms = start_ms;
+        let total_deadline = sound::expected_duration_ms(wav.frame_count) + TOTAL_MARGIN_MS;
+
+        // Start bus-master DMA (polling, no interrupts).
+        outb(self.nabmbar + NABM_PO_CR, PO_CR_RPBM);
+
+        let mut initialized = false;
+        let mut prev_civ: u8 = 0;
+        let mut prev_picb: u16 = 0;
+
+        loop {
+            let sr = inw(self.nabmbar + NABM_PO_SR);
+            let civ = inb(self.nabmbar + NABM_PO_CIV);
+            let picb = inw(self.nabmbar + NABM_PO_PICB);
+            let now = millis();
+
+            if (sr & PO_SR_FIFOE) != 0 {
+                let _ = ac97_reset_po_channel(self.nabmbar);
+                let consumed = sound::consumed_samples(&plan, civ, picb, false);
+                return PlayOutcome {
+                    ok: false,
+                    consumed,
+                    total: plan.total_samples,
+                    elapsed_ms: now.saturating_sub(start_ms),
+                    reason: Some("sound out FIFO error"),
+                    sr,
+                    civ,
+                    lvi: plan.lvi,
+                    picb,
+                };
+            }
+
+            if (sr & PO_SR_DCH) != 0 {
+                if sound::is_complete(sr, civ, plan.lvi, picb) {
+                    outb(self.nabmbar + NABM_PO_CR, 0x00);
+                    return PlayOutcome {
+                        ok: true,
+                        consumed: plan.total_samples,
+                        total: plan.total_samples,
+                        elapsed_ms: now.saturating_sub(start_ms),
+                        reason: None,
+                        sr,
+                        civ,
+                        lvi: plan.lvi,
+                        picb,
+                    };
+                }
+                let _ = ac97_reset_po_channel(self.nabmbar);
+                let consumed = sound::consumed_samples(&plan, civ, picb, false);
+                return PlayOutcome {
+                    ok: false,
+                    consumed,
+                    total: plan.total_samples,
+                    elapsed_ms: now.saturating_sub(start_ms),
+                    reason: Some("sound out halted early"),
+                    sr,
+                    civ,
+                    lvi: plan.lvi,
+                    picb,
+                };
+            }
+
+            if !initialized {
+                if picb > 0 || civ > 0 {
+                    initialized = true;
+                    prev_civ = civ;
+                    prev_picb = picb;
+                    last_progress_ms = now;
+                }
+            } else if sound::made_progress(prev_civ, prev_picb, civ, picb) {
+                prev_civ = civ;
+                prev_picb = picb;
+                last_progress_ms = now;
+            }
+
+            if now.saturating_sub(last_progress_ms) > STALL_DEADLINE_MS {
+                let _ = ac97_reset_po_channel(self.nabmbar);
+                let consumed = sound::consumed_samples(&plan, civ, picb, false);
+                return PlayOutcome {
+                    ok: false,
+                    consumed,
+                    total: plan.total_samples,
+                    elapsed_ms: now.saturating_sub(start_ms),
+                    reason: Some("sound out stalled"),
+                    sr,
+                    civ,
+                    lvi: plan.lvi,
+                    picb,
+                };
+            }
+
+            if now.saturating_sub(start_ms) > total_deadline {
+                let _ = ac97_reset_po_channel(self.nabmbar);
+                let consumed = sound::consumed_samples(&plan, civ, picb, false);
+                return PlayOutcome {
+                    ok: false,
+                    consumed,
+                    total: plan.total_samples,
+                    elapsed_ms: now.saturating_sub(start_ms),
+                    reason: Some("sound out timed out"),
+                    sr,
+                    civ,
+                    lvi: plan.lvi,
+                    picb,
+                };
+            }
+
+            core::hint::spin_loop();
+        }
     }
 }
 

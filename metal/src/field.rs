@@ -35,6 +35,7 @@ pub struct Machine {
     pub pointer: bool,
     pub network: bool,
     pub disk: bool,
+    pub sound: bool,
 }
 
 /// Canvas hundredths stored in milli-hundredths: 100.000 = 100_000.
@@ -104,6 +105,8 @@ pub enum Noun<'a> {
     Shape(Shape),
     Mother { ai: &'a str },
     ChildField { name: &'a str },
+    Tone,
+    Heard { material: &'a str },
 }
 
 impl<'a> Noun<'a> {
@@ -126,7 +129,13 @@ impl<'a> Noun<'a> {
             },
             Noun::Mother { .. } => "the mother",
             Noun::ChildField { .. } => "child field",
+            Noun::Tone => "tone",
+            Noun::Heard { .. } => "heard",
         }
+    }
+
+    pub fn is_sound(self) -> bool {
+        matches!(self, Noun::Tone | Noun::Heard { .. })
     }
 
     pub fn is_browser(self) -> bool {
@@ -162,6 +171,8 @@ impl<'a> Noun<'a> {
             Noun::Shape(_) => "explicit above ordering is not held by this bare substrate",
             Noun::Mother { .. } => "the mother stands on the canvas",
             Noun::ChildField { .. } => "a child field stands on the left half or the right half",
+            Noun::Tone => "a built-in tone stands only in the image, inside Mother",
+            Noun::Heard { .. } => "a tone plays only on sound out",
         }
     }
 }
@@ -179,6 +190,8 @@ pub enum Place<'a> {
     Canvas,
     LeftHalf,
     RightHalf,
+    Image,
+    SoundOut,
 }
 
 #[derive(Clone, Copy)]
@@ -197,7 +210,9 @@ pub enum Why<'a> {
     Place(Noun<'a>),
     NotOffered(Noun<'a>, &'static str),
     Ref(Noun<'a>, RefWhy, &'a str),
+    MaterialRef(Noun<'a>, RefWhy, &'a str),
     StoreRefused(&'static str),
+    SoundRefused(Noun<'a>, &'static str),
     TooLong,
 }
 
@@ -215,7 +230,15 @@ impl fmt::Display for Why<'_> {
                 RefWhy::NotShown => write!(f, "{}: its place [{}] is not the right kind of intention", n.name(), x),
                 RefWhy::NotHeld => write!(f, "{}: its place [{}] is not held", n.name(), x),
             },
+            Why::MaterialRef(n, why, x) => match why {
+                RefWhy::Nobody => write!(f, "{}: its material [{}] is named by no intention", n.name(), x),
+                RefWhy::Twice => write!(f, "{}: its material [{}] is named twice", n.name(), x),
+                RefWhy::Itself => write!(f, "{}: its material [{}] is itself", n.name(), x),
+                RefWhy::NotShown => write!(f, "{}: its material [{}] is not a tone", n.name(), x),
+                RefWhy::NotHeld => write!(f, "{}: its material [{}] is not held", n.name(), x),
+            },
             Why::StoreRefused(reason) => write!(f, "the store: {}", reason),
+            Why::SoundRefused(n, reason) => write!(f, "{}: {}", n.name(), reason),
             Why::TooLong => write!(f, "more than this hand can read at once"),
         }
     }
@@ -328,6 +351,36 @@ impl<'a> Field<'a> {
         self.intentions()
             .iter()
             .any(|i| i.held() && i.noun.map_or(false, Noun::is_workspace))
+    }
+    pub fn has_sound(&self) -> bool {
+        self.intentions()
+            .iter()
+            .any(|i| i.noun.map_or(false, Noun::is_sound))
+    }
+    pub fn holds_sound(&self) -> bool {
+        self.intentions()
+            .iter()
+            .any(|i| i.held() && matches!(i.noun, Some(Noun::Heard { .. })))
+    }
+    /// Marks any held Tone intention unheld with a concrete WAV refusal reason and cascades
+    /// so dependent Heard intentions fall with it.
+    pub fn refuse_tone(&mut self, reason: &'static str) {
+        for it in &mut self.all[..self.count] {
+            if it.held() && matches!(it.noun, Some(Noun::Tone)) {
+                it.why = Some(Why::SoundRefused(Noun::Tone, reason));
+            }
+        }
+        cascade(self);
+    }
+    /// Marks any held Heard intention unheld with a concrete hardware/playback failure reason.
+    pub fn refuse_heard(&mut self, reason: &'static str) {
+        for it in &mut self.all[..self.count] {
+            if it.held() {
+                if let Some(n @ Noun::Heard { .. }) = it.noun {
+                    it.why = Some(Why::SoundRefused(n, reason));
+                }
+            }
+        }
     }
     pub fn child_on(&self, left: bool) -> Option<&'a str> {
         let want = if left { Place::LeftHalf } else { Place::RightHalf };
@@ -467,6 +520,8 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
             Noun::Timer
         } else if let Some(n) = browser_noun(p, it) {
             n
+        } else if let Some(n) = sound_noun(p, it) {
+            n
         } else {
             if it.why.is_none() {
                 it.why = Some(Why::NoNoun(p[0]));
@@ -533,7 +588,62 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
                 it.why = Some(Why::NotOffered(noun, "a disk"));
             }
         }
+        Noun::Tone => {}
+        Noun::Heard { .. } => {
+            if !m.sound {
+                it.why = Some(Why::NotOffered(noun, "sound out"));
+            }
+        }
     }
+}
+
+/// Built-in sound nouns (harbour rule 9 / METAL-SOUND-HANDS.md), matching substrate/Metal.cs.
+fn sound_noun<'a>(p: &[&'a str], it: &mut Intention<'a>) -> Option<Noun<'a>> {
+    if same(p[0], "one short wav") {
+        if p.len() == 4
+            && (same(p[1], "48 khz") || same(p[1], "48000 hz"))
+            && same(p[2], "16-bit")
+            && same(p[3], "stereo")
+        {
+            return Some(Noun::Tone);
+        }
+        it.noun = Some(Noun::Tone);
+        it.why = Some(Why::SoundRefused(
+            Noun::Tone,
+            "only 48 kHz, 16-bit, stereo PCM is held; never converted",
+        ));
+        return None;
+    }
+
+    if let Some(mat) = bracket_after(p[0], "[") {
+        let mut seen_once = false;
+        let mut seen_full = false;
+        let stub = Noun::Heard { material: mat };
+        for piece in &p[1..] {
+            if same(piece, "once") {
+                if seen_once {
+                    it.noun = Some(stub);
+                    it.why = Some(Why::Unread(stub, piece, true));
+                    return None;
+                }
+                seen_once = true;
+            } else if same(piece, "from its first sample to its last") {
+                if seen_full {
+                    it.noun = Some(stub);
+                    it.why = Some(Why::Unread(stub, piece, true));
+                    return None;
+                }
+                seen_full = true;
+            } else {
+                it.noun = Some(stub);
+                it.why = Some(Why::Unread(stub, piece, false));
+                return None;
+            }
+        }
+        return Some(stub);
+    }
+
+    None
 }
 
 /// The time of day, read across the whole that: Some(seconds shown) when it is one.
@@ -707,10 +817,22 @@ fn place_for<'a>(noun: Noun<'a>, there: &'a str) -> Option<Place<'a>> {
                 None
             }
         }
+        Noun::Tone => {
+            if same(t, "the image, inside mother") {
+                Some(Place::Image)
+            } else {
+                None
+            }
+        }
+        Noun::Heard { .. } => {
+            if same(t, "sound out") {
+                Some(Place::SoundOut)
+            } else {
+                None
+            }
+        }
     }
 }
-
-// ---- workspace child clause: the field <name> ----
 
 fn child_field_noun<'a>(clause: &'a str, it: &mut Intention<'a>) -> Option<Noun<'a>> {
     let s = clause.trim().trim_end_matches('.').trim();
@@ -1162,18 +1284,24 @@ fn cascade(f: &mut Field<'_>) {
             if !it.held() {
                 continue;
             }
-            let (x, expect_kind) = match it.place {
-                Place::Under(x) => (x, 0u8),
-                Place::Beside(x) => (x, 1u8),
-                Place::Inside(x) => (x, 2u8),
-                Place::Beneath(x) => (x, 2u8),
-                Place::Middle
-                | Place::AboveLeft
-                | Place::Border
-                | Place::Remain
-                | Place::Canvas
-                | Place::LeftHalf
-                | Place::RightHalf => continue,
+            let (x, expect_kind, is_material) = match (it.place, it.noun) {
+                (Place::Under(x), _) => (x, 0u8, false),
+                (Place::Beside(x), _) => (x, 1u8, false),
+                (Place::Inside(x), _) => (x, 2u8, false),
+                (Place::Beneath(x), _) => (x, 2u8, false),
+                (_, Some(Noun::Heard { material })) => (material, 4u8, true),
+                (
+                    Place::Middle
+                    | Place::AboveLeft
+                    | Place::Border
+                    | Place::Remain
+                    | Place::Canvas
+                    | Place::LeftHalf
+                    | Place::RightHalf
+                    | Place::Image
+                    | Place::SoundOut,
+                    _,
+                ) => continue,
             };
             let mut named = 0;
             let mut target = 0;
@@ -1188,6 +1316,7 @@ fn cascade(f: &mut Field<'_>) {
                     (0, Some(Noun::Face { .. }) | Some(Noun::Timer)) => true,
                     (1, Some(Noun::Trail)) => true,
                     (2, Some(Noun::Page)) => true,
+                    (4, Some(Noun::Tone)) => true,
                     _ => false,
                 }
             } else {
@@ -1207,7 +1336,11 @@ fn cascade(f: &mut Field<'_>) {
                 None
             };
             if let Some(w) = why {
-                f.all[i].why = Some(Why::Ref(it.noun.unwrap(), w, x));
+                f.all[i].why = Some(if is_material {
+                    Why::MaterialRef(it.noun.unwrap(), w, x)
+                } else {
+                    Why::Ref(it.noun.unwrap(), w, x)
+                });
                 changed = true;
             }
         }
@@ -1343,9 +1476,25 @@ pub fn strip(f: &Field<'_>, m: Machine, witness: bool, out: &mut impl Room) -> f
     if f.overflow {
         write!(out, "  ·  more than {} intentions: the rest were not read", MAX)?;
     }
-    let clock_only = !f.has_browser() && !f.has_picture() && !f.has_mother() && !f.has_workspace() && f.count > 0 && f.held() == f.count;
+    let clock_only = !f.has_browser()
+        && !f.has_picture()
+        && !f.has_mother()
+        && !f.has_workspace()
+        && !f.has_sound()
+        && f.count > 0
+        && f.held() == f.count;
     if clock_only {
         write!(out, "  ·  of all the machine offers, this field uses pixels and a clock — nothing more")?;
+    } else if f.has_sound() {
+        if f.count > 0 && f.held() == f.count {
+            write!(out, "  ·  of all the machine offers, this field uses sound out — nothing more")?;
+        } else {
+            write!(
+                out,
+                "  ·  machine offers: {}",
+                if m.sound { "sound out" } else { "no sound out" }
+            )?;
+        }
     } else if f.has_workspace() {
         if f.count > 0 && f.held() == f.count {
             write!(out, "  ·  workspace holds {} side-by-side field(s) from disk", f.held())?;
