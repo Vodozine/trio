@@ -24,9 +24,21 @@ HTTPS honestly closed as `[no-tls]` until TLS 1.3 is added).
 
 **How trio was made.** Designed by Vodozine, co-authored with AI.
 
-**Want to help?** Read [CONTRIBUTING.md](CONTRIBUTING.md): it explains the loop we
-work by (field first, read the confession, add only what it asks for, prove the
-result) and how the harvester points you at what to do next.
+## Help wanted
+
+Trio is open to contributors — whether you want to write fields, add runtime proofs,
+clean up existing species, or build a new substrate.
+
+- **Start here:** read [CONTRIBUTING.md](CONTRIBUTING.md) for the working loop
+  (field first, read the confession, add only what it asks for, prove the result)
+  and run `Trio.exe --harvest fields` to see every open gap and unproven result.
+- **Starter tasks:** browse [`good first issue`](https://github.com/Vodozine/trio/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+  (including no-code field writing and runtime proofs) and
+  [`help wanted`](https://github.com/Vodozine/trio/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
+  (a third substrate such as Linux/Raspberry Pi/web, TLS 1.3 on bare metal, and
+  migrating the remaining keyword-chain species).
+- **Questions and design talk:** open a thread in
+  [GitHub Discussions](https://github.com/Vodozine/trio/discussions).
 
 This folder is the first living test:
 
