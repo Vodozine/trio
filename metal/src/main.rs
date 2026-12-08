@@ -19,7 +19,9 @@ mod net;
 mod pixels;
 mod png;
 mod pointer;
+mod roots;
 mod store;
+mod tls;
 mod web;
 
 use core::fmt::{self, Write};

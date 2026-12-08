@@ -93,7 +93,7 @@ try:
     check("VM 108: e1000 link up", wait_for("wire: Intel e1000 bc:24:11:1e:63:0e link up", 30))
     check("VM 108: LAN lease", wait_for("wire: lease 192.168.", 40))
     check("VM 108: 6 of 6 intentions held", "6 of 6 intentions held" in text())
-    check("VM 108: boot https refused by name [no-tls]", wait_for("nav[boot 1/1]: https://example.com -> border closed [no-tls]", 20))
+    check("VM 108: boot https crosses in TLS 1.3 (Stage 3, needs cpu=host)", wait_for("nav[boot 1/1]: https://example.com -> HTTP 200", 60))
 
     go("example.com")
     check("VM 108: http://example.com crosses (router DNS + TCP + HTTP)", wait_for("nav[go 2/2]: http://example.com -> HTTP 200", 40))

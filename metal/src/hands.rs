@@ -1,7 +1,8 @@
 //! The hands: the only code that touches the machine. Every `unsafe` in trio-metal is in
-//! this file, and there are exactly eleven kinds of it:
-//!   ports 0x70/0x71  — the clock chip (tick)
+//! this file, and there are exactly twelve kinds of it:
+//!   ports 0x70/0x71  — the clock chip (tick, calendar)
 //!   rdtsc            — the processor's cycle count, timed once against the clock chip (tick)
+//!   cpuid / rdrand   — hardware cryptographic entropy for TLS 1.3 (entropy)
 //!   ports 0x60/0x64  — the PS/2 keyboard & mouse controller (keys, pointer)
 //!   ports 0x3D4/0x3D5 — the VGA text cursor (paint)
 //!   port  0x3F8..    — the serial line (witness; for us, not for the field)
@@ -124,6 +125,72 @@ fn from_bcd(v: u8) -> Option<u8> {
     } else {
         Some((v >> 4) * 10 + (v & 0x0F))
     }
+}
+
+/// Converts a UTC civil date + time (year >= 1970) to seconds since 1970-01-01T00:00:00Z.
+/// Pure integer Howard Hinnant algorithm; returns None for out-of-range fields.
+pub fn civil_to_unix(year: i32, month: u8, day: u8, h: u8, m: u8, s: u8) -> Option<u64> {
+    if year < 1970 || !(1..=12).contains(&month) || !(1..=31).contains(&day) || h > 23 || m > 59 || s > 59 {
+        return None;
+    }
+    let y = year - if month <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u32;
+    let mp = if month > 2 { month - 3 } else { month + 9 } as u32;
+    let doy = (153 * mp + 2) / 5 + (day as u32) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = (era as i64) * 146_097 + (doe as i64) - 719_468;
+    if days < 0 {
+        return None;
+    }
+    Some((days as u64) * 86_400 + (h as u64) * 3600 + (m as u64) * 60 + (s as u64))
+}
+
+/// The UTC wall clock in Unix seconds from the CMOS RTC (for X.509 certificate validity),
+/// or None when no sensible clock answers. Read twice until both readings agree.
+pub fn unix_time() -> Option<u64> {
+    for _ in 0..16 {
+        if !settled() {
+            return None;
+        }
+        let a = (
+            cmos(0x00),
+            cmos(0x02),
+            cmos(0x04),
+            cmos(0x07),
+            cmos(0x08),
+            cmos(0x09),
+            cmos(0x32),
+            cmos(0x0B),
+        );
+        if !settled() {
+            return None;
+        }
+        let b = (
+            cmos(0x00),
+            cmos(0x02),
+            cmos(0x04),
+            cmos(0x07),
+            cmos(0x08),
+            cmos(0x09),
+            cmos(0x32),
+            cmos(0x0B),
+        );
+        if a == b {
+            let (s, m, h, day, month, year, cent, status) = a;
+            let t = decode((s, m, h, status))?;
+            let bcd = status & 0x04 == 0;
+            let (day, month, year) = if bcd {
+                (from_bcd(day)?, from_bcd(month)?, from_bcd(year)?)
+            } else {
+                (day, month, year)
+            };
+            let century = if bcd { from_bcd(cent).filter(|&c| (19..=21).contains(&c)).unwrap_or(20) } else if (19..=21).contains(&cent) { cent } else { 20 };
+            let full_year = (century as i32) * 100 + (year as i32);
+            return civil_to_unix(full_year, month, day, t.h, t.m, t.s);
+        }
+    }
+    None
 }
 
 // ---- keys & pointer: the PS/2 i8042 controller (polled, no IRQ, unified demux) ----
@@ -360,6 +427,55 @@ pub fn millis() -> u64 {
 /// A seed for the network stack's choices (ports, transaction ids): the cycle count.
 pub fn seed() -> u64 {
     rdtsc()
+}
+
+// ---- entropy: CPUID + RDRAND (cryptographic randomness for TLS 1.3) ----
+
+/// True when the processor advertises hardware RDRAND (CPUID leaf 1, ECX bit 30).
+pub fn has_entropy() -> bool {
+    let ecx: u32;
+    // SAFETY: CPUID leaf 1 only queries processor feature bits; rbx is preserved manually
+    // because LLVM reserves rbx on x86_64.
+    unsafe {
+        asm!(
+            "mov {tmp}, rbx",
+            "cpuid",
+            "mov rbx, {tmp}",
+            tmp = out(reg) _,
+            inout("eax") 1u32 => _,
+            out("ecx") ecx,
+            out("edx") _,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    (ecx & (1 << 30)) != 0
+}
+
+/// Reads one 64-bit hardware random word from RDRAND (up to 10 retries per Intel SDM).
+/// Returns None if the CPU does not offer RDRAND or if hardware entropy fails to settle.
+pub fn rdrand_u64() -> Option<u64> {
+    if !has_entropy() {
+        return None;
+    }
+    for _ in 0..10 {
+        let mut val: u64;
+        let ok: u8;
+        // SAFETY: guarded by CPUID leaf 1 ECX bit 30 check above.
+        unsafe {
+            asm!(
+                "rdrand {val}",
+                "setc {ok}",
+                val = out(reg) val,
+                ok = out(reg_byte) ok,
+                options(nomem, nostack),
+            );
+        }
+        if ok != 0 {
+            return Some(val);
+        }
+        core::hint::spin_loop();
+    }
+    None
 }
 
 // ---- bus: PCI configuration space ----

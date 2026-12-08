@@ -1,5 +1,6 @@
 //! The cross hand: smoltcp over the e1000 wire. It asks the local link for a lease (DHCPv4),
-//! answers ping, looks names up (DNS) and carries one plain HTTP exchange at a time over TCP.
+//! answers ping, looks names up (DNS) and carries one HTTP exchange at a time over TCP,
+//! in the clear for http:// and inside TLS 1.3 (tls.rs) for https://.
 //! Pure safe `no_std` Rust: the card itself is in hands.rs, the HTTP words in http.rs.
 
 use core::fmt;
@@ -11,6 +12,7 @@ use smoltcp::time::Instant;
 use smoltcp::wire::{DnsQueryType, EthernetAddress, IpAddress, IpCidr, Ipv4Address, Ipv4Cidr};
 
 use crate::hands::{self, Wire, FRAME};
+use crate::tls::{self, TlsFault, TLS_RX, TLS_TX};
 
 /// How long the local link gets to answer DHCP before the border says so.
 pub const LEASE_WAIT_MS: u64 = 20_000;
@@ -88,11 +90,20 @@ pub struct Store<'s> {
     queries: [Option<dns::DnsQuery>; 1],
     rx: [u8; TCP_RX],
     tx: [u8; TCP_TX],
+    tls_rx: [u8; TLS_RX],
+    tls_tx: [u8; TLS_TX],
 }
 
 impl Store<'_> {
     pub fn new() -> Self {
-        Store { sockets: [SocketStorage::EMPTY; 3], queries: [None], rx: [0; TCP_RX], tx: [0; TCP_TX] }
+        Store {
+            sockets: [SocketStorage::EMPTY; 3],
+            queries: [None],
+            rx: [0; TCP_RX],
+            tx: [0; TCP_TX],
+            tls_rx: [0; TLS_RX],
+            tls_tx: [0; TLS_TX],
+        }
     }
 }
 
@@ -103,6 +114,8 @@ pub enum Closed {
     DnsFailed,
     Unreachable,
     Timeout,
+    /// The TLS 1.3 crossing could not be held; nothing was read in the clear.
+    Tls(TlsFault),
 }
 
 impl Closed {
@@ -112,6 +125,7 @@ impl Closed {
             Closed::DnsFailed => "dns-failed",
             Closed::Unreachable => "unreachable",
             Closed::Timeout => "timeout",
+            Closed::Tls(f) => f.tag(),
         }
     }
     pub fn why(self) -> &'static str {
@@ -120,6 +134,7 @@ impl Closed {
             Closed::DnsFailed => "the host could not be resolved",
             Closed::Unreachable => "the host refused or never answered the connection",
             Closed::Timeout => "the remote went quiet before the document was complete",
+            Closed::Tls(f) => f.why(),
         }
     }
 }
@@ -143,6 +158,8 @@ pub struct Net<'s> {
     tcp: SocketHandle,
     started: u64,
     port: u16,
+    tls_rx: &'s mut [u8],
+    tls_tx: &'s mut [u8],
     pub lease: Lease,
 }
 
@@ -157,13 +174,25 @@ impl<'s> Net<'s> {
         let seed = hands::seed();
         config.random_seed = seed;
         let iface = Interface::new(config, &mut card, now());
-        let Store { sockets, queries, rx, tx } = store;
+        let Store { sockets, queries, rx, tx, tls_rx, tls_tx } = store;
         let mut sockets = SocketSet::new(&mut sockets[..]);
         let dhcp = sockets.add(dhcpv4::Socket::new());
         let dns = sockets.add(dns::Socket::new(&[], &mut queries[..]));
         let tcp = sockets.add(tcp::Socket::new(tcp::SocketBuffer::new(&mut rx[..]), tcp::SocketBuffer::new(&mut tx[..])));
         let port = 49152 + (seed % 8192) as u16;
-        Net { card, iface, sockets, dhcp, dns, tcp, started: hands::millis(), port, lease: Lease::Asking }
+        Net {
+            card,
+            iface,
+            sockets,
+            dhcp,
+            dns,
+            tcp,
+            started: hands::millis(),
+            port,
+            tls_rx: &mut tls_rx[..],
+            tls_tx: &mut tls_tx[..],
+            lease: Lease::Asking,
+        }
     }
 
     /// Looks `host` up (a dotted address needs no lookup).
@@ -206,23 +235,36 @@ impl<'s> Net<'s> {
     /// One exchange: connects to host:port, sends `request`, and reads the reply into `out`
     /// until the remote closes (the request asks it to). Keys wait while the wire works.
     pub fn fetch(&mut self, host: &str, port: u16, request: &[u8], out: &mut [u8]) -> Result<Got, Closed> {
+        self.cross(host, port, false, request, out)
+    }
+
+    /// One exchange, in the clear (`tls` false) or inside TLS 1.3 (`tls` true). An https://
+    /// address is never quietly carried in the clear: if TLS cannot be held, the border closes.
+    pub fn cross(&mut self, host: &str, port: u16, tls: bool, request: &[u8], out: &mut [u8]) -> Result<Got, Closed> {
         if !matches!(self.lease, Lease::Held { .. }) {
             return Err(Closed::NoLease);
         }
         let start = hands::millis();
         let addr = self.resolve(host)?;
-
-        self.port = if self.port >= 65000 { 49152 } else { self.port + 1 };
-        {
-            let s = self.sockets.get_mut::<tcp::Socket>(self.tcp);
-            s.abort();
+        if tls {
+            self.connect(addr, port)?;
+            let pipe = Pipe { card: &mut self.card, iface: &mut self.iface, sockets: &mut self.sockets, tcp: self.tcp };
+            let r = tls::exchange(pipe, host, request, out, &mut self.tls_rx[..], &mut self.tls_tx[..]);
+            {
+                let s = self.sockets.get_mut::<tcp::Socket>(self.tcp);
+                if r.is_err() {
+                    s.abort();
+                } else {
+                    s.close();
+                }
+            }
+            for _ in 0..20 {
+                self.iface.poll(now(), &mut self.card, &mut self.sockets);
+            }
+            let (len, cut) = r.map_err(Closed::Tls)?;
+            return Ok(Got { len, cut, ms: hands::millis().saturating_sub(start), addr });
         }
-        self.iface.poll(now(), &mut self.card, &mut self.sockets);
-        let local = self.port;
-        self.sockets
-            .get_mut::<tcp::Socket>(self.tcp)
-            .connect(self.iface.context(), (IpAddress::Ipv4(addr), port), local)
-            .map_err(|_| Closed::Unreachable)?;
+        self.connect_start(addr, port)?;
 
         let mut sent = 0;
         let mut len = 0;
@@ -280,6 +322,35 @@ impl<'s> Net<'s> {
             self.iface.poll(now(), &mut self.card, &mut self.sockets);
         }
         Ok(Got { len, cut, ms: hands::millis().saturating_sub(start), addr })
+    }
+
+    /// Aborts whatever the socket held and starts a new connection from a fresh local port.
+    fn connect_start(&mut self, addr: Ipv4Address, port: u16) -> Result<(), Closed> {
+        self.port = if self.port >= 65000 { 49152 } else { self.port + 1 };
+        self.sockets.get_mut::<tcp::Socket>(self.tcp).abort();
+        self.iface.poll(now(), &mut self.card, &mut self.sockets);
+        let local = self.port;
+        self.sockets
+            .get_mut::<tcp::Socket>(self.tcp)
+            .connect(self.iface.context(), (IpAddress::Ipv4(addr), port), local)
+            .map_err(|_| Closed::Unreachable)
+    }
+
+    /// Starts a connection and waits until it is established (or the border says it is not).
+    fn connect(&mut self, addr: Ipv4Address, port: u16) -> Result<(), Closed> {
+        self.connect_start(addr, port)?;
+        let start = hands::millis();
+        loop {
+            self.iface.poll(now(), &mut self.card, &mut self.sockets);
+            let s = self.sockets.get_mut::<tcp::Socket>(self.tcp);
+            if s.may_send() {
+                return Ok(());
+            }
+            if !s.is_open() || hands::millis().saturating_sub(start) > CONNECT_WAIT_MS {
+                s.abort();
+                return Err(Closed::Unreachable);
+            }
+        }
     }
 
     pub fn mac(&self) -> [u8; 6] {
@@ -350,3 +421,84 @@ impl fmt::Display for Lease {
     }
 }
 
+
+/// The TCP socket as a blocking byte stream for TLS: each read or write turns the stack until
+/// the socket can answer, and gives up with TimedOut when the remote goes quiet.
+struct Pipe<'n, 's> {
+    card: &'n mut Card,
+    iface: &'n mut Interface,
+    sockets: &'n mut SocketSet<'s>,
+    tcp: SocketHandle,
+}
+
+impl embedded_io::ErrorType for Pipe<'_, '_> {
+    type Error = embedded_io::ErrorKind;
+}
+
+impl embedded_io::Read for Pipe<'_, '_> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let start = hands::millis();
+        loop {
+            self.iface.poll(now(), self.card, self.sockets);
+            let s = self.sockets.get_mut::<tcp::Socket>(self.tcp);
+            if s.can_recv() {
+                match s.recv_slice(buf) {
+                    Ok(n) if n > 0 => return Ok(n),
+                    Ok(_) => {}
+                    Err(_) => return Err(embedded_io::ErrorKind::ConnectionReset),
+                }
+            } else if !s.may_recv() {
+                return Ok(0); // the remote has said all it will say
+            }
+            if hands::millis().saturating_sub(start) > QUIET_WAIT_MS {
+                return Err(embedded_io::ErrorKind::TimedOut);
+            }
+        }
+    }
+}
+
+impl embedded_io::Write for Pipe<'_, '_> {
+    fn write(&mut self, buf: &[u8]) -> Result<usize, Self::Error> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let start = hands::millis();
+        loop {
+            self.iface.poll(now(), self.card, self.sockets);
+            let s = self.sockets.get_mut::<tcp::Socket>(self.tcp);
+            if !s.may_send() {
+                return Err(embedded_io::ErrorKind::ConnectionReset);
+            }
+            if s.can_send() {
+                match s.send_slice(buf) {
+                    Ok(n) if n > 0 => return Ok(n),
+                    Ok(_) => {}
+                    Err(_) => return Err(embedded_io::ErrorKind::ConnectionReset),
+                }
+            }
+            if hands::millis().saturating_sub(start) > QUIET_WAIT_MS {
+                return Err(embedded_io::ErrorKind::TimedOut);
+            }
+        }
+    }
+
+    fn flush(&mut self) -> Result<(), Self::Error> {
+        let start = hands::millis();
+        loop {
+            self.iface.poll(now(), self.card, self.sockets);
+            let s = self.sockets.get_mut::<tcp::Socket>(self.tcp);
+            if s.send_queue() == 0 {
+                return Ok(());
+            }
+            if !s.may_send() {
+                return Err(embedded_io::ErrorKind::ConnectionReset);
+            }
+            if hands::millis().saturating_sub(start) > QUIET_WAIT_MS {
+                return Err(embedded_io::ErrorKind::TimedOut);
+            }
+        }
+    }
+}

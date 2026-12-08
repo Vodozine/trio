@@ -8,7 +8,7 @@ Proves end-to-end on bare metal (800x600x32 VBE, zero OS, zero heap):
   2. PS/2 mouse left-click right on the cyan link text follows /next.html live.
   3. PS/2 mouse left-click on [<Back] returns to page 1.
   4. F2 Keep saves browser.trio to ide0 (CRC32 verified).
-  5. /web https://example.com honestly confesses [tls] without crashing.
+  5. /web https://example.com crosses live inside TLS 1.3 (Stage 3, RDRAND via -cpu max).
   6. Cold reboot -> F3 Shelf reopens browser.trio and fetches page 1 live again."""
 import http.server, socket, subprocess, sys, threading, time
 from pathlib import Path
@@ -204,6 +204,7 @@ def launch_qemu(port: int):
         serial_path.unlink()
     cmd = [
         QEMU,
+        "-cpu", "max",
         "-cdrom", str(iso),
         "-drive", f"file={disk_path},format=raw,if=ide,index=0,media=disk",
         "-boot", "d",
@@ -306,14 +307,14 @@ try:
         ok_kept = wait_serial("mother: kept browser.trio", 15, pos)
         check("B1: F2 Keep saved browser.trio onto ide0 (CRC32 verified)", ok_kept)
 
-        # Test honest HTTPS / TLS refusal via /web https://example.com
+        # Stage 3: https:// now crosses inside TLS 1.3
         pos = len(serial_text())
         type_line(mon, "/web https://example.com")
         ok_tls_settled = wait_serial('mother: settled "browser": 6 of 6 intentions held', 15, pos)
-        ok_tls = wait_serial("web: border closed [tls]: https://example.com", 15, pos)
+        ok_tls = wait_serial("web: 200 https://example.com", 60, pos)
         time.sleep(0.3)
         img_tls = dump_screen(mon, "tls")
-        check("B1: https:// settled 6/6 and refused honestly as [tls] without crashing",
+        check("B1: https:// settled 6/6 and crossed live in TLS 1.3 (web: 200)",
               ok_tls_settled and ok_tls and img_tls.size == (800, 600))
     finally:
         stop_qemu(q, mon)

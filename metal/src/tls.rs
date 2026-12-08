@@ -1,0 +1,783 @@
+//! tls — bare-metal TLS 1.3 with hardware entropy and X.509 chain verification.
+//! Pure safe `no_std` Rust: zero `unsafe`, zero heap. Uses blocking `embedded-tls`
+//! (`TLS_AES_128_GCM_SHA256`) over a smoltcp TCP adapter, backed by CPU `RDRAND`
+//! (from `hands.rs`), CMOS RTC Unix seconds (for certificate validity), and our
+//! compact static ECC Root CA table (`roots.rs`).
+
+
+use embedded_io::{ErrorType, Read, Write};
+use embedded_tls::blocking::{
+    Aes128GcmSha256, CertificateEntryRef, CertificateRef, CertificateVerifyRef, CryptoProvider,
+    TlsConfig, TlsConnection, TlsContext, TlsError, TlsVerifier,
+};
+use embedded_tls::SignatureScheme;
+use p256::ecdsa::signature::hazmat::PrehashVerifier as _;
+use rand_core::{CryptoRng, CryptoRngCore, Error as RandError, RngCore};
+use sha2::{Digest, Sha256, Sha384};
+
+use crate::hands;
+use crate::roots::{self, ECC_ROOTS};
+
+pub const TLS_RX: usize = 16_640;
+pub const TLS_TX: usize = 4_096;
+
+/// Why a TLS 1.3 crossing could not complete, in honest terms.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TlsFault {
+    NoEntropy,
+    NoClock,
+    CertExpired,
+    CertName,
+    CertRsa,
+    CertUntrusted,
+    BadSignature,
+    Handshake,
+    Io,
+}
+
+impl TlsFault {
+    pub fn tag(self) -> &'static str {
+        match self {
+            TlsFault::NoEntropy => "tls-no-entropy",
+            TlsFault::NoClock => "tls-no-clock",
+            TlsFault::CertExpired => "tls-cert-expired",
+            TlsFault::CertName => "tls-cert-name",
+            TlsFault::CertRsa => "tls-rsa-unheld",
+            TlsFault::CertUntrusted => "tls-untrusted",
+            TlsFault::BadSignature => "tls-bad-signature",
+            TlsFault::Handshake => "tls-handshake",
+            TlsFault::Io => "tls-io",
+        }
+    }
+    pub fn why(self) -> &'static str {
+        match self {
+            TlsFault::NoEntropy => "this processor offers no RDRAND, and TLS is never keyed from guessable numbers",
+            TlsFault::NoClock => "the machine clock gave no sensible date, so certificate dates cannot be checked",
+            TlsFault::CertExpired => "the certificate is outside its valid dates by this machine's clock",
+            TlsFault::CertName => "the certificate is not for this host",
+            TlsFault::CertRsa => "the chain is signed with RSA, which this bare substrate does not hold yet",
+            TlsFault::CertUntrusted => "the chain does not reach a root this substrate trusts",
+            TlsFault::BadSignature => "the server could not prove it holds the certificate's key",
+            TlsFault::Handshake => "the TLS 1.3 handshake did not complete",
+            TlsFault::Io => "the connection broke inside the TLS crossing",
+        }
+    }
+}
+
+/// Hardware RNG backed strictly by CPU RDRAND. Never falls back to RDTSC or a software PRNG.
+struct RdrandRng {
+    failed: bool,
+}
+
+impl RdrandRng {
+    fn new() -> Self {
+        RdrandRng { failed: false }
+    }
+}
+
+impl RngCore for RdrandRng {
+    fn next_u32(&mut self) -> u32 {
+        self.next_u64() as u32
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        match hands::rdrand_u64() {
+            Some(v) => v,
+            None => {
+                self.failed = true;
+                0
+            }
+        }
+    }
+
+    fn fill_bytes(&mut self, dest: &mut [u8]) {
+        let mut i = 0;
+        while i < dest.len() {
+            let v = self.next_u64().to_le_bytes();
+            let take = (dest.len() - i).min(8);
+            dest[i..i + take].copy_from_slice(&v[..take]);
+            i += take;
+        }
+    }
+
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), RandError> {
+        self.fill_bytes(dest);
+        if self.failed {
+            Err(RandError::from(core::num::NonZeroU32::new(1).unwrap()))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl CryptoRng for RdrandRng {}
+
+// ---- minimal safe DER ASN.1 + X.509 parser (zero allocation, unlimited SANs) ----
+
+const OID_EC_PUBKEY: &[u8] = &[0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
+const OID_P256: &[u8] = &[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
+const OID_P384: &[u8] = &[0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x22];
+const OID_ECDSA_SHA256: &[u8] = &[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02];
+const OID_ECDSA_SHA384: &[u8] = &[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x03];
+const OID_RSA_PREFIX: &[u8] = &[0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01];
+const OID_CN: &[u8] = &[0x06, 0x03, 0x55, 0x04, 0x03];
+const OID_SAN: &[u8] = &[0x06, 0x03, 0x55, 0x1d, 0x11];
+const OID_BASIC_CONSTRAINTS: &[u8] = &[0x06, 0x03, 0x55, 0x1d, 0x13];
+
+/// Reads one DER TLV: returns `(tag, full_tlv_bytes, value_bytes, remaining_bytes)`.
+fn read_tlv(buf: &[u8]) -> Option<(u8, &[u8], &[u8], &[u8])> {
+    let &tag = buf.first()?;
+    let &first = buf.get(1)?;
+    let (hdr_len, val_len) = if first < 0x80 {
+        (2usize, first as usize)
+    } else {
+        let count = (first & 0x7f) as usize;
+        if count == 0 || count > 4 || buf.len() < 2 + count {
+            return None;
+        }
+        let mut len = 0usize;
+        for &b in &buf[2..2 + count] {
+            len = (len << 8) | (b as usize);
+        }
+        (2 + count, len)
+    };
+    let end = hdr_len.checked_add(val_len)?;
+    if end > buf.len() {
+        return None;
+    }
+    Some((tag, &buf[..end], &buf[hdr_len..end], &buf[end..]))
+}
+
+fn digits2(b: &[u8]) -> Option<u8> {
+    let a = *b.first()?;
+    let c = *b.get(1)?;
+    if !a.is_ascii_digit() || !c.is_ascii_digit() {
+        return None;
+    }
+    Some((a - b'0') * 10 + (c - b'0'))
+}
+
+fn parse_asn1_time(tag: u8, v: &[u8]) -> Option<u64> {
+    match tag {
+        0x17 => {
+            // UTCTime: YYMMDDHHMMSSZ
+            if v.len() < 13 || v[12] != b'Z' {
+                return None;
+            }
+            let yy = digits2(&v[0..2])? as i32;
+            let year = if yy >= 50 { 1900 + yy } else { 2000 + yy };
+            hands::civil_to_unix(
+                year,
+                digits2(&v[2..4])?,
+                digits2(&v[4..6])?,
+                digits2(&v[6..8])?,
+                digits2(&v[8..10])?,
+                digits2(&v[10..12])?,
+            )
+        }
+        0x18 => {
+            // GeneralizedTime: YYYYMMDDHHMMSSZ
+            if v.len() < 15 || v[14] != b'Z' {
+                return None;
+            }
+            let cc = digits2(&v[0..2])? as i32;
+            let yy = digits2(&v[2..4])? as i32;
+            hands::civil_to_unix(
+                cc * 100 + yy,
+                digits2(&v[4..6])?,
+                digits2(&v[6..8])?,
+                digits2(&v[8..10])?,
+                digits2(&v[10..12])?,
+                digits2(&v[12..14])?,
+            )
+        }
+        _ => None,
+    }
+}
+
+/// RFC 6125 DNS name match (case-insensitive ASCII; single-label leftmost wildcard `*.example.com`).
+fn dns_match(pattern: &str, host: &str) -> bool {
+    let pattern = pattern.trim_end_matches('.');
+    let host = host.trim_end_matches('.');
+    if pattern.is_empty() || host.is_empty() {
+        return false;
+    }
+    if pattern.eq_ignore_ascii_case(host) {
+        return true;
+    }
+    if let Some(suffix) = pattern.strip_prefix("*.") {
+        // Must have at least one dot in suffix (refuse `*` or `*.com`)
+        if !suffix.contains('.') {
+            return false;
+        }
+        if let Some(dot) = host.find('.') {
+            let label = &host[..dot];
+            let rest = &host[dot + 1..];
+            return !label.is_empty() && rest.eq_ignore_ascii_case(suffix);
+        }
+    }
+    false
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SigAlg {
+    EcdsaSha256,
+    EcdsaSha384,
+    Rsa,
+    Other,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeyKind<'a> {
+    P256(&'a [u8]),
+    P384(&'a [u8]),
+    Rsa,
+    Other,
+}
+
+struct ParsedCert<'a> {
+    tbs: &'a [u8],
+    sig_alg: SigAlg,
+    sig: &'a [u8],
+    issuer: &'a [u8],
+    subject: &'a [u8],
+    not_before: u64,
+    not_after: u64,
+    key: KeyKind<'a>,
+    is_ca: bool,
+    san_present: bool,
+    san_matched: bool,
+    cn_matched: bool,
+}
+
+fn parse_sig_alg(seq_val: &[u8]) -> SigAlg {
+    let Some((0x06, oid_tlv, _, _)) = read_tlv(seq_val) else {
+        return SigAlg::Other;
+    };
+    if oid_tlv == OID_ECDSA_SHA256 {
+        SigAlg::EcdsaSha256
+    } else if oid_tlv == OID_ECDSA_SHA384 {
+        SigAlg::EcdsaSha384
+    } else if oid_tlv.starts_with(OID_RSA_PREFIX) {
+        SigAlg::Rsa
+    } else {
+        SigAlg::Other
+    }
+}
+
+fn parse_spki(spki_val: &[u8]) -> Option<KeyKind<'_>> {
+    let (0x30, _, alg_val, rest) = read_tlv(spki_val)? else {
+        return None;
+    };
+    let (0x03, _, bits, _) = read_tlv(rest)? else {
+        return None;
+    };
+    if bits.len() < 2 || bits[0] != 0 {
+        return None;
+    }
+    let key_bytes = &bits[1..];
+    let (0x06, alg_oid, _, alg_rest) = read_tlv(alg_val)? else {
+        return Some(KeyKind::Other);
+    };
+    if alg_oid == OID_EC_PUBKEY {
+        let (_, curve_tlv, _, _) = read_tlv(alg_rest)?;
+        if curve_tlv == OID_P256 && key_bytes.len() == 65 && key_bytes[0] == 0x04 {
+            return Some(KeyKind::P256(key_bytes));
+        }
+        if curve_tlv == OID_P384 && key_bytes.len() == 97 && key_bytes[0] == 0x04 {
+            return Some(KeyKind::P384(key_bytes));
+        }
+        return Some(KeyKind::Other);
+    }
+    if alg_oid.starts_with(OID_RSA_PREFIX) {
+        return Some(KeyKind::Rsa);
+    }
+    Some(KeyKind::Other)
+}
+
+fn subject_cn_matches(subject_val: &[u8], host: &str) -> bool {
+    let mut r = subject_val;
+    while let Some((0x31, _, rdn, rest)) = read_tlv(r) {
+        r = rest;
+        let mut a = rdn;
+        while let Some((0x30, _, atv, arest)) = read_tlv(a) {
+            a = arest;
+            if let Some((0x06, oid, _, vrest)) = read_tlv(atv) {
+                if oid == OID_CN {
+                    if let Some((_, _, vbytes, _)) = read_tlv(vrest) {
+                        if let Ok(cn) = core::str::from_utf8(vbytes) {
+                            if dns_match(cn, host) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn parse_cert<'a>(der: &'a [u8], host: Option<&str>) -> Option<ParsedCert<'a>> {
+    let (0x30, _, cert_val, _) = read_tlv(der)? else {
+        return None;
+    };
+    let (0x30, tbs_full, mut p, rest) = read_tlv(cert_val)? else {
+        return None;
+    };
+    let (0x30, _, sig_alg_val, rest) = read_tlv(rest)? else {
+        return None;
+    };
+    let (0x03, _, sig_bits, _) = read_tlv(rest)? else {
+        return None;
+    };
+    if sig_bits.len() < 2 || sig_bits[0] != 0 {
+        return None;
+    }
+    let sig_alg = parse_sig_alg(sig_alg_val);
+    let sig = &sig_bits[1..];
+
+    // Optional [0] version
+    if p.first() == Some(&0xA0) {
+        let (_, _, _, next) = read_tlv(p)?;
+        p = next;
+    }
+    // serialNumber
+    let (0x02, _, _, next) = read_tlv(p)? else {
+        return None;
+    };
+    p = next;
+    // tbs.signature
+    let (0x30, _, _, next) = read_tlv(p)? else {
+        return None;
+    };
+    p = next;
+    // issuer
+    let (0x30, issuer, _, next) = read_tlv(p)? else {
+        return None;
+    };
+    p = next;
+    // validity
+    let (0x30, _, val_body, next) = read_tlv(p)? else {
+        return None;
+    };
+    p = next;
+    let (t1, _, v1, vrest) = read_tlv(val_body)?;
+    let (t2, _, v2, _) = read_tlv(vrest)?;
+    let not_before = parse_asn1_time(t1, v1)?;
+    let not_after = parse_asn1_time(t2, v2)?;
+    // subject
+    let (0x30, subject, subj_val, next) = read_tlv(p)? else {
+        return None;
+    };
+    p = next;
+    let cn_matched = match host {
+        Some(h) => subject_cn_matches(subj_val, h),
+        None => false,
+    };
+    // subjectPublicKeyInfo
+    let (0x30, _, spki_val, next) = read_tlv(p)? else {
+        return None;
+    };
+    p = next;
+    let key = parse_spki(spki_val)?;
+
+    // Walk remaining optional tagged fields looking for [3] extensions
+    let mut is_ca = false;
+    let mut san_present = false;
+    let mut san_matched = false;
+    while !p.is_empty() {
+        let (tag, _, val, next) = read_tlv(p)?;
+        p = next;
+        if tag == 0xA3 {
+            if let Some((0x30, _, mut exts, _)) = read_tlv(val) {
+                while !exts.is_empty() {
+                    let Some((0x30, _, ext, erest)) = read_tlv(exts) else {
+                        break;
+                    };
+                    exts = erest;
+                    let Some((0x06, oid, _, mut er)) = read_tlv(ext) else {
+                        continue;
+                    };
+                    if er.first() == Some(&0x01) {
+                        // optional critical BOOLEAN
+                        if let Some((_, _, _, after_crit)) = read_tlv(er) {
+                            er = after_crit;
+                        }
+                    }
+                    let Some((0x04, _, octets, _)) = read_tlv(er) else {
+                        continue;
+                    };
+                    if oid == OID_BASIC_CONSTRAINTS {
+                        if let Some((0x30, _, bc, _)) = read_tlv(octets) {
+                            if let Some((0x01, _, bv, _)) = read_tlv(bc) {
+                                if bv.first().copied().unwrap_or(0) != 0 {
+                                    is_ca = true;
+                                }
+                            }
+                        }
+                    } else if oid == OID_SAN {
+                        if let Some((0x30, _, mut names, _)) = read_tlv(octets) {
+                            while !names.is_empty() {
+                                let Some((ntag, _, nval, nrest)) = read_tlv(names) else {
+                                    break;
+                                };
+                                names = nrest;
+                                if ntag == 0x82 {
+                                    san_present = true;
+                                    if let Some(h) = host {
+                                        if let Ok(s) = core::str::from_utf8(nval) {
+                                            if dns_match(s, h) {
+                                                san_matched = true;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Some(ParsedCert {
+        tbs: tbs_full,
+        sig_alg,
+        sig,
+        issuer,
+        subject,
+        not_before,
+        not_after,
+        key,
+        is_ca,
+        san_present,
+        san_matched,
+        cn_matched,
+    })
+}
+
+fn verify_ecdsa_der(key: KeyKind<'_>, sig_alg: SigAlg, msg: &[u8], sig_der: &[u8]) -> bool {
+    let hash_256 = || Sha256::digest(msg);
+    let hash_384 = || Sha384::digest(msg);
+    match (key, sig_alg) {
+        (KeyKind::P256(k), SigAlg::EcdsaSha256) => {
+            let Ok(vk) = p256::ecdsa::VerifyingKey::from_sec1_bytes(k) else {
+                return false;
+            };
+            let Ok(sig) = p256::ecdsa::Signature::from_der(sig_der) else {
+                return false;
+            };
+            vk.verify_prehash(&hash_256(), &sig).is_ok()
+        }
+        (KeyKind::P256(k), SigAlg::EcdsaSha384) => {
+            let Ok(vk) = p256::ecdsa::VerifyingKey::from_sec1_bytes(k) else {
+                return false;
+            };
+            let Ok(sig) = p256::ecdsa::Signature::from_der(sig_der) else {
+                return false;
+            };
+            vk.verify_prehash(&hash_384()[..32], &sig).is_ok()
+        }
+        (KeyKind::P384(k), SigAlg::EcdsaSha384) => {
+            let Ok(vk) = p384::ecdsa::VerifyingKey::from_sec1_bytes(k) else {
+                return false;
+            };
+            let Ok(sig) = p384::ecdsa::Signature::from_der(sig_der) else {
+                return false;
+            };
+            vk.verify_prehash(&hash_384(), &sig).is_ok()
+        }
+        (KeyKind::P384(k), SigAlg::EcdsaSha256) => {
+            let Ok(vk) = p384::ecdsa::VerifyingKey::from_sec1_bytes(k) else {
+                return false;
+            };
+            let Ok(sig) = p384::ecdsa::Signature::from_der(sig_der) else {
+                return false;
+            };
+            vk.verify_prehash(&hash_256(), &sig).is_ok()
+        }
+        _ => false,
+    }
+}
+
+fn root_key(r: &roots::Root) -> KeyKind<'static> {
+    if r.p384 {
+        KeyKind::P384(r.key)
+    } else {
+        KeyKind::P256(r.key)
+    }
+}
+
+// ---- TLS 1.3 verifier + provider ----
+
+struct RootsVerifier {
+    host: [u8; 128],
+    host_len: usize,
+    now: u64,
+    leaf_key: [u8; 97],
+    leaf_key_len: usize,
+    leaf_p384: bool,
+    transcript: Option<Sha256>,
+    fault: Option<TlsFault>,
+}
+
+impl RootsVerifier {
+    fn new(now: u64) -> Self {
+        RootsVerifier {
+            host: [0; 128],
+            host_len: 0,
+            now,
+            leaf_key: [0; 97],
+            leaf_key_len: 0,
+            leaf_p384: false,
+            transcript: None,
+            fault: None,
+        }
+    }
+
+    fn host_str(&self) -> &str {
+        core::str::from_utf8(&self.host[..self.host_len]).unwrap_or("")
+    }
+
+    fn fail(&mut self, f: TlsFault) -> TlsError {
+        self.fault = Some(f);
+        TlsError::InvalidCertificate
+    }
+}
+
+impl TlsVerifier<Aes128GcmSha256> for RootsVerifier {
+    fn set_hostname_verification(&mut self, hostname: &str) -> Result<(), TlsError> {
+        let b = hostname.as_bytes();
+        if b.len() > self.host.len() {
+            return Err(TlsError::InsufficientSpace);
+        }
+        self.host[..b.len()].copy_from_slice(b);
+        self.host_len = b.len();
+        Ok(())
+    }
+
+    fn verify_certificate(
+        &mut self,
+        transcript: &Sha256,
+        cert: CertificateRef,
+    ) -> Result<(), TlsError> {
+        let mut parsed: [Option<ParsedCert<'_>>; 16] = [const { None }; 16];
+        let mut count = 0usize;
+        let host = self.host_str();
+
+        for (idx, entry) in cert.entries.iter().enumerate() {
+            if idx >= parsed.len() {
+                break;
+            }
+            let CertificateEntryRef::X509(der) = entry else {
+                return Err(self.fail(TlsFault::CertUntrusted));
+            };
+            let p = match parse_cert(der, if idx == 0 { Some(host) } else { None }) {
+                Some(p) => p,
+                None => return Err(self.fail(TlsFault::CertUntrusted)),
+            };
+            parsed[count] = Some(p);
+            count += 1;
+        }
+        if count == 0 {
+            return Err(self.fail(TlsFault::CertUntrusted));
+        }
+
+        let leaf = parsed[0].as_ref().unwrap();
+        // 1. Leaf hostname check (SAN if present, else CN)
+        let name_ok = if leaf.san_present { leaf.san_matched } else { leaf.cn_matched };
+        if !name_ok {
+            return Err(self.fail(TlsFault::CertName));
+        }
+        // 2. Save leaf public key for CertificateVerify
+        match leaf.key {
+            KeyKind::P256(k) => {
+                self.leaf_key[..65].copy_from_slice(k);
+                self.leaf_key_len = 65;
+                self.leaf_p384 = false;
+            }
+            KeyKind::P384(k) => {
+                self.leaf_key[..97].copy_from_slice(k);
+                self.leaf_key_len = 97;
+                self.leaf_p384 = true;
+            }
+            KeyKind::Rsa => return Err(self.fail(TlsFault::CertRsa)),
+            KeyKind::Other => return Err(self.fail(TlsFault::CertUntrusted)),
+        }
+
+        // 3. Walk leaf -> intermediate -> trusted ECC root (stopping as soon as a root verifies!)
+        let mut cur_idx = 0usize;
+        let mut saw_rsa = false;
+        let mut trusted = false;
+        for _depth in 0..8 {
+            let cur = parsed[cur_idx].as_ref().unwrap();
+            if self.now < cur.not_before || self.now > cur.not_after {
+                return Err(self.fail(TlsFault::CertExpired));
+            }
+            if cur.sig_alg == SigAlg::Rsa {
+                saw_rsa = true;
+            }
+            // Check trusted ECC roots first: if cur is directly issued by a trusted root, we're done!
+            for root in ECC_ROOTS {
+                if root.subject == cur.issuer
+                    && verify_ecdsa_der(root_key(root), cur.sig_alg, cur.tbs, cur.sig)
+                {
+                    trusted = true;
+                    break;
+                }
+            }
+            if trusted {
+                break;
+            }
+            // Otherwise find an intermediate CA in the server-provided chain that signs `cur`
+            let mut next_idx = None;
+            for j in 1..count {
+                if j == cur_idx {
+                    continue;
+                }
+                let cand = parsed[j].as_ref().unwrap();
+                if cand.is_ca
+                    && cand.subject == cur.issuer
+                    && verify_ecdsa_der(cand.key, cur.sig_alg, cur.tbs, cur.sig)
+                {
+                    next_idx = Some(j);
+                    break;
+                }
+            }
+            match next_idx {
+                Some(j) => cur_idx = j,
+                None => break,
+            }
+        }
+
+        if !trusted {
+            return Err(self.fail(if saw_rsa {
+                TlsFault::CertRsa
+            } else {
+                TlsFault::CertUntrusted
+            }));
+        }
+
+        self.transcript = Some(transcript.clone());
+        Ok(())
+    }
+
+    fn verify_signature(&mut self, verify: CertificateVerifyRef) -> Result<(), TlsError> {
+        let Some(hash) = self.transcript.take() else {
+            return Err(self.fail(TlsFault::BadSignature));
+        };
+        let digest = hash.finalize();
+        // RFC 8446 §4.4.3: 64 * 0x20 || "TLS 1.3, server CertificateVerify\0" || transcript_hash
+        const CTX: &[u8] = b"TLS 1.3, server CertificateVerify\x00";
+        let mut msg = [0x20u8; 64 + 34 + 32];
+        msg[64..64 + CTX.len()].copy_from_slice(CTX);
+        msg[64 + CTX.len()..].copy_from_slice(&digest);
+
+        let key = if self.leaf_p384 {
+            KeyKind::P384(&self.leaf_key[..self.leaf_key_len])
+        } else {
+            KeyKind::P256(&self.leaf_key[..self.leaf_key_len])
+        };
+        let sig_alg = match verify.signature_scheme {
+            SignatureScheme::EcdsaSecp256r1Sha256 => SigAlg::EcdsaSha256,
+            SignatureScheme::EcdsaSecp384r1Sha384 => SigAlg::EcdsaSha384,
+            SignatureScheme::RsaPssRsaeSha256
+            | SignatureScheme::RsaPssRsaeSha384
+            | SignatureScheme::RsaPssRsaeSha512 => {
+                return Err(self.fail(TlsFault::CertRsa));
+            }
+            _ => return Err(self.fail(TlsFault::BadSignature)),
+        };
+        if !verify_ecdsa_der(key, sig_alg, &msg, verify.signature) {
+            return Err(self.fail(TlsFault::BadSignature));
+        }
+        Ok(())
+    }
+}
+
+struct MetalProvider {
+    rng: RdrandRng,
+    verifier: RootsVerifier,
+}
+
+impl CryptoProvider for MetalProvider {
+    type CipherSuite = Aes128GcmSha256;
+    type Signature = p256::ecdsa::DerSignature;
+
+    fn rng(&mut self) -> impl CryptoRngCore {
+        &mut self.rng
+    }
+
+    fn verifier(&mut self) -> Result<&mut impl TlsVerifier<Self::CipherSuite>, TlsError> {
+        Ok(&mut self.verifier)
+    }
+}
+
+/// Carries one HTTP/1.1 request and response over TLS 1.3 on top of an already-connected
+/// blocking `embedded_io::Read + Write` TCP stream. Returns `(bytes_read, cut_short)`.
+pub fn exchange<S>(
+    stream: S,
+    host: &str,
+    request: &[u8],
+    out: &mut [u8],
+    rx_buf: &mut [u8],
+    tx_buf: &mut [u8],
+) -> Result<(usize, bool), TlsFault>
+where
+    S: Read + Write + ErrorType,
+{
+    if !hands::has_entropy() {
+        return Err(TlsFault::NoEntropy);
+    }
+    let now = hands::unix_time().ok_or(TlsFault::NoClock)?;
+
+    let mut provider = MetalProvider {
+        rng: RdrandRng::new(),
+        verifier: RootsVerifier::new(now),
+    };
+    let alpn: [&[u8]; 1] = [b"http/1.1"];
+    let config = TlsConfig::new().with_server_name(host).with_alpn(&alpn);
+
+    let mut tls: TlsConnection<'_, S, Aes128GcmSha256> = TlsConnection::new(stream, rx_buf, tx_buf);
+    if let Err(e) = tls.open(TlsContext::new(&config, &mut provider)) {
+        if provider.rng.failed {
+            return Err(TlsFault::NoEntropy);
+        }
+        if let Some(f) = provider.verifier.fault {
+            return Err(f);
+        }
+        return Err(match e {
+            TlsError::Io(_) | TlsError::IoError => TlsFault::Io,
+            _ => TlsFault::Handshake,
+        });
+    }
+    if provider.rng.failed {
+        return Err(TlsFault::NoEntropy);
+    }
+
+    if tls.write_all(request).is_err() || tls.flush().is_err() {
+        return Err(TlsFault::Io);
+    }
+
+    let mut len = 0usize;
+    let mut cut = false;
+    while len < out.len() {
+        match tls.read(&mut out[len..]) {
+            Ok(0) => break,
+            Ok(n) => len += n,
+            Err(_) => {
+                // Some servers close TCP immediately after Connection: close without close_notify.
+                if len > 0 {
+                    break;
+                }
+                return Err(TlsFault::Io);
+            }
+        }
+    }
+    if len >= out.len() {
+        cut = true;
+    }
+    let _ = tls.close();
+    Ok((len, cut))
+}

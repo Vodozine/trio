@@ -41,7 +41,7 @@ serial.unlink(missing_ok=True)
 web = subprocess.Popen([sys.executable, "-m", "http.server", "8088", "--bind", "127.0.0.1", "--directory", str(site)],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 mport = free_port()
-q = subprocess.Popen([QEMU, "-cdrom", str(iso), "-m", "512", "-netdev", "user,id=n0", "-device", "e1000,netdev=n0",
+q = subprocess.Popen([QEMU, "-cpu", "max", "-cdrom", str(iso), "-m", "512", "-netdev", "user,id=n0", "-device", "e1000,netdev=n0",
                       "-display", "none", "-serial", f"file:{serial}", "-monitor", f"tcp:127.0.0.1:{mport},server,nowait"])
 time.sleep(1.5)
 mon = socket.create_connection(("127.0.0.1", mport), timeout=5)
@@ -93,7 +93,7 @@ def check(name, ok):
 
 try:
     check("lease from QEMU DHCP", wait_for("wire: lease 10.0.2.", 30))
-    check("boot https -> honest [no-tls]", wait_for("nav[boot 1/1]: https://example.com -> border closed [no-tls]", 20))
+    check("boot https crosses in TLS 1.3 (Stage 3)", wait_for("nav[boot 1/1]: https://example.com -> HTTP 200", 60))
     check("6 of 6 intentions held with the wire", "6 of 6 intentions held" in text())
 
     go("10.0.2.2:8088/")
@@ -125,7 +125,7 @@ try:
     key("ctrl-l")
     key("tab", 3)
     key("ret")
-    check("https link is refused by name, nothing sent", wait_for("nav[follow 3/3]: https://example.com/ -> border closed [no-tls]", 20))
+    check("https link crosses in TLS 1.3 (Stage 3)", wait_for("nav[follow 3/3]: https://example.com/ -> HTTP 200", 60))
 
     go("example.com")
     ok = wait_for("nav[go 4/4]: http://example.com -> HTTP 200", 30)

@@ -2,7 +2,8 @@
 //! Pure safe `no_std` Rust: zero `unsafe`, zero heap.
 //! Holds [trail], [address], [crossing] (plain HTTP/1.1 over the e1000 wire, via net.rs and
 //! http.rs), [page] (the document read into 80 columns by html.rs), [follow] and
-//! [confession]. HTTPS is refused by name ([no-tls]) until Stage 3 holds TLS.
+//! [confession]. https:// crosses inside TLS 1.3 (Stage 3); if TLS cannot be held the border
+//! closes by name (tls-*) and nothing is ever carried in the clear instead.
 
 use core::fmt::Write;
 
@@ -702,7 +703,7 @@ fn cross(shell: &mut Shell, net: &mut Result<Net, &'static str>, doc: &mut Doc, 
         let u = match http::parse(url.as_str()) {
             Ok(u) => u,
             Err(http::UrlFault::Scheme) => {
-                notice(doc, "Border closed [unsupported-scheme]", &["Only http:// addresses cross this border.", url.as_str()], None);
+                notice(doc, "Border closed [unsupported-scheme]", &["Only http:// and https:// addresses cross this border.", url.as_str()], None);
                 break Outcome::Closed { tag: "unsupported-scheme", why: "only http:// crosses this border" };
             }
             Err(http::UrlFault::Invalid) => {
@@ -710,21 +711,6 @@ fn cross(shell: &mut Shell, net: &mut Result<Net, &'static str>, doc: &mut Doc, 
                 break Outcome::Closed { tag: "invalid-address", why: "not an address the border can read" };
             }
         };
-        if u.https {
-            let mut twin = UrlBuf::empty();
-            let _ = write!(twin, "http://{}", u.host);
-            if u.port != 443 {
-                let _ = write!(twin, ":{}", u.port);
-            }
-            let _ = write!(twin, "{}", u.path);
-            notice(
-                doc,
-                "Border closed [no-tls]",
-                &["HTTPS is not yet held by this bare substrate (Stage 3: RDRAND + TLS 1.3).", "Nothing was sent: an encrypted address is never quietly crossed in the clear.", wire_line.as_str(), lease_line.as_str()],
-                Some(twin.as_str()),
-            );
-            break Outcome::Closed { tag: "no-tls", why: "HTTPS is not yet held by this bare substrate" };
-        }
         let n = match net.as_mut() {
             Ok(n) => n,
             Err(why) => {
@@ -734,7 +720,7 @@ fn cross(shell: &mut Shell, net: &mut Result<Net, &'static str>, doc: &mut Doc, 
         };
         let mut request = [0u8; 512];
         let rlen = http::request(&u, &mut request);
-        let got = match n.fetch(u.host, u.port, &request[..rlen], reply) {
+        let got = match n.cross(u.host, u.port, u.https, &request[..rlen], reply) {
             Ok(g) => g,
             Err(c) => {
                 notice(doc, "Border closed", &[c.tag(), c.why(), url.as_str(), wire_line.as_str(), lease_line.as_str()], None);

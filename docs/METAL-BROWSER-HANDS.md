@@ -42,8 +42,9 @@ record buffers, HTML/flow arenas, and any future Stage 4 framebuffer without dyn
 | **bus** | Finds the network card and enables DMA | **PCI config space** (`0xCF8` address, `0xCFC` data) | Scan bus 0 devices/functions for `0x8086:0x100E` (`e1000`). Enable Memory Space + Bus Master bits in PCI Command (`0x04`). Read BAR0 physical MMIO address. |
 | **wire** | Sends and receives raw Ethernet frames | **Intel e1000 MMIO** at BAR0 + static DMA rings in RAM | Polled (no IRQ needed): reset controller, read MAC from EEPROM/RAL0, allocate fixed static RX/TX descriptor rings (e.g. 32 × 2 KB buffers in `.bss`), check link-up (`STATUS` bit 1), poll `RDT`/`RDH` and `TDT`/`TDH`. |
 | **tick** | Provides wall-clock seconds and millisecond timeouts | **RTC** (`0x70`/`0x71`) + CPU `RDTSC` | RTC is already built; pair with `RDTSC` calibrated once against a single RTC second tick so TCP retransmission and crossing timeouts have monotonic millisecond ticks with no PIT/APIC interrupts. |
-| **entropy** | Supplies cryptographic randomness for TLS 1.3 (Stage 3 only) | CPU `CPUID` + `RDRAND` instruction | Check CPUID leaf 1 ECX bit 30 before calling `RDRAND`. If the CPU does not offer `RDRAND`, refuse HTTPS honestly instead of faking weak randomness. |
-| **cross** | DHCP, DNS, TCP, HTTP/1.1, and (Stage 3) TLS 1.3 | Nothing; pure `no_std` Rust | `smoltcp` over a fixed static packet/socket pool (Ethernet, ARP, DHCPv4, IPv4, UDP, DNS, TCP), plus a small HTTP/1.1 client (redirects, chunked decoding, byte cap, charset normalization) and `embedded-tls` for TLS 1.3 in Stage 3. |
+| **entropy** | Supplies cryptographic randomness for TLS 1.3 (Stage 3) | CPU `CPUID` + `RDRAND` instruction | Check CPUID leaf 1 ECX bit 30 before calling `RDRAND` (up to 10 retries per 64-bit word). If the CPU does not offer `RDRAND`, refuse HTTPS honestly as `[tls-no-entropy]` — never fall back to `RDTSC` or a software PRNG. |
+| **calendar** | Supplies UTC wall-clock seconds for X.509 certificate validity | **RTC** (`0x70`/`0x71`, already mapped) | Double-read CMOS date + time registers (`0x00`, `0x02`, `0x04`, `0x07`, `0x08`, `0x09`, `0x32`, `0x0B`) and convert to Unix seconds. Refuse HTTPS as `[no-clock]` if no sane clock answers. |
+| **cross** | DHCP, DNS, TCP, HTTP/1.1, and TLS 1.3 (Stage 3) | Nothing; pure `no_std` Rust | `smoltcp` over a fixed static packet/socket pool (Ethernet, ARP, DHCPv4, IPv4, UDP, DNS, TCP), HTTP/1.1 client, and blocking `embedded-tls` 0.19 (`TLS_AES_128_GCM_SHA256`, zero heap) with our own streaming DER X.509 verifier (`metal/src/tls.rs`) checking P-256/P-384 chains upward to embedded ECC root CAs (`metal/src/roots.rs`), unlimited SAN wildcard hostnames, `BasicConstraints`, and RTC validity dates. |
 | **read & flow** | Parses `fields/browser.trio`, decodes HTML into 80-column text blocks, tracks links and unheld features | Nothing; pure `no_std` Rust | Same `.trio` browser grammar and confession wording as Windows `substrate/Browser.cs`. Strips `script`/`style`/`svg`/`iframe`, honours `<noscript>`, skips hidden elements, wraps headings/paragraphs/lists/nav bars to 80 columns, indexes links for keyboard `[follow]`. |
 | **say & witness** | Writes the honesty strip to row 24 and mirrors test output to serial | `0xB8000` + **COM1 serial** (`0x3F8`) | Already built. Sends the honesty strip and crossing summary over COM1 so headless QEMU and Proxmox serial tests can verify every stage automatically. |
 
@@ -78,7 +79,9 @@ or microphone. A GPU driver or font engine (until optional Stage 4). An operatin
 | DHCP receives no lease within timeout | `border closed [no-lease]: DHCP did not answer on the local link` |
 | DNS lookup fails or times out | `border closed [dns-failed]: host could not be resolved` |
 | TCP connect refused or timed out | `border closed [unreachable]` / `[timeout]` |
-| HTTPS requested in Stage 2 (before TLS) or CPU lacks `RDRAND` | `border closed [no-tls]: HTTPS is not yet held by this bare substrate` |
+| HTTPS requested on CPU without `RDRAND` | `border closed [no-entropy]: this CPU does not offer hardware RDRAND entropy` (offers `http://` twin; never downgrades silently) |
+| HTTPS certificate untrusted / wrong host / expired / RSA-only | `border closed [tls-cert-untrusted]` / `[tls-cert-name]` / `[tls-cert-expired]` / `[tls-cert-rsa]` |
+| HTTPS server rejects TLS 1.3 handshake | `border closed [tls-handshake]` |
 | Remote host returns HTTP 4xx/5xx or > max bytes | Open HTTP error notice + body, or `border closed [too-large]` |
 | Page contains scripts, styles, images, forms, iframes, SVGs | Named plainly in `[confession]` (`unheld on this page: ...`), with text-mode images confessed honestly as unheld |
 
@@ -106,6 +109,23 @@ tested so it never burns a host core idle.
    Add `CPUID`/`RDRAND` entropy + `embedded-tls` + compact root CA bundle. Prove VM 108
    crosses live `https://example.com`, `https://en.wikipedia.org/wiki/Main_Page`, and
    `https://mbl.is` with zero operating system — pure bare-metal Trio browsing the real web.
+   **Status 2026-12-08 — proved on live VM 108 and in QEMU.** `prove-3-vm108.py` 8/8 on VM 108
+   (`cpu=host` so RDRAND reaches the guest): boot `https://example.com` 200 in 221 ms,
+   `https://en.wikipedia.org/` 200, `https://mbl.is/` 200 through two redirects to `/frettir/`,
+   and plain `http://info.cern.ch` still 200. `prove-3.py` 12/12 in QEMU (`-cpu max`):
+   boot `https://example.com` 200 in TLS 1.3, Tab+Enter on an https link 200,
+   `https://en.wikipedia.org/` 200 through one redirect (261 KB, cut short at the reply cap),
+   a self-signed ECDSA server closed `[tls-cert-name]` with no request ever decrypted by it,
+   and on `-cpu qemu64` (no RDRAND) boot https closed `[tls-no-entropy]` while http:// still
+   crossed. Mother's pixel browser (`prove-b1.py`) 9/9 with `web: 200 https://example.com`.
+   Stage 2A regression 6/6. Closures by name: `tls-no-entropy`, `tls-no-clock`,
+   `tls-cert-expired`, `tls-cert-name`, `tls-rsa-unheld`, `tls-untrusted`,
+   `tls-bad-signature`, `tls-handshake`, `tls-io`.
+   Held so far: ECDSA P-256/P-384 chains only (45 ECC roots, 8.8 KB). RSA-signed chains close
+   `[tls-rsa-unheld]`. Not yet separately proven: the `tls-untrusted` path with a correctly
+   named but unrooted cert. Size: the image needed `opt-level = "z"` to stay under the
+   0x70000 real-mode load ceiling (52.7 KB headroom left); the next growth needs a loader
+   that copies the image above 1 MB.
 5. **Stage 4 (optional, later) — Pixel framebuffer & images**
    Only after Stage 3 is solid: move from 80×25 text mode to a VBE/UEFI linear framebuffer
    with a bitmap font and `no_std` PNG/JPEG decoder so bare metal can paint held pictures.

@@ -205,7 +205,7 @@ fn dot_segments(path: &str, out: &mut UrlBuf) {
 pub fn request(u: &Url, out: &mut [u8]) -> usize {
     let mut w = Cursor { buf: out, len: 0 };
     let _ = write!(w, "GET {} HTTP/1.1\r\nHost: {}", u.path, u.host);
-    if u.port != 80 {
+    if u.port != if u.https { 443 } else { 80 } {
         let _ = write!(w, ":{}", u.port);
     }
     let _ = write!(

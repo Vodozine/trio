@@ -355,23 +355,10 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 }
             };
 
-            if u.https {
-                self.web.outcome = WebOutcome::Refused {
-                    tag: "tls",
-                    why: "TLS 1.3 (https://) is not held on bare metal — plain http:// only",
-                };
-                if self.witness {
-                    let mut line = SmallText::<200>::new();
-                    let _ = write!(line, "web: border closed [tls]: {}\r\n", target.as_str());
-                    hands::send(line.as_str());
-                }
-                break;
-            }
-
             let req_len = http::request(&u, &mut req_buf);
             let got = {
                 let Some(ref mut net) = self.net else { break };
-                match net.fetch(u.host, u.port, &req_buf[..req_len], self.web_reply) {
+                match net.cross(u.host, u.port, u.https, &req_buf[..req_len], self.web_reply) {
                     Ok(g) => g,
                     Err(closed) => {
                         self.web.outcome = WebOutcome::Refused {
