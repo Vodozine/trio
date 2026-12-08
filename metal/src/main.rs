@@ -20,6 +20,7 @@ mod pixels;
 mod png;
 mod pointer;
 mod roots;
+mod rsa;
 mod store;
 mod tls;
 mod web;

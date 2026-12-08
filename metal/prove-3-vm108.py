@@ -2,7 +2,8 @@
 Stops VM 108, sets cpu=host (so RDRAND reaches the guest) and the Stage 3 ISO, cold-starts it,
 reads COM1 through Proxmox's termproxy, and types with Proxmox's sendkey (real PS/2 keys).
 Checks: boot https://example.com, https://en.wikipedia.org/, https://mbl.is/ (crosses or closes
-by name), and plain http://info.cern.ch still crosses. VM 108 is stopped at the end, whatever happens.
+by name), plain http://info.cern.ch still crosses, and (Stage 3b) island.is and landsbankinn.is
+over RSA chains. VM 108 is stopped at the end, whatever happens.
 Usage (from the trio repo root): python ../trio-browser/metal/prove-3-vm108.py"""
 import ssl, sys, threading, time, urllib.parse
 from pathlib import Path
@@ -132,6 +133,16 @@ try:
     pos = len(text())
     go("info.cern.ch")
     check("VM 108: plain http://info.cern.ch still crosses", wait_for("nav[go 4/4]: http://info.cern.ch -> HTTP 200", 40, pos))
+
+    # Stage 3b: chains that are RSA end to end.
+    for n, site in ((5, "https://island.is/"), (6, "https://landsbankinn.is/")):
+        pos = len(text())
+        go(site)
+        wait_for(f"nav[go {n}/{n}]: ", 90, pos)
+        time.sleep(1)
+        rl = line_for(f"nav[go {n}/{n}]", pos)
+        print(f"   {site}:", rl[:180])
+        check(f"VM 108: {site} crosses over an RSA chain (Stage 3b)", "-> HTTP 200" in rl)
 finally:
     stop.set()
     call("POST", VM + "/status/stop")

@@ -162,6 +162,41 @@ tested so it never burns a host core idle.
    `prove-3-vm108.py` 8/8 on a 496 KB ISO. New ceiling: `.bss` must end below 0xC00000
    (about 7.8 MB of image beside today's 3.2 MB `.bss`). Not yet shown: the `D`/`H`/`S` stop
    letters (they print through the BIOS to the screen, not the serial witness).
+4c. **Stage 3b — RSA certificate chains (paper map, 2026-12-08)**
+   *Why:* with ECDSA-only offers, island.is, landsbankinn.is, bbc.co.uk, amazon.com and
+   rust-lang.org cannot finish a TLS 1.3 handshake. Their chains are all RSA: 2048-bit leaf
+   and intermediate, 2048/4096-bit roots (Amazon Root CA 1, ISRG Root X1 via cross-signed
+   "Root YR", GlobalSign), signed sha256- or sha384WithRSAEncryption. (visir.is fails for a
+   different reason: it has no TLS 1.3 at all. RSA does not fix that; it stays
+   `tls-handshake`.)
+   *No new hands:* pure arithmetic. RSA verify is s^e mod n; `crypto-bigint` 0.5 (already in
+   the tree under p256/p384) gives heap-free fixed-size Montgomery exponentiation (U4096).
+   *Pieces:*
+   | piece | where | what |
+   |---|---|---|
+   | `rsa.rs` (new, pure) | lib + kernel | `public(n, e, sig)` → s^e mod n; `pkcs1_verify(hash, digest)` EMSA-PKCS1-v1_5 with SHA-256/384/512 DigestInfo; `pss_verify(hash, msg_hash)` EMSA-PSS, MGF1 same hash, salt = hash length (RFC 8446 §4.2.3) |
+   | `tls.rs` | kernel | `KeyKind::Rsa{n,e}` parsed from SPKI (RSAPublicKey); `SigAlg` splits into RsaPkcs1Sha256/384/512; chain walk calls one `verify_sig`; leaf RSA key kept for CertificateVerify; `rsa_pss_rsae_*` accepted, PKCS#1 in CertificateVerify refused (TLS 1.3 forbids it); ClientHello adds RSA schemes via `enable_rsa_signatures()` |
+   | `gen-roots.py` → `roots.rs` | build | RSA roots join the ECC ones (`kind`, modulus, exponent), same source as today |
+   *Limits, confessed:* moduli over 4096 bits and RSASSA-PSS-signed certificates close as
+   `tls-rsa-unheld`. RSA here is verify-only: no private keys, nothing secret, so
+   constant-time arithmetic is not needed.
+   *Proof:* host `cargo test` with vectors made by Python `cryptography` (PKCS#1 v1.5
+   SHA-256/384, PSS SHA-256/384, 2048 and 4096 bits, plus one flipped bit that must fail);
+   `prove-3b.py` in QEMU: island.is, landsbankinn.is, www.bbc.co.uk, www.amazon.com,
+   www.rust-lang.org return HTTP 200, example.com/wikipedia stay 200, and a local TLS
+   server with an RSA cert whose name matches (`10.0.2.2`) but whose CA is ours alone
+   closes `tls-untrusted` (the path Stage 3 left unproven). Then the regressions and VM 108.
+   **Status 2026-12-08 — built and proved.** Host `cargo test` 20/20 (5 RSA: 7 generated
+   vectors PKCS#1/PSS at 2048/3072/4096 bits with SHA-256/384/512, plus the real island.is
+   leaf ← Amazon RSA 2048 M04 link; flipped bits, changed messages and the wrong padding all
+   fail). Root table: 170 roots (4 P-256, 41 P-384, 125 RSA), 72 KB. `prove-3b.py` 11/11:
+   island.is, landsbankinn.is, bbc.co.uk, amazon.com, rust-lang.org all HTTP 200 in TLS 1.3;
+   example.com and Wikipedia still 200; the named-but-unrooted RSA cert closed
+   `[tls-untrusted]` with no request ever decrypted. Regressions: prove-3 12/12, prove-2a
+   6/6, prove-2b 13/13, prove-l1 9/9, Mother prove-b1 9/9. Live VM 108 10/10 including
+   island.is and landsbankinn.is. Image 559 KB (fits only because of L1). Root source note:
+   the table merges the Windows root store with the Mozilla bundles on this PC, so it may
+   trust a few roots Mozilla alone would not.
 5. **Stage 4 (optional, later) — Pixel framebuffer & images**
    Only after Stage 3 is solid: move from 80×25 text mode to a VBE/UEFI linear framebuffer
    with a bitmap font and `no_std` PNG/JPEG decoder so bare metal can paint held pictures.

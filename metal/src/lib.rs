@@ -10,6 +10,7 @@ pub mod http;
 pub mod pixels;
 pub mod png;
 pub mod pointer;
+pub mod rsa;
 pub mod store;
 pub mod web;
 
@@ -772,5 +773,71 @@ result: [confession]
         }
         assert_eq!(doc.link_count, 1);
         assert_eq!(doc.link(0), "http://info.cern.ch/next.html");
+    }
+}
+
+#[cfg(test)]
+mod rsa_tests {
+    use super::rsa::{self, Hash, Key};
+
+    include!("../../tests/metal/rsa/vectors.rs");
+
+    fn hash(name: &str) -> Hash {
+        match name {
+            "Sha256" => Hash::Sha256,
+            "Sha384" => Hash::Sha384,
+            _ => Hash::Sha512,
+        }
+    }
+
+    fn verify(pss: bool, h: Hash, key: Key<'_>, msg: &[u8], sig: &[u8]) -> bool {
+        if pss {
+            rsa::pss_verify(key, h, msg, sig)
+        } else {
+            rsa::pkcs1_verify(key, h, msg, sig)
+        }
+    }
+
+    #[test]
+    fn rsa_vectors_verify() {
+        for (name, pss, h, n, e, msg, sig) in VECTORS {
+            assert!(verify(*pss, hash(h), Key { n, e }, msg, sig), "{} should verify", name);
+        }
+    }
+
+    #[test]
+    fn rsa_flipped_signature_bit_fails() {
+        for (name, pss, h, n, e, msg, sig) in VECTORS {
+            let mut bad = sig.to_vec();
+            let mid = bad.len() / 2;
+            bad[mid] ^= 0x01;
+            assert!(!verify(*pss, hash(h), Key { n, e }, msg, &bad), "{} flipped sig must fail", name);
+        }
+    }
+
+    #[test]
+    fn rsa_changed_message_fails() {
+        for (name, pss, h, n, e, msg, sig) in VECTORS {
+            let mut bad = msg.to_vec();
+            bad[0] ^= 0x80;
+            assert!(!verify(*pss, hash(h), Key { n, e }, &bad, sig), "{} changed msg must fail", name);
+        }
+    }
+
+    #[test]
+    fn rsa_wrong_padding_mode_fails() {
+        for (name, pss, h, n, e, msg, sig) in VECTORS {
+            assert!(!verify(!*pss, hash(h), Key { n, e }, msg, sig), "{} other padding must fail", name);
+        }
+    }
+
+    #[test]
+    fn rsa_refuses_oversize_and_even_moduli() {
+        let big = [0xFFu8; 513];
+        assert!(Key { n: &big, e: &[1, 0, 1] }.size().is_none());
+        let even = [0xFEu8; 256];
+        assert!(Key { n: &even, e: &[1, 0, 1] }.size().is_none());
+        let ok = [0xFFu8; 256];
+        assert_eq!(Key { n: &ok, e: &[1, 0, 1] }.size(), Some(256));
     }
 }

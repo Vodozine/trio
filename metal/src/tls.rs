@@ -2,7 +2,8 @@
 //! Pure safe `no_std` Rust: zero `unsafe`, zero heap. Uses blocking `embedded-tls`
 //! (`TLS_AES_128_GCM_SHA256`) over a smoltcp TCP adapter, backed by CPU `RDRAND`
 //! (from `hands.rs`), CMOS RTC Unix seconds (for certificate validity), and our
-//! compact static ECC Root CA table (`roots.rs`).
+//! compact static Root CA table (`roots.rs`: ECDSA P-256/P-384 and RSA up to 4096 bits,
+//! RSA arithmetic in `rsa.rs`).
 
 
 use embedded_io::{ErrorType, Read, Write};
@@ -16,7 +17,8 @@ use rand_core::{CryptoRng, CryptoRngCore, Error as RandError, RngCore};
 use sha2::{Digest, Sha256, Sha384};
 
 use crate::hands;
-use crate::roots::{self, ECC_ROOTS};
+use crate::roots::{self, ROOTS};
+use crate::rsa;
 
 pub const TLS_RX: usize = 16_640;
 pub const TLS_TX: usize = 4_096;
@@ -55,7 +57,7 @@ impl TlsFault {
             TlsFault::NoClock => "the machine clock gave no sensible date, so certificate dates cannot be checked",
             TlsFault::CertExpired => "the certificate is outside its valid dates by this machine's clock",
             TlsFault::CertName => "the certificate is not for this host",
-            TlsFault::CertRsa => "the chain is signed with RSA, which this bare substrate does not hold yet",
+            TlsFault::CertRsa => "the chain uses an RSA form this substrate does not hold (over 4096 bits, or a PSS-signed certificate)",
             TlsFault::CertUntrusted => "the chain does not reach a root this substrate trusts",
             TlsFault::BadSignature => "the server could not prove it holds the certificate's key",
             TlsFault::Handshake => "the TLS 1.3 handshake did not complete",
@@ -120,6 +122,10 @@ const OID_P384: &[u8] = &[0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x22];
 const OID_ECDSA_SHA256: &[u8] = &[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02];
 const OID_ECDSA_SHA384: &[u8] = &[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x03];
 const OID_RSA_PREFIX: &[u8] = &[0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01];
+const OID_RSA_SHA256: &[u8] = &[0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b];
+const OID_RSA_SHA384: &[u8] = &[0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0c];
+const OID_RSA_SHA512: &[u8] = &[0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0d];
+const OID_RSA_ENCRYPTION: &[u8] = &[0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01];
 const OID_CN: &[u8] = &[0x06, 0x03, 0x55, 0x04, 0x03];
 const OID_SAN: &[u8] = &[0x06, 0x03, 0x55, 0x1d, 0x11];
 const OID_BASIC_CONSTRAINTS: &[u8] = &[0x06, 0x03, 0x55, 0x1d, 0x13];
@@ -223,7 +229,9 @@ fn dns_match(pattern: &str, host: &str) -> bool {
 enum SigAlg {
     EcdsaSha256,
     EcdsaSha384,
-    Rsa,
+    RsaPkcs1(rsa::Hash),
+    /// RSA in a form not held (RSASSA-PSS certificate signatures, SHA-1, ...).
+    RsaUnheld,
     Other,
 }
 
@@ -231,7 +239,9 @@ enum SigAlg {
 enum KeyKind<'a> {
     P256(&'a [u8]),
     P384(&'a [u8]),
-    Rsa,
+    Rsa(rsa::Key<'a>),
+    /// An RSA key this substrate does not hold (over 4096 bits, even modulus, huge exponent).
+    RsaUnheld,
     Other,
 }
 
@@ -258,8 +268,14 @@ fn parse_sig_alg(seq_val: &[u8]) -> SigAlg {
         SigAlg::EcdsaSha256
     } else if oid_tlv == OID_ECDSA_SHA384 {
         SigAlg::EcdsaSha384
+    } else if oid_tlv == OID_RSA_SHA256 {
+        SigAlg::RsaPkcs1(rsa::Hash::Sha256)
+    } else if oid_tlv == OID_RSA_SHA384 {
+        SigAlg::RsaPkcs1(rsa::Hash::Sha384)
+    } else if oid_tlv == OID_RSA_SHA512 {
+        SigAlg::RsaPkcs1(rsa::Hash::Sha512)
     } else if oid_tlv.starts_with(OID_RSA_PREFIX) {
-        SigAlg::Rsa
+        SigAlg::RsaUnheld
     } else {
         SigAlg::Other
     }
@@ -289,8 +305,22 @@ fn parse_spki(spki_val: &[u8]) -> Option<KeyKind<'_>> {
         }
         return Some(KeyKind::Other);
     }
+    if alg_oid == OID_RSA_ENCRYPTION {
+        // RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }
+        let Some((0x30, _, seq, _)) = read_tlv(key_bytes) else {
+            return Some(KeyKind::RsaUnheld);
+        };
+        let Some((0x02, _, n, erest)) = read_tlv(seq) else {
+            return Some(KeyKind::RsaUnheld);
+        };
+        let Some((0x02, _, e, _)) = read_tlv(erest) else {
+            return Some(KeyKind::RsaUnheld);
+        };
+        let key = rsa::Key { n, e };
+        return Some(if key.size().is_some() { KeyKind::Rsa(key) } else { KeyKind::RsaUnheld });
+    }
     if alg_oid.starts_with(OID_RSA_PREFIX) {
-        return Some(KeyKind::Rsa);
+        return Some(KeyKind::RsaUnheld);
     }
     Some(KeyKind::Other)
 }
@@ -457,6 +487,17 @@ fn parse_cert<'a>(der: &'a [u8], host: Option<&str>) -> Option<ParsedCert<'a>> {
     })
 }
 
+/// Verifies one signature over `msg` (hashed here) with any key kind this substrate holds.
+fn verify_sig(key: KeyKind<'_>, sig_alg: SigAlg, msg: &[u8], sig: &[u8]) -> bool {
+    match (key, sig_alg) {
+        (KeyKind::Rsa(k), SigAlg::RsaPkcs1(h)) => rsa::pkcs1_verify(k, h, msg, sig),
+        (KeyKind::P256(_) | KeyKind::P384(_), SigAlg::EcdsaSha256 | SigAlg::EcdsaSha384) => {
+            verify_ecdsa_der(key, sig_alg, msg, sig)
+        }
+        _ => false,
+    }
+}
+
 fn verify_ecdsa_der(key: KeyKind<'_>, sig_alg: SigAlg, msg: &[u8], sig_der: &[u8]) -> bool {
     let hash_256 = || Sha256::digest(msg);
     let hash_384 = || Sha384::digest(msg);
@@ -502,11 +543,21 @@ fn verify_ecdsa_der(key: KeyKind<'_>, sig_alg: SigAlg, msg: &[u8], sig_der: &[u8
 }
 
 fn root_key(r: &roots::Root) -> KeyKind<'static> {
-    if r.p384 {
-        KeyKind::P384(r.key)
-    } else {
-        KeyKind::P256(r.key)
+    match r.kind {
+        roots::P384 => KeyKind::P384(r.key),
+        roots::RSA => KeyKind::Rsa(rsa::Key { n: r.key, e: r.e }),
+        roots::P256 => KeyKind::P256(r.key),
+        _ => KeyKind::Other,
     }
+}
+
+/// The leaf's public key, kept from Certificate until CertificateVerify.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LeafKind {
+    None,
+    P256,
+    P384,
+    Rsa,
 }
 
 // ---- TLS 1.3 verifier + provider ----
@@ -515,9 +566,11 @@ struct RootsVerifier {
     host: [u8; 128],
     host_len: usize,
     now: u64,
-    leaf_key: [u8; 97],
+    leaf_key: [u8; rsa::MAX_BYTES + 1],
     leaf_key_len: usize,
-    leaf_p384: bool,
+    leaf_e: [u8; 8],
+    leaf_e_len: usize,
+    leaf_kind: LeafKind,
     transcript: Option<Sha256>,
     fault: Option<TlsFault>,
 }
@@ -528,9 +581,11 @@ impl RootsVerifier {
             host: [0; 128],
             host_len: 0,
             now,
-            leaf_key: [0; 97],
+            leaf_key: [0; rsa::MAX_BYTES + 1],
             leaf_key_len: 0,
-            leaf_p384: false,
+            leaf_e: [0; 8],
+            leaf_e_len: 0,
+            leaf_kind: LeafKind::None,
             transcript: None,
             fault: None,
         }
@@ -595,14 +650,27 @@ impl TlsVerifier<Aes128GcmSha256> for RootsVerifier {
             KeyKind::P256(k) => {
                 self.leaf_key[..65].copy_from_slice(k);
                 self.leaf_key_len = 65;
-                self.leaf_p384 = false;
+                self.leaf_kind = LeafKind::P256;
             }
             KeyKind::P384(k) => {
                 self.leaf_key[..97].copy_from_slice(k);
                 self.leaf_key_len = 97;
-                self.leaf_p384 = true;
+                self.leaf_kind = LeafKind::P384;
             }
-            KeyKind::Rsa => return Err(self.fail(TlsFault::CertRsa)),
+            KeyKind::Rsa(k) => {
+                // size() held when parsed: n (with at most one leading zero) fits, e <= 8 bytes.
+                let n = strip_zeros(k.n);
+                let e = strip_zeros(k.e);
+                if n.len() > rsa::MAX_BYTES || e.len() > 8 {
+                    return Err(self.fail(TlsFault::CertRsa));
+                }
+                self.leaf_key[..n.len()].copy_from_slice(n);
+                self.leaf_key_len = n.len();
+                self.leaf_e[..e.len()].copy_from_slice(e);
+                self.leaf_e_len = e.len();
+                self.leaf_kind = LeafKind::Rsa;
+            }
+            KeyKind::RsaUnheld => return Err(self.fail(TlsFault::CertRsa)),
             KeyKind::Other => return Err(self.fail(TlsFault::CertUntrusted)),
         }
 
@@ -615,13 +683,13 @@ impl TlsVerifier<Aes128GcmSha256> for RootsVerifier {
             if self.now < cur.not_before || self.now > cur.not_after {
                 return Err(self.fail(TlsFault::CertExpired));
             }
-            if cur.sig_alg == SigAlg::Rsa {
+            if cur.sig_alg == SigAlg::RsaUnheld {
                 saw_rsa = true;
             }
             // Check trusted ECC roots first: if cur is directly issued by a trusted root, we're done!
-            for root in ECC_ROOTS {
+            for root in ROOTS {
                 if root.subject == cur.issuer
-                    && verify_ecdsa_der(root_key(root), cur.sig_alg, cur.tbs, cur.sig)
+                    && verify_sig(root_key(root), cur.sig_alg, cur.tbs, cur.sig)
                 {
                     trusted = true;
                     break;
@@ -639,7 +707,7 @@ impl TlsVerifier<Aes128GcmSha256> for RootsVerifier {
                 let cand = parsed[j].as_ref().unwrap();
                 if cand.is_ca
                     && cand.subject == cur.issuer
-                    && verify_ecdsa_der(cand.key, cur.sig_alg, cur.tbs, cur.sig)
+                    && verify_sig(cand.key, cur.sig_alg, cur.tbs, cur.sig)
                 {
                     next_idx = Some(j);
                     break;
@@ -674,22 +742,34 @@ impl TlsVerifier<Aes128GcmSha256> for RootsVerifier {
         msg[64..64 + CTX.len()].copy_from_slice(CTX);
         msg[64 + CTX.len()..].copy_from_slice(&digest);
 
-        let key = if self.leaf_p384 {
-            KeyKind::P384(&self.leaf_key[..self.leaf_key_len])
-        } else {
-            KeyKind::P256(&self.leaf_key[..self.leaf_key_len])
-        };
-        let sig_alg = match verify.signature_scheme {
-            SignatureScheme::EcdsaSecp256r1Sha256 => SigAlg::EcdsaSha256,
-            SignatureScheme::EcdsaSecp384r1Sha384 => SigAlg::EcdsaSha384,
-            SignatureScheme::RsaPssRsaeSha256
-            | SignatureScheme::RsaPssRsaeSha384
-            | SignatureScheme::RsaPssRsaeSha512 => {
-                return Err(self.fail(TlsFault::CertRsa));
+        let ok = match (self.leaf_kind, verify.signature_scheme) {
+            (LeafKind::P256 | LeafKind::P384, SignatureScheme::EcdsaSecp256r1Sha256 | SignatureScheme::EcdsaSecp384r1Sha384) => {
+                let key = if self.leaf_kind == LeafKind::P384 {
+                    KeyKind::P384(&self.leaf_key[..self.leaf_key_len])
+                } else {
+                    KeyKind::P256(&self.leaf_key[..self.leaf_key_len])
+                };
+                let sig_alg = if verify.signature_scheme == SignatureScheme::EcdsaSecp384r1Sha384 {
+                    SigAlg::EcdsaSha384
+                } else {
+                    SigAlg::EcdsaSha256
+                };
+                verify_ecdsa_der(key, sig_alg, &msg, verify.signature)
             }
-            _ => return Err(self.fail(TlsFault::BadSignature)),
+            // TLS 1.3 servers with RSA keys sign CertificateVerify with RSA-PSS (RFC 8446 4.4.3);
+            // PKCS#1 v1.5 there is refused as a bad signature.
+            (LeafKind::Rsa, SignatureScheme::RsaPssRsaeSha256 | SignatureScheme::RsaPssRsaeSha384 | SignatureScheme::RsaPssRsaeSha512) => {
+                let hash = match verify.signature_scheme {
+                    SignatureScheme::RsaPssRsaeSha256 => rsa::Hash::Sha256,
+                    SignatureScheme::RsaPssRsaeSha384 => rsa::Hash::Sha384,
+                    _ => rsa::Hash::Sha512,
+                };
+                let key = rsa::Key { n: &self.leaf_key[..self.leaf_key_len], e: &self.leaf_e[..self.leaf_e_len] };
+                rsa::pss_verify(key, hash, &msg, verify.signature)
+            }
+            _ => false,
         };
-        if !verify_ecdsa_der(key, sig_alg, &msg, verify.signature) {
+        if !ok {
             return Err(self.fail(TlsFault::BadSignature));
         }
         Ok(())
@@ -737,7 +817,8 @@ where
         verifier: RootsVerifier::new(now),
     };
     let alpn: [&[u8]; 1] = [b"http/1.1"];
-    let config = TlsConfig::new().with_server_name(host).with_alpn(&alpn);
+    // RSA schemes join the offer (Stage 3b): verified here by rsa.rs, not by embedded-tls.
+    let config = TlsConfig::new().enable_rsa_signatures().with_server_name(host).with_alpn(&alpn);
 
     let mut tls: TlsConnection<'_, S, Aes128GcmSha256> = TlsConnection::new(stream, rx_buf, tx_buf);
     if let Err(e) = tls.open(TlsContext::new(&config, &mut provider)) {
@@ -780,4 +861,10 @@ where
     }
     let _ = tls.close();
     Ok((len, cut))
+}
+
+/// The number without the leading zero bytes DER puts in front of a set top bit.
+fn strip_zeros(b: &[u8]) -> &[u8] {
+    let z = b.iter().take_while(|&&x| x == 0).count();
+    &b[z..]
 }
