@@ -17,4 +17,12 @@ fn main() {
     println!("cargo:rustc-env=TRIO_FIELD_PATH={}", field.display());
     println!("cargo:rerun-if-env-changed=TRIO_FIELD");
     println!("cargo:rerun-if-changed={}", field.display());
+
+    // The loader's proof (L1): TRIO_LOADER_PAD bytes of a known pattern built into the image,
+    // read back at boot. Empty unless asked for, so a normal image carries nothing extra.
+    let pad: usize = env::var("TRIO_LOADER_PAD").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let bytes: Vec<u8> = (0..pad).map(|i| (i.wrapping_mul(31).wrapping_add(7) & 0xFF) as u8).collect();
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("pad.bin");
+    std::fs::write(&out, bytes).expect("could not write the loader pad");
+    println!("cargo:rerun-if-env-changed=TRIO_LOADER_PAD");
 }

@@ -29,6 +29,35 @@ use field::{Machine, Noun, Place};
 
 core::arch::global_asm!(include_str!("wake.s"), options(att_syntax));
 
+/// The loader's proof (L1): empty unless TRIO_LOADER_PAD asked for a pattern to be built in.
+static PAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/pad.bin"));
+
+/// Reads the pad back byte by byte (volatile, so nothing is assumed) and says on the witness
+/// whether the far end of the image arrived intact above 1 MB.
+fn loader_witness() {
+    if PAD.is_empty() {
+        return;
+    }
+    let mut broken = None;
+    for i in 0..PAD.len() {
+        // SAFETY: i < PAD.len(); a plain read of our own constant, forced to really happen.
+        let b = unsafe { core::ptr::read_volatile(PAD.as_ptr().add(i)) };
+        if b != (i.wrapping_mul(31).wrapping_add(7) & 0xFF) as u8 {
+            broken = Some(i);
+            break;
+        }
+    }
+    let mut line = Text::<128>::new();
+    let end = PAD.as_ptr() as usize + PAD.len();
+    let _ = match broken {
+        None => write!(line, "loader: pad {} bytes intact, image reaches {:#x}
+", PAD.len(), end),
+        Some(i) => write!(line, "loader: pad broken at byte {} of {}
+", i, PAD.len()),
+    };
+    hands::send(line.as_str());
+}
+
 /// The field, built into the image: there is no disk to read it from.
 static FIELD: &str = include_str!(env!("TRIO_FIELD_PATH"));
 
@@ -39,6 +68,9 @@ const DIM: u8 = 0x08;
 #[no_mangle]
 pub extern "C" fn kmain() -> ! {
     let witness = hands::serial();
+    if witness {
+        loader_witness();
+    }
     // The canvas only when the image was built for a field that stands on it: then wake has
     // already asked the BIOS for a pixel mode, and this is what it answered.
     let screen = if hands::canvas_asked() { Some(hands::screen()) } else { None };

@@ -126,6 +126,42 @@ tested so it never burns a host core idle.
    named but unrooted cert. Size: the image needed `opt-level = "z"` to stay under the
    0x70000 real-mode load ceiling (52.7 KB headroom left); the next growth needs a loader
    that copies the image above 1 MB.
+4b. **L1 — Loader above 1 MB (paper map, 2026-12-08)**
+   *Why:* both starts load the whole image into the low window 0x7C00..0x70000 (~416 KB).
+   El Torito copies `len/512` sectors to 0x7C00; a disk start reads them with `int 13h`.
+   Stage 3 left 52.7 KB under that ceiling at `opt-level = "z"`.
+   *Hands (all BIOS, still 16-bit, before long mode):*
+   | hand | what | from where |
+   |---|---|---|
+   | read | `int 13h AH=42h` extended read, LBA in the drive's own sector size | BIOS |
+   | measure | `int 13h AH=48h` drive parameters: bytes per sector (512 disk, 2048 CD) | BIOS |
+   | lift | `int 15h AH=87h` move a 32 KB bounce buffer to memory above 1 MB | BIOS |
+   *Layout:* the low part (`.boot` + `.stage2`: boot sector, real-mode helpers, GDT,
+   `long_entry`) stays linked at 0x7C00. The high part (all Rust `.text/.rodata/.data`) is
+   linked at VMA 0x100000 with its LMA right after the low part, so the flat file stays
+   contiguous. `.bss` follows the high part; stack still from 16 MB down.
+   *File stamps (make-image.py, in `.stage2` after the pixel stamp):* `high_offset` (byte
+   offset of the high part in the image, 2048-aligned so both sector sizes divide it),
+   `high_size`, and `cd_lba` (the boot image's 2048-byte sector on the CD; 0 means disk).
+   El Torito's sector count covers only the low part.
+   *Order:* boot sector reads the low part (disk) or finds it (CD) → measure sector size
+   → loop: read 32 KB into bounce 0x20000, lift to 0x100000 + done, until `high_size` →
+   pixels → A20 → paging → long mode → zero `.bss` → kmain.
+   *Confessed failure:* a read or lift that fails prints a letter through the BIOS and halts
+   (`D` disk read, `H` high lift, `S` bad sector size), never jumps into half a kernel.
+   *Proof:* `prove-l1.py` boots the ISO and the raw disk image in QEMU; a build-time pad
+   (`TRIO_LOADER_PAD` bytes of a known pattern, read back at boot with volatile reads)
+   pushes the image well past 0x70000 and the witness says `loader: pad N bytes intact`.
+   Then the release profile returns to `opt-level = "s"` (above the old ceiling), and
+   prove-3 / prove-2a / prove-2b / prove-b1 plus VM 108 must still pass.
+   **Status 2026-12-08 — built and proved.** `prove-l1.py` 9/9: a 2,492,416-byte image
+   (2 MiB pad, 76 × 32 KB) booted from the ISO and from the raw disk image, the pad read back
+   intact up to 0x353214 both ways, and boot https still crossed. Release is back at
+   `opt-level = "s"` (460,800-byte image, above the old ceiling as a normal build):
+   prove-3 12/12, prove-2a 6/6, prove-2b 13/13, Mother prove-b1 9/9, and live VM 108
+   `prove-3-vm108.py` 8/8 on a 496 KB ISO. New ceiling: `.bss` must end below 0xC00000
+   (about 7.8 MB of image beside today's 3.2 MB `.bss`). Not yet shown: the `D`/`H`/`S` stop
+   letters (they print through the BIOS to the screen, not the serial witness).
 5. **Stage 4 (optional, later) — Pixel framebuffer & images**
    Only after Stage 3 is solid: move from 80×25 text mode to a VBE/UEFI linear framebuffer
    with a bitmap font and `no_std` PNG/JPEG decoder so bare metal can paint held pictures.

@@ -1,7 +1,8 @@
 # wake — the first hand. The BIOS loads these 512 bytes to 0x7C00 and jumps here, in the
 # 16-bit mode every PC starts in. This sector:
-#   1. brings in the rest of the image, right after itself, unless it is already there
-#      (a CD start loads it all; a disk start loads only this sector);
+#   1. brings in the low part of the image, right after itself, unless it is already there
+#      (a CD start loads it; a disk start loads only this sector), then (high_wake) the
+#      high part, all of Rust, read through a bounce buffer and lifted to 1 MB;
 #   2. maps the first four gigabytes of memory to themselves (page tables at 0x1000-0x6FFF),
 #      the fourth uncached, so a PCI card's registers near 0xFE00_0000 are reachable;
 #   3. if the image is stamped for the canvas, asks the BIOS for pixels and its letters;
@@ -23,11 +24,11 @@ _start:
     movb    %dl, boot_drive
     sti
 
-    # Is the rest already here? A CD start loads the whole image: its mark is at 0x7E00.
+    # Is the low part already here? A CD start loads it: its mark is at 0x7E00.
     cmpl    $0x4C41544D, 0x7E00         # "MTAL"
     je      loaded
 
-    # A disk start: read the rest with the BIOS, 64 sectors at a time.
+    # A disk start: read the low part with the BIOS, 64 sectors at a time.
     movw    $_rest_sectors, %cx
     movw    $0x07E0, %bx                # segment of 0x7E00
 read:
@@ -62,6 +63,7 @@ read:
 loaded:
     cmpl    $0x4C41544D, 0x7E00         # the mark must be here now
     jne     disk_error
+    call    high_wake                   # the high part, above 1 MB, while the BIOS can still read
     call    pixels_wake                 # while the BIOS is still here: pixels, if the field asks
     cli
 
@@ -109,7 +111,9 @@ loaded:
     ljmp    $0x08, $long_entry
 
 disk_error:
-    movw    $0x0E44, %ax                # "D" on the screen, through the BIOS: the rest could not be read
+    movb    $0x44, %al                  # "D": the image could not be read
+fail:                                   # the letter in AL on the screen, through the BIOS, then stop
+    movb    $0x0E, %ah
     xorw    %bx, %bx
     int     $0x10
 4:
@@ -163,6 +167,112 @@ boot_drive:
 .global stamp_pixels
 stamp_pixels:
     .byte   0                           # make-image.py sets 1 when the field stands on the canvas
+stamp_cd_lba:
+    .long   0                           # make-image.py: the boot image's 2048-byte sector on the CD
+stamp_high_offset:
+    .long   _high_offset                # read by make-image.py: where the high part starts in the file
+stamp_high_chunks:
+    .long   _high_chunks                # read by make-image.py: how many 32 KB pieces it is
+
+# high_wake — still 16-bit, the BIOS still here. The high part (all of Rust) is linked to
+# run at 1 MB, past what the BIOS loads or reads into. It comes in 32 KB at a time:
+#   int 13h 48h  how big this drive's sectors are (512 a disk, 2048 a CD);
+#   int 13h 42h  read 32 KB of the high part into the bounce buffer at 0x20000;
+#   int 15h 87h  the BIOS's own block move lifts it to 1 MB + what is already there.
+# Any refusal stops the machine with a letter (S sector size, D read, H lift): it never
+# jumps into half a kernel.
+.code16
+high_wake:
+    movw    $0x1E, drive_params
+    movw    $drive_params, %si
+    movb    $0x48, %ah
+    movb    boot_drive, %dl
+    int     $0x13
+    jc      1f
+    movw    drive_params+0x18, %ax
+    cmpw    $512, %ax
+    je      2f
+    cmpw    $2048, %ax
+    je      3f
+1:
+    movb    $0x53, %al                  # "S": the drive's sector size is not one we read
+    jmp     fail
+2:
+    movl    $_high_off512, %eax         # a disk: the image starts at LBA 0
+    movw    $64, %bx
+    jmp     4f
+3:
+    movl    stamp_cd_lba, %eax          # a CD: the image starts where the boot catalog says
+    addl    $_high_off2048, %eax
+    movw    $16, %bx
+4:
+    movl    %eax, high_lba
+    movw    %bx, high_per
+    movl    $0x100000, high_dest
+    movl    $_high_chunks, %eax
+    movl    %eax, high_left
+5:
+    cmpl    $0, high_left
+    je      9f
+    movw    high_per, %ax
+    movw    %ax, dap_count
+    movw    $0x2000, dap_segment        # the bounce buffer, 0x20000
+    movl    high_lba, %eax
+    movl    %eax, dap_lba
+    movl    $0, dap_lba+4
+    movw    $dap, %si
+    movb    $0x42, %ah
+    movb    boot_drive, %dl
+    int     $0x13
+    jc      6f
+    movl    high_dest, %eax             # the lift's destination: 1 MB + what is done
+    movw    %ax, move_gdt+0x1A
+    shrl    $16, %eax
+    movb    %al, move_gdt+0x1C
+    movb    %ah, move_gdt+0x1F
+    xorw    %ax, %ax
+    movw    %ax, %es
+    movw    $move_gdt, %si
+    movw    $0x4000, %cx                # 32 KB, in 16-bit words
+    movb    $0x87, %ah
+    int     $0x15
+    jc      7f
+    testb   %ah, %ah
+    jnz     7f
+    addl    $0x8000, high_dest
+    movzwl  high_per, %eax
+    addl    %eax, high_lba
+    decl    high_left
+    jmp     5b
+6:
+    movb    $0x44, %al                  # "D": a piece of the high part could not be read
+    jmp     fail
+7:
+    movb    $0x48, %al                  # "H": the BIOS would not lift it above 1 MB
+    jmp     fail
+9:
+    ret
+
+.balign 8
+move_gdt:                               # int 15h 87h's table: two blanks, from, to, two blanks
+    .quad   0, 0
+    .word   0xFFFF, 0x0000              # from: the bounce buffer, 0x020000
+    .byte   0x02, 0x93, 0x00, 0x00
+    .word   0xFFFF, 0x0000              # to: set before each lift
+    .byte   0x00, 0x93, 0x00, 0x00
+    .quad   0, 0
+.balign 4
+high_lba:
+    .long   0
+high_left:
+    .long   0
+high_dest:
+    .long   0
+high_per:
+    .word   0
+.balign 2
+drive_params:
+    .space  0x1E
 
 # pixels — still 16-bit, the BIOS still here. Only when the image is stamped:
 #   the BIOS's own 8 x 16 letters (int 10h, 1130h) are copied to 0x70000;
