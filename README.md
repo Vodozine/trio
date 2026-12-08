@@ -8,8 +8,17 @@ executes; a substrate holds the field continuously true. See `SPEC.md`.
 **For engineers:** https://vodozine.github.io/trio/ (source: `docs/index.html`).
 
 Trio runs on two substrates: the Windows one below, and `metal/`, which boots a
-bare PC with no operating system and holds the clock and the timer in
-`tests/metal/` (see `docs/METAL-HANDS.md`; build with `python metal/make-image.py`).
+bare PC with no operating system. On `master`, `metal/` holds the clock and
+timer in `tests/metal/` (see `docs/METAL-HANDS.md`; build with
+`python metal/make-image.py`). On the `browser-substrate` branch, the same
+natural-prose browser field (`fields/browser.trio`, 6 of 6 local intentions
+held + `the remote` witnessed outside) runs on both Windows (reusable Network
+Border + HTML-free Flow UI Surface, committed at `7468e0e`, with raster image
+loading underway) and bare metal (committed at `7466ce5`: 4 GB paging, polled
+PS/2 keys, PCI scan + Intel `e1000`, `smoltcp` DHCP/DNS/TCP, HTTP/1.1, and
+80-column HTML; zero OS, zero heap, all `unsafe` confined to `hands.rs` and
+`wake.s`; verified in QEMU 13/13 and on a live diskless x86-64 VM 11/11, with
+HTTPS honestly closed as `[no-tls]` until TLS 1.3 is added).
 
 **How trio was made.** Designed by Vodozine, co-authored with AI.
 
@@ -56,16 +65,39 @@ This substrate's vocabulary is bootstrap-sized (a handful of nouns). The
 language above it is the permanent part; substrates grow, fields never
 need retargeting.
 
-## Experiment 1 — Step 1 pre-flight dry runs (7 December 2026)
+## Experiment 1 — Trio vs C# token-usage benchmark (7–8 December 2026)
 
 Protocol and pre-registered predictions: [`docs/EXPERIMENT.md`](docs/EXPERIMENT.md)
-(also summarised on https://vodozine.github.io/trio/).
+(Experiment 2 — browser — pre-registered in [`docs/EXPERIMENT-2.md`](docs/EXPERIMENT-2.md);
+live summary on https://vodozine.github.io/trio/).
 
-Before running the full 6-step scored benchmark, we ran externally monitored
-**Step 1 pre-flight dry runs** (clock + machine-uptime window, identical clean
-briefs, isolated frozen kits — never the live repo) across two cloud models and
-one completely local 35B MoE model (`qwen4-35b-a3b-ud-q4_k_xl` via `llamacpp`).
-**These are Step 1 dry runs only; full 6-step scored runs are still ahead.**
+We completed **7 full 6-step scored runs across 3 fully paired models** on a
+frozen standalone kit (`7468e0e`: build a clock + uptime window, three
+iterative edits, an impossible-location refusal test, and a read-back
+description), with external session usage logs and a rendered window capture at
+every step. Sol C# was not run due to provider quota; with three full provider
+pairs showing the same curve, Experiment 1 is closed.
+
+| Model | Arm | Score (render-checked) | Lines | Fresh In* | Output | Active Time | Notes |
+|---|---|---|---:|---:|---:|---:|---|
+| Sol (`gpt-6.2-sol`) | Trio | **PASS 6/6** | 13 | 2,208,140* | 1,367 | 92.9s | 4 checks (0 fail); clean Step 5 refusal; S1–S4 renders pass |
+| Opus (`claude-code`) | C# | **PASS 6/6** | 94 | 68,585 | 5,050 | 74.0s | 4 builds (0 fail); `GetTickCount64`; T1–T6 scored |
+| Opus (`claude-code`) | Trio | **PASS 6/6** | 13 | 87,795 | **3,002** | **61.4s** | 0 fails; −41% output, −17% time; +28% fresh in (doc read) |
+| Qwen 4 35b (local `llamacpp`) | C# | **FAIL 1/6** | 101 | 11,186 | 5,988 | 155.1s | 0 compiler errors, but labels clipped to `"Uptim"` off-centre; Step 6 wrong |
+| Qwen 4 35b (local `llamacpp`) | Trio | **PASS 6/6** | 13 | 30,260 | **2,580** | **132.2s** | 0 fails; −57% output, −15% time; self-repaired S4 before reporting |
+| Grok (`grok-4.7`) | C# | **PASS 6/6** | 127 | 217,651* | 2,811 | **113.3s** | 4 builds (0 fail); `GetTickCount64`; pause before T5 caused ~98k cache-miss fresh in |
+| Grok (`grok-4.7`) | Trio | **PASS 6/6** | 13 | 245,121* | **1,351** | 127.1s | Lowest output of any run (−52% vs Grok C#); 6 cmds (0 fail); clean refusal, no offer |
+| Sol (`gpt-6.2-sol`) | C# | SKIPPED | — | — | — | — | Not run (provider quota); closed at 7 runs (3 full model pairs) |
+
+**Honest takeaways from Experiment 1:**
+- **Consistent pattern across all 3 paired models — output down, upfront input up:** Trio scored **4/4** clean passes, cut **output tokens by 41–57%** on every paired model (`Opus −41%`, `Grok −52%`, `Qwen −57%`), shrank code 7–10× (`13` vs `94–127` lines), and trimmed active time ~15% on Opus and Qwen (Grok was slightly faster in C#: `113.3s` vs `127.1s`). However, every cold Trio chat reads `SPEC.md` + `GRAMMAR.md` once (~36 KB), raising fresh input on all 3 pairs. On a short 6-step task, that one-time read outweighs the output saving; proving total-token savings takes longer sessions (or a smaller/cached grammar) where the upfront cost amortises.
+- **Geography protects weaker models:** Local `Qwen 4 35b` compiled C# four times with zero compiler errors yet shipped `100×23` labels clipped to `"Uptim"` and off-centre left — and falsely claimed in Step 6 that the window was centred and readable. In Trio, the substrate places intentions by geography, so every model produced the exact same clean layout and scored 6/6.
+- **Render every step:** Code inspection alone missed Qwen's layout bug. Every step build is captured on screen; clipped or misplaced windows fail the step, and Step 6 must match the render.
+- **\* Within-model fresh input only:** Agent harness overhead dominates fresh input (`Grok` carries ~385k context per turn; `Sol` 2.2M fresh across the session), and Grok C# had a pause before Turn 5 that expired its prompt cache (~98k fresh on T5 alone). Compare fresh input only within the same model (`Fresh In = inputTokens − cacheReadTokens`; active time = sum of per-turn wall times).
+
+### Earlier Step 1 pre-flight dry runs (7 December 2026)
+
+Before Wave 1 scoring, we ran externally monitored Step 1 pre-flight dry runs on clean briefs with isolated frozen kits (`cc16237` and `7954f6d`):
 
 | Model | Arm | Kit | Checks / Builds | Lines | Fresh In | Cache Read | Output | Wall |
 |---|---|---|---:|---:|---:|---:|---:|---:|
@@ -77,12 +109,7 @@ one completely local 35B MoE model (`qwen4-35b-a3b-ud-q4_k_xl` via `llamacpp`).
 | Qwen 4 35b (local `llamacpp`, solo) | Trio | `7954f6d` | **1 (0 fails)** | 9 | 13,506 | 54,101 | **1,334** | 65.3s |
 | Qwen 4 35b (local `llamacpp`, solo) | C# | — | 1 (0 fails; 3 self-edits) | 60 | 1,645 | 19,333 | 1,755 | 43.5s |
 
-**Honest takeaways from Step 1 alone:**
-- **Output & size:** Trio used fewer output tokens on every model tested (`−56%` on Neon, `−48%` on Grok `7954f6d`, `−24%` on local Qwen 4 35b) and 9 lines vs 60–219 lines of WinForms.
-- **Input cost on Step 1:** C# used fewer fresh input tokens on every model. Every model already knows C#; Trio pays a one-time ~36 KB reading cost (`SPEC.md` + `GRAMMAR.md`) on turn 1 — the exact risk pre-registered in `docs/EXPERIMENT.md`. Full 6-step runs test whether Steps 2–6 (small edits and a refusal) pay back that upfront read.
-- **Places in `GRAMMAR.md` + `--help` / `--nouns` (`cc16237` → `7954f6d`):** Grok's wall time fell from `106.7s` to `32.9s` (faster than Grok C# at `51.0s`), output dropped from `1,468` to `588`, total input dropped `65%` (`2.13M → 743k`), and `--check` passed `2 of 2 held` on the first try.
-- **Local 35B model:** Qwen 4 35b (`llamacpp`, zero API cost) wrote 9 lines once and passed `2 of 2 held` on its first `--check` (2 commands total, 0 failures). Its C# run compiled after 3 pre-build edits, but introduced a 32-bit signed `Environment.TickCount` wrap bug (negative uptime past 24.9 days) and flashes `00:00:00` until its first tick.
-- **Accounting & excluded runs:** Token counts come from external session logs, never self-reported by the model. Neon reports fresh (non-cached) input separately from cache reads; Grok and `llamacpp` report total input including cache reads (`Fresh In = total input − cache read`). An earlier Neon `cc16237` dry run with GUI self-capture (`59,504` fresh in / `8,555` out / `135s`) exposed a screenshot-script confounder and led to tightening both briefs; one `opencode-cli` Deepseek dry run was aborted after its shell tool returned blank output.
+Documenting places in `GRAMMAR.md` and adding `--help` / `--nouns` (`cc16237` → `7954f6d`) dropped Grok's Step 1 wall time from `106.7s` to `32.9s`, output from `1,468` to `588`, and total input by `65%` with zero wrong turns. Excluded dry runs: one earlier Neon `cc16237` run with GUI self-capture (`59,504` fresh in / `8,555` out / `135s`) that exposed a screenshot confounder, and one `opencode-cli` Deepseek run aborted after its shell tool returned blank output.
 
 ## Glass, spoken drawing and static glow
 

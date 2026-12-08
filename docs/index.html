@@ -100,7 +100,14 @@
   td.arm-cs{color:var(--dim);font-family:var(--mono);white-space:nowrap}
   td.kit{font-family:var(--mono);font-size:13px;color:var(--faint);white-space:nowrap}
   td.ok{color:var(--held);font-family:var(--mono);white-space:nowrap}
+  td.fail{color:var(--unheld);font-family:var(--mono);white-space:nowrap}
+  td.hold{color:var(--faint);font-family:var(--mono);white-space:nowrap}
   .note{color:var(--dim);font-size:14.5px;margin-top:20px;max-width:860px}
+  details.archive{margin-top:28px;border:1px solid var(--line);border-radius:14px;padding:16px 22px;background:rgba(255,255,255,.015)}
+  details.archive summary{cursor:pointer;font-family:var(--mono);font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--there);list-style:none}
+  details.archive summary::-webkit-details-marker{display:none}
+  details.archive summary::before{content:"▸ ";color:var(--there)}
+  details.archive[open] summary::before{content:"▾ "}
 
   /* ---------- roadmap ---------- */
   .road{position:relative;margin-top:56px;padding-left:46px}
@@ -330,9 +337,9 @@
     <h2>The grammar is harvested,<br>never designed ahead.</h2>
     <p class="big">The working loop is four steps. <b>Write the field you wish existed. Run it. Read the confession. Add only the primitive it asks for.</b> Every word in <code>GRAMMAR.md</code> was earned by a real field, and the doc records which one, along with the bug that paid for each law. It's a disciplined way for <b>humans and AI to co-author</b> a system without speculative abstraction.</p>
     <div class="stats">
-      <div class="stat"><div class="v" style="color:var(--there)">~35</div><div class="l">fields running: calendar, two-track tape, 1080p video editor, vector drawing, pong, Life, a synth, n-body…</div></div>
+      <div class="stat"><div class="v" style="color:var(--there)">36</div><div class="l">fields running: a browser (on Windows and bare metal), calendar, two-track tape, 1080p video editor, vector drawing, pong, Life, a synth, n-body…</div></div>
       <div class="stat"><div class="v" style="color:var(--that)">85/85</div><div class="l">conformance checks pass, each a field plus the exact confession it must give</div></div>
-      <div class="stat"><div class="v" style="color:var(--result)">~9.8k</div><div class="l">lines of C# in the whole substrate. No SDK, no NuGet; it builds with the csc in every Windows install</div></div>
+      <div class="stat"><div class="v" style="color:var(--result)">~13.6k</div><div class="l">lines of C# in the Windows substrate on <code>master</code> (~15k with the browser branch). No SDK, no NuGet; builds with the <code>csc</code> in every Windows install</div></div>
       <div class="stat"><div class="v" style="color:var(--held)">0</div><div class="l">verbs. The video editor saves itself back <i>as prose</i>, and refuses by name when it can't say something</div></div>
     </div>
   </div>
@@ -364,16 +371,16 @@
     <div class="machine">
       <div class="lbl">THE MACHINE — places it offers</div>
       <div class="ports">
-        <div class="port">pixels</div><div class="port">keys</div><div class="port">clock</div><div class="port">disk</div><div class="port off">network ?</div>
+        <div class="port">pixels</div><div class="port">keys</div><div class="port">clock</div><div class="port">network</div><div class="port off">disk ?</div>
       </div>
       <div class="fields">
+        <div class="fld">browser<small>6/6 held</small></div>
         <div class="fld">calendar<small>13/13 held</small></div>
-        <div class="fld">pong<small>held</small></div>
         <div class="fld">brace<small>3/3 held</small></div>
         <div class="fld">tape<small>12/12 held</small></div>
       </div>
       <div class="braceline">brace — the orbit around trio · its own clock · [unkept] · autosave on time's edges</div>
-      <div class="strip">all fields open · <span class="no">[wire] not held — a network device at slot 3, but no field speaks its tongue yet</span></div>
+      <div class="strip">all fields open · <span class="no">[shelf] not held — a disk at slot 4, but no bare-metal field speaks its tongue yet</span></div>
     </div>
 
     <div class="os-compare">
@@ -384,8 +391,8 @@
 
     <div class="boot">
       <figure>
-        <img src="img/metal-proxmox.png" alt="The Proxmox console of VM 108, trio-metal: 12:18:59 in large block digits, 1:10 awake under it, and the honesty strip at the bottom">
-        <figcaption>Proxmox · VM 108 &ldquo;trio-metal&rdquo; · no operating system, only the field (first tried in QEMU)</figcaption>
+        <img src="img/metal-first-boot.png" alt="Bare-metal x86-64 VGA text console showing 12:16:33 in large block digits, 0:05 awake under it, and the Trio honesty strip at the bottom">
+        <figcaption>x86-64 bare-metal console &middot; no operating system, only the field (verified in QEMU and on a bare x86-64 VM)</figcaption>
       </figure>
       <div>
         <div class="num">IT BOOTS</div>
@@ -399,6 +406,26 @@
           <li><b>say</b> the same honesty strip, on the bottom rows and out the serial line</li>
         </ul>
         <p style="margin-top:14px">Every <code>unsafe</code> line is in one file. Broken fields are refused on bare metal with the same words Windows uses. The time is the clock chip's own, and the strip says it knows no time zone.</p>
+      </div>
+    </div>
+
+    <div class="boot" style="margin-top:64px">
+      <figure>
+        <img src="img/metal-browser-example.png" alt="Bare-metal Trio browser in 80x25 VGA text mode showing http://example.com rendered with the confession bar (HTTP 200, unheld: 1 script, 1 style) and 6 of 6 intentions held at the bottom">
+        <figcaption>80&times;25 VGA text capture of the zero-OS bare-metal browser fetching <code>http://example.com</code> (commit <code>7466ce5</code> on <code>browser-substrate</code>)</figcaption>
+      </figure>
+      <div>
+        <div class="num">IT BROWSES</div>
+        <h3>The browser field on bare metal.</h3>
+        <p>The same discipline scaled straight from a clock to the web. <code>fields/browser.trio</code> holds <b>6 of 6</b> local intentions and witnesses 1 outside (<code>the remote</code>). Its strip named the exact hands a bare machine must offer: <b>pixels, keys, a clock, and a network &mdash; nothing more.</b> So <code>metal/</code> grew into a live zero-OS, zero-heap web browser (~3.95k lines of <code>no_std</code> Rust + assembly):</p>
+        <ul class="hands">
+          <li><b>wake</b> 4 GB identity paging in <code>wake.s</code> so PCI MMIO BARs work with no dynamic paging</li>
+          <li><b>keys</b> polled PS/2 keyboard (<code>0x64</code>/<code>0x60</code>) &mdash; type URLs, <code>Tab</code> links, <code>Enter</code>, scroll, back/forward, reload</li>
+          <li><b>bus + wire</b> PCI scan (<code>0xCF8</code>/<code>0xCFC</code>) + polled Intel <code>e1000</code> (<code>82540EM</code>) with static DMA rings in <code>.bss</code></li>
+          <li><b>cross</b> pure safe <code>no_std</code> Rust: <code>smoltcp</code> DHCPv4, ARP, DNS, TCP + HTTP/1.1 redirects/chunked + 80-col HTML flow</li>
+          <li><b>honesty</b> all <code>unsafe</code> stays in <code>hands.rs</code> and <code>wake.s</code>; HTTPS confesses <code>[no-tls]</code> until TLS 1.3 is added, gzip confesses <code>[unheld-encoding]</code></li>
+        </ul>
+        <p style="margin-top:14px">Verified end-to-end in QEMU (13/13 browser checks, 6/6 network regression checks) and on a live diskless x86-64 VM (11/11 checks across <code>example.com</code>, <code>info.cern.ch</code> link follow and back, and an HTTP redirect with honest gzip confession). See <code>docs/METAL-BROWSER-HANDS.md</code>.</p>
       </div>
     </div>
   </div>
@@ -466,28 +493,44 @@
     </div>
 
     <h3 style="margin-top:70px">Where it actually stands today</h3>
-    <p style="color:var(--dim);max-width:760px">Step 1 is built. The substrate reads the machine before any field, and every strip ends with what the machine offers. Following the field-first protocol, <code>door.trio</code> was written on paper first and its confession read <i>before</i> any network code. That confession found a real gap:</p>
-    <div class="term" style="margin-top:26px">
-      <div class="bar"><i></i><i></i><i></i><span>real output, 7 Dec 2026</span></div>
-      <pre class="static"><span class="cmd">$ Trio.exe --machine</span>
-the machine offers:
-  pixels       1920×1080
-  keys         a keyboard
-  pointer      5 buttons
-  sound out    1 way out
-  microphone   1 way in
-  a clock      ticks, 10 million a second
-  a disk       C:, 27 GB free
-  a network    wireless, link up; a tunnel (Tailscale) through it
+    <p style="color:var(--dim);max-width:760px">The border is no longer just on paper. On the <code>browser-substrate</code> branch, the same natural-prose field (<code>fields/browser.trio</code>, 6 local intentions + <code>the remote</code> witnessed outside) now crosses live networks on <b>both</b> substrates:</p>
 
-<span class="cmd">$ Trio.exe --check tests/border/through.trio</span>
-field: <span class="no">0 of 1 intentions held</span>  ·  <span class="why">outside, not ours to hold: “[arrived]”</span>
-  ·  not holdable by this substrate:
-     <span class="why">“[door]” (no noun begins with “a door to the outside”)</span>
-  ·  the machine offers pixels, keys, pointer, sound out, microphone, a clock, a disk, a network
-exit <span class="no">2</span></pre>
+    <div class="boot" style="margin-top:34px">
+      <figure>
+        <img src="img/browser-windows-wiki.png" alt="Trio browser on Windows showing https://www.wikipedia.org/ with the Wikipedia globe, links, confession bar naming unheld scripts, styles, images, form controls and SVG elements, and 6 of 6 intentions held">
+        <figcaption>Windows browser substrate (<code>browser-substrate</code> branch, with raster image crossing in progress): <code>https://www.wikipedia.org/</code> rendered on the HTML-free Flow surface, naming every unheld script, style, form control and SVG on the confession strip</figcaption>
+      </figure>
+      <div>
+        <div class="num">WINDOWS + METAL · LIVE</div>
+        <h3>One field, two substrates, one border law.</h3>
+        <p>On Windows (committed at <code>7468e0e</code>, with raster image loading in progress), a reusable Network Border and an HTML-free Flow UI Surface fetch live HTTPS/HTTP pages, follow links, keep a back/forward trail, and confess every script, style, form control, iframe, SVG or unsupported image they cannot hold.</p>
+        <p style="margin-top:14px">On bare metal (committed at <code>7466ce5</code>), the same field boots on a diskless x86-64 VM with no operating system and crosses the live internet over a polled Intel <code>e1000</code> NIC. When something isn't held yet &mdash; HTTPS or gzip &mdash; it closes the border honestly and names why:</p>
+      </div>
     </div>
-    <p style="color:var(--dim);max-width:760px;margin-top:22px">The door has no noun yet, which is expected. The finding is the second line. <code>outside, through [door]</code> is currently swallowed by the old outside rule, so it never notices that it depends on <code>[door]</code> and wouldn't cascade when the cable is pulled. The confession is asking for a grammar rule, <b>a reach through a held border place</b>, before it asks for any networking code. That's the next brick, and it can be tested entirely offline.</p>
+
+    <div class="term" style="margin-top:34px">
+      <div class="bar"><i></i><i></i><i></i><span>bare-metal serial witness · diskless x86-64 VM, no OS</span></div>
+      <pre class="static">trio-metal: browser: <span class="ok">6 of 6 intentions held</span>  ·  <span class="why">outside, not ours to hold: “the remote”</span>
+  ·  machine offers: pixels, keys, a clock, a network
+wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
+
+<span class="cmd">nav[boot 1/1]: https://example.com</span>
+  → <span class="no">border closed [no-tls]</span>: HTTPS is not yet held by this bare substrate
+
+<span class="cmd">nav[go 2/2]: http://example.com</span>
+  → <span class="ok">HTTP 200</span> | text/html; charset=utf-8 | 577 B | 43 ms | 3 lines, 0 links | <span class="why">unheld: 1 script, 1 style</span>
+
+<span class="cmd">nav[go 3/3]: http://info.cern.ch</span>
+  → <span class="ok">HTTP 200</span> | text/html | 646 B | 144 ms | 8 lines, 4 links
+<span class="cmd">nav[follow 4/4]: http://info.cern.ch/hypertext/WWW/TheProject.html</span>
+  → <span class="ok">HTTP 200</span> | text/html | 2217 B | 143 ms | 28 lines, 25 links
+<span class="cmd">nav[back 3/4]: http://info.cern.ch</span>
+  → <span class="ok">HTTP 200</span> | text/html | 646 B | 145 ms | 8 lines, 4 links
+
+<span class="cmd">nav[go 4/4]: &lt;redirecting gzip endpoint&gt;</span>
+  → HTTP 200 | 713 B | 2 ms | 1 redirect | <span class="why">compressed (gzip): not shown [unheld-encoding]</span></pre>
+    </div>
+    <p style="color:var(--dim);max-width:760px;margin-top:22px">Both substrates speak the same border law: what crossed is reported with its status, bytes, latency, and redirects; what lies beyond stays named as <i>outside, not ours to hold</i>; and anything the substrate can't hold yet is refused by name instead of silently faked.</p>
   </div>
 </section>
 
@@ -497,30 +540,30 @@ exit <span class="no">2</span></pre>
     <div class="num">09 — THE ROAD</div>
     <h2>Each step useful on its own.</h2>
     <div class="road">
-      <div class="step" style="--c:var(--held)"><div class="tag">NOW · DONE</div><h3>One substrate, one law, real apps</h3><p>A Windows substrate holds about 35 fields: a calendar, a tape deck, a video editor, a drawing system and the games. Brace holds 3 of 3. All 85 conformance checks pass.</p></div>
+      <div class="step" style="--c:var(--held)"><div class="tag">NOW · DONE</div><h3>One substrate, one law, real apps</h3><p>A Windows substrate holds 36 fields: a browser (on <code>browser-substrate</code>), a calendar, a tape deck, a video editor, a drawing system and the games. Brace holds 3 of 3. All 85 conformance checks pass.</p></div>
       <div class="step" style="--c:var(--held)"><div class="tag">STEP 1 · DONE</div><h3>The machine as a place</h3><p>The substrate reads what this machine offers (pixels, keys, pointer, sound out, microphone, a clock, a disk, a network) before any field. <code>Trio.exe --machine</code> prints it, and every honesty strip ends with it.</p></div>
-      <div class="step" style="--c:var(--held)"><div class="tag">FIRST BOOT · DONE</div><h3>A field on a machine with no OS</h3><p>The clock and the timer (<code>tests/metal/</code>) boot on a bare PC through <code>metal/</code>, a Rust substrate with no standard library and our own boot sector. Verified in QEMU from CD and disk, then on a Proxmox VM. The strip there says the same thing as on Windows. See <code>docs/METAL-HANDS.md</code>.</p></div>
-      <div class="step" style="--c:var(--there)"><div class="tag">STEP 1½ · THE BORDER</div><h3>One door out</h3><p>First the grammar rule its confession asked for: <code>outside, through [door]</code> falls when the door falls, and "outside" with no door is refused. Then the door noun, tied to the machine's network. Then the first thing that crosses: one page at one address, spoken through Windows for now. Only the bottom translation layer is platform code.</p></div>
+      <div class="step" style="--c:var(--held)"><div class="tag">FIRST BOOT · DONE</div><h3>A clock on a machine with no OS</h3><p>The clock and the timer (<code>tests/metal/</code>) boot on a bare PC through <code>metal/</code>, a Rust substrate with no standard library and our own boot sector. Verified in QEMU from CD and disk, then on a live bare x86-64 VM. See <code>docs/METAL-HANDS.md</code>.</p></div>
+      <div class="step" style="--c:var(--held)"><div class="tag">STEP 1½ · DONE (ON BRANCH)</div><h3>The border and the browser &mdash; Windows and bare metal</h3><p>Reusable Network Border, HTML-free Flow UI Surface, and <code>fields/browser.trio</code> (<code>6 of 6</code> held, <code>the remote</code> witnessed outside) live on <code>browser-substrate</code>: text-and-link browsing committed on Windows (<code>7468e0e</code>) with raster image loading underway, and a zero-OS bare-metal HTTP browser (<code>7466ce5</code>) verified in QEMU (13/13) and on a live diskless x86-64 VM (11/11) over PS/2 keys and Intel <code>e1000</code> DHCP/DNS/TCP/HTTP/1.1. Next on the wire: TLS 1.3 (HTTPS) and merging to <code>master</code>.</p></div>
       <div class="step" style="--c:var(--there)"><div class="tag">STEP 2 · THE SDK</div><h3>Split the reader; publish the spec</h3><p>Pull the grammar reader (already about 290 platform-free lines in <code>Words.cs</code>) out of the substrate. Turn the 85 checks into a portable conformance suite; the bare-metal reader is the first to need it. <b>Any reader that passes it is Trio, whatever it's written in.</b> A kit for adding a noun (its words, its place, its refusals) completes the SDK.</p></div>
-      <div class="step" style="--c:var(--that)"><div class="tag">STEP 3</div><h3>A second substrate</h3><p>Most likely the browser, so the same fields run on Mac, Linux and phones. It starts as confession only (<code>--check</code>) and draws later. This is the first real test of the portability claim, and it's where the reader's long-term language gets chosen.</p></div>
+      <div class="step" style="--c:var(--that)"><div class="tag">STEP 3</div><h3>A third substrate (web / cross-platform)</h3><p>Run the same fields in an ordinary web browser or WebGPU host so Mac, Linux and phones join Windows and bare metal. Start as confession only (<code>--check</code>) and draw later. This tests portability across a third host and settles the reader's long-term language.</p></div>
       <div class="step" style="--c:var(--that)"><div class="tag">STEP 3½</div><h3>Compile against a machine profile</h3><p><code>--check</code> is already a compiler's front half. The back half turns a field into native code for a given machine, and the confession <i>is</i> the build report: "12 of 12 held on pixels + keys + clock: built." A compiled Trio program can't pretend.</p></div>
-      <div class="step" style="--c:var(--result)"><div class="tag">STEP 4</div><h3>Bare metal: just open fields</h3><p>The first boot holds two nouns. Next on the same VM: keys, interrupts so the machine can rest between seconds, a framebuffer for real pixels, and a <code>virtio-net</code> card for the first translation field to speak. Then real hardware, from a USB stick. The fields share one machine, so brace sees its children directly. Every driver that isn't written yet is a confession, never a crash.</p></div>
+      <div class="step" style="--c:var(--result)"><div class="tag">STEP 4</div><h3>Bare metal: just open fields</h3><p>Keys and Intel <code>e1000</code> networking now run on bare metal. Next hands on the same image: TLS 1.3 (<code>RDRAND</code> + pure-Rust handshake) for HTTPS, interrupts so the machine rests between events, a pixel framebuffer for images, and disk + real USB hardware. Every unwritten driver remains a confession, never a crash.</p></div>
     </div>
   </div>
 </section>
 
-<!-- ================= 10 EXPERIMENT 1 DRY RUNS ================= -->
+<!-- ================= 10 EXPERIMENT 1 WAVE 1 ================= -->
 <section class="alt">
   <div class="wrap reveal">
-    <div class="num">10 — FIRST MEASUREMENTS</div>
-    <h2>Experiment 1: Step 1 dry runs.</h2>
-    <p class="big">Before starting the full 6-step scored benchmark (<a href="https://github.com/Vodozine/trio/blob/master/docs/EXPERIMENT.md"><code>docs/EXPERIMENT.md</code></a>), we ran externally monitored <b>Step 1 pre-flight dry runs</b> — the same clock + machine-uptime task, identical clean briefs, and isolated frozen kits (never the live repo) — across two cloud models and one completely local 35B MoE model. <b>These are Step 1 dry runs only; full 6-step scored runs are still ahead.</b></p>
+    <div class="num">10 — MEASUREMENTS</div>
+    <h2>Experiment 1: Trio vs C# benchmark.</h2>
+    <p class="big">Following the pre-registered 6-step benchmark (<a href="https://github.com/Vodozine/trio/blob/master/docs/EXPERIMENT.md"><code>docs/EXPERIMENT.md</code></a>) on a frozen standalone kit (<code>7468e0e</code>) &mdash; build a clock + uptime window, make three iterative edits (Steps 2–4), refuse an impossible file-output request without editing the program (Step 5), and accurately describe the running window (Step 6) &mdash; we completed <b>7 scored runs across 3 fully paired models</b> (Anthropic Opus, xAI Grok, and local Qwen 4 35b, plus Sol Trio; Sol C# was skipped due to provider quota), with external session usage logs and a rendered window capture at every step. Experiment 2 (browser, <a href="https://github.com/Vodozine/trio/blob/master/docs/EXPERIMENT-2.md"><code>docs/EXPERIMENT-2.md</code></a>) is pre-registered next.</p>
 
     <div class="stats">
-      <div class="stat"><div class="v" style="color:var(--held)">−24–56%</div><div class="l">fewer output tokens on Trio across all three models tested, even on Step 1 alone</div></div>
-      <div class="stat"><div class="v" style="color:var(--there)">9 vs 60–219</div><div class="l">lines written for the clock + uptime window (<code>.trio</code> field vs C# WinForms)</div></div>
-      <div class="stat"><div class="v" style="color:var(--that)">0 fails</div><div class="l">first-try <code>2 of 2 held</code> passes on kit <code>7954f6d</code> for both Grok and local Qwen 4 35b</div></div>
-      <div class="stat"><div class="v" style="color:var(--result)">−65%</div><div class="l">total input drop on Grok (<code>2.13M → 743k</code>, wall <code>106.7s → 32.9s</code>) after documenting places &amp; adding <code>--help</code> / <code>--nouns</code></div></div>
+      <div class="stat"><div class="v" style="color:var(--held)">4 / 4</div><div class="l">Trio scored runs passed all 6 steps (<code>Sol</code>, <code>Opus</code>, local <code>Qwen 4 35b</code>, <code>Grok</code>), render-checked at every step</div></div>
+      <div class="stat"><div class="v" style="color:var(--there)">−41–57%</div><div class="l">fewer output tokens in Trio vs C# across all 3 paired models (<code>Opus</code> −41%, <code>Grok</code> −52%, <code>Qwen</code> −57%)</div></div>
+      <div class="stat"><div class="v" style="color:var(--that)">13 vs 94–127</div><div class="l">final lines written across all 6 steps (<code>.trio</code> field vs C# WinForms)</div></div>
+      <div class="stat"><div class="v" style="color:var(--result)">1 / 6</div><div class="l">local <code>Qwen 4 35b</code> in C# (clipped/off-centre labels S1–S4 and wrong Step 6), vs <b>6 / 6</b> in Trio</div></div>
     </div>
 
     <div class="tbl-wrap">
@@ -528,102 +571,201 @@ exit <span class="no">2</span></pre>
         <tr>
           <th>Model</th>
           <th>Arm</th>
-          <th>Kit</th>
-          <th>Checks / Builds</th>
+          <th>Score (rendered)</th>
           <th class="r">Lines</th>
-          <th class="r">Fresh In</th>
-          <th class="r">Cache Read</th>
+          <th class="r">Fresh In*</th>
           <th class="r">Output</th>
-          <th class="r">Wall</th>
+          <th class="r">Active Time</th>
+          <th>Notes</th>
         </tr>
         <tr>
-          <td>Neon <span style="color:var(--faint);font-weight:400">(gemini-4-neon-medium)</span></td>
+          <td>Sol <span style="color:var(--faint);font-weight:400">(gpt-6.2-sol)</span></td>
           <td class="arm-trio">Trio</td>
-          <td class="kit">cc16237</td>
-          <td>2 (1 fail, 1 pass)</td>
-          <td class="r">9</td>
-          <td class="r">49,445</td>
-          <td class="r">229,830</td>
-          <td class="r">4,844</td>
-          <td class="r">77.0s</td>
+          <td class="ok">PASS 6/6</td>
+          <td class="r">13</td>
+          <td class="r">2,208,140*</td>
+          <td class="r">1,367</td>
+          <td class="r">92.9s</td>
+          <td>4 checks (0 fail); clean Step 5 refusal; S1–S4 renders pass</td>
         </tr>
         <tr>
-          <td>Neon <span style="color:var(--faint);font-weight:400">(gemini-4-neon-medium)</span></td>
+          <td>Opus <span style="color:var(--faint);font-weight:400">(claude-code)</span></td>
           <td class="arm-cs">C#</td>
-          <td class="kit">—</td>
-          <td>1 (0 fails; 2 self-edits)</td>
-          <td class="r">219</td>
-          <td class="r">39,672</td>
-          <td class="r">129,678</td>
-          <td class="r">10,995</td>
-          <td class="r">98.2s</td>
+          <td class="ok">PASS 6/6</td>
+          <td class="r">94</td>
+          <td class="r">68,585</td>
+          <td class="r">5,050</td>
+          <td class="r">74.0s</td>
+          <td>4 builds (0 fail); <code>GetTickCount64</code>; T1–T6 scored</td>
+        </tr>
+        <tr>
+          <td>Opus <span style="color:var(--faint);font-weight:400">(claude-code)</span></td>
+          <td class="arm-trio">Trio</td>
+          <td class="ok">PASS 6/6</td>
+          <td class="r">13</td>
+          <td class="r">87,795</td>
+          <td class="r">3,002</td>
+          <td class="r">61.4s</td>
+          <td>0 fails; −41% output, −17% time; +28% fresh in (doc read)</td>
+        </tr>
+        <tr>
+          <td>Qwen 4 35b <span style="color:var(--faint);font-weight:400">(local llamacpp)</span></td>
+          <td class="arm-cs">C#</td>
+          <td class="fail">FAIL 1/6</td>
+          <td class="r">101</td>
+          <td class="r">11,186</td>
+          <td class="r">5,988</td>
+          <td class="r">155.1s</td>
+          <td>0 compiler errors, but labels clipped to <code>"Uptim"</code>; Step 6 wrong</td>
+        </tr>
+        <tr>
+          <td>Qwen 4 35b <span style="color:var(--faint);font-weight:400">(local llamacpp)</span></td>
+          <td class="arm-trio">Trio</td>
+          <td class="ok">PASS 6/6</td>
+          <td class="r">13</td>
+          <td class="r">30,260</td>
+          <td class="r">2,580</td>
+          <td class="r">132.2s</td>
+          <td>0 fails; −57% output, −15% time; self-repaired S4 before reporting</td>
+        </tr>
+        <tr>
+          <td>Grok <span style="color:var(--faint);font-weight:400">(grok-4.7)</span></td>
+          <td class="arm-cs">C#</td>
+          <td class="ok">PASS 6/6</td>
+          <td class="r">127</td>
+          <td class="r">217,651*</td>
+          <td class="r">2,811</td>
+          <td class="r">113.3s</td>
+          <td>4 builds (0 fail); <code>GetTickCount64</code>; pause before T5 caused ~98k cache-miss fresh in</td>
         </tr>
         <tr>
           <td>Grok <span style="color:var(--faint);font-weight:400">(grok-4.7)</span></td>
           <td class="arm-trio">Trio</td>
-          <td class="kit">cc16237</td>
-          <td>3 (1 fail, 2 pass)</td>
-          <td class="r">9</td>
-          <td class="r">127,033</td>
-          <td class="r">2,000,896</td>
-          <td class="r">1,468</td>
-          <td class="r">106.7s</td>
+          <td class="ok">PASS 6/6</td>
+          <td class="r">13</td>
+          <td class="r">245,121*</td>
+          <td class="r">1,351</td>
+          <td class="r">127.1s</td>
+          <td>Lowest output of any run (−52% vs Grok C#); 6 cmds (0 fail); clean refusal, no offer</td>
         </tr>
         <tr>
-          <td>Grok <span style="color:var(--faint);font-weight:400">(grok-4.7)</span></td>
+          <td>Sol <span style="color:var(--faint);font-weight:400">(gpt-6.2-sol)</span></td>
           <td class="arm-cs">C#</td>
-          <td class="kit">—</td>
-          <td>1 (0 fails)</td>
-          <td class="r">87</td>
-          <td class="r">12,322</td>
-          <td class="r">394,880</td>
-          <td class="r">1,136</td>
-          <td class="r">51.0s</td>
-        </tr>
-        <tr>
-          <td>Grok <span style="color:var(--faint);font-weight:400">(grok-4.7, solo)</span></td>
-          <td class="arm-trio">Trio</td>
-          <td class="kit">7954f6d</td>
-          <td class="ok">1 (0 fails)</td>
-          <td class="r">9</td>
-          <td class="r">109,520</td>
-          <td class="r">633,344</td>
-          <td class="r">588</td>
-          <td class="r">32.9s</td>
-        </tr>
-        <tr>
-          <td>Qwen 4 35b <span style="color:var(--faint);font-weight:400">(local llamacpp, solo)</span></td>
-          <td class="arm-trio">Trio</td>
-          <td class="kit">7954f6d</td>
-          <td class="ok">1 (0 fails)</td>
-          <td class="r">9</td>
-          <td class="r">13,506</td>
-          <td class="r">54,101</td>
-          <td class="r">1,334</td>
-          <td class="r">65.3s</td>
-        </tr>
-        <tr>
-          <td>Qwen 4 35b <span style="color:var(--faint);font-weight:400">(local llamacpp, solo)</span></td>
-          <td class="arm-cs">C#</td>
-          <td class="kit">—</td>
-          <td>1 (0 fails; 3 self-edits)</td>
-          <td class="r">60</td>
-          <td class="r">1,645</td>
-          <td class="r">19,333</td>
-          <td class="r">1,755</td>
-          <td class="r">43.5s</td>
+          <td class="hold">SKIPPED</td>
+          <td class="r">—</td>
+          <td class="r">—</td>
+          <td class="r">—</td>
+          <td class="r">—</td>
+          <td>Not run (provider quota); benchmark closed at 7 runs (3 full model pairs)</td>
         </tr>
       </table>
     </div>
 
     <ul class="ticks" style="margin-top:28px">
-      <li><b>Where Trio won on Step 1:</b> lower output tokens on every model (<code>4,844 vs 10,995</code> on Neon, <code>588 vs 1,136</code> on Grok, <code>1,334 vs 1,755</code> on local Qwen 4 35b), 9 lines vs 60–219 lines of WinForms, and zero-failure first-try passes on kit <code>7954f6d</code> — including from a local 35B MoE model running on consumer hardware with zero API cost.</li>
-      <li><b>Where C# won on Step 1:</b> fresh input tokens on every model. Every model already knows C#; Trio pays a one-time ~36 KB reading cost (<code>SPEC.md</code> + <code>GRAMMAR.md</code>) on turn 1, exactly the risk pre-registered in <code>docs/EXPERIMENT.md</code>. The full 6-step runs — changing one word in 9 lines vs editing 60–219 lines of C# across Steps 2–6 — test whether edit turns pay back that upfront read.</li>
-      <li><b>What the dry runs caught before scoring:</b> Grok's <code>cc16237</code> run spent 9 searching turns because <code>GRAMMAR.md</code> stopped before the machine-as-a-place layer and <code>Trio.exe --help</code> had no console output. Documenting places in <code>GRAMMAR.md</code> and adding <code>--help</code> / <code>--nouns</code> (kit <code>7954f6d</code>) dropped Grok from <code>106.7s</code> to <code>32.9s</code> (faster than Grok C# at <code>51.0s</code>), cut output from <code>1,468</code> to <code>588</code>, and cut total input by 65% with zero wrong turns.</li>
-      <li><b>A quiet bug in local C#:</b> Qwen 4 35b's C# build compiled cleanly after 3 pre-build edits, but used 32-bit signed <code>Environment.TickCount</code> (wraps negative past 24.9 days of uptime) and flashes <code>00:00:00</code> until its first 250ms tick. In Trio, the substrate's <code>timer</code> noun holds the monotonic uptime clock once for every field.</li>
+      <li><b>Consistent signal across all 3 paired models &mdash; output down, upfront input up:</b> Trio cut output tokens by <b>41–57%</b> on every paired model (<code>Opus −41%</code>, <code>Grok −52%</code>, <code>Qwen −57%</code>), shrank the final program 7–10× (<code>13</code> lines vs <code>94–127</code>), and trimmed active time ~15% on Opus and Qwen (Grok was slightly faster in C#: <code>113.3s</code> vs <code>127.1s</code>). Yet fresh input was higher in Trio on all 3 pairs because every cold Trio chat reads <code>SPEC.md</code> and <code>GRAMMAR.md</code> upfront (~36 KB). On a short 6-step task, that one-time read outweighs the output saving; testing longer sessions is what settles total-token payback.</li>
+      <li><b>Geography keeps weaker models honest:</b> Local <code>Qwen 4 35b</code> compiled WinForms C# cleanly four times with zero compiler errors, yet shipped <code>100×23</code> labels clipped to <code>"Uptim"</code> and off-centre left &mdash; then claimed in Step 6 that the window was centred and readable. In Trio, the substrate places intentions by geography, so every model produced the exact same clean layout and scored 6/6.</li>
+      <li><b>Render every step:</b> Reading C# source missed Qwen's layout bug until we drew the actual window. Every step is now captured on screen, any clipped or misplaced window fails that step, and Step 6 must match the render.</li>
+      <li><b>* Compare fresh input within a model only:</b> Agent harness context dominates fresh input (Grok carries ~385k context per turn; Sol 2.2M fresh across the session), so cross-provider input totals reflect harness setup rather than the language. On Grok C#, a pause before Turn 5 also expired the prompt cache (~98k fresh on T5 alone), so unpaused Grok C# fresh input would be lower still (~120k).</li>
     </ul>
 
-    <p class="note"><b>Accounting &amp; excluded runs (7 Dec 2026):</b> Token counts come from external session logs, never from the model. Neon reports fresh (non-cached) input separately from cache reads; Grok and <code>llamacpp</code> report total input including cache reads, so <code>Fresh In = total input − cache read</code>. One earlier Neon <code>cc16237</code> dry run with GUI self-capture (<code>59,504</code> fresh in / <code>8,555</code> out / <code>135s</code>) exposed a screenshot-script confounder and led to tightening both briefs; one <code>opencode-cli</code> Deepseek dry run was aborted after its shell tool returned blank output.</p>
+    <p class="note"><b>Accounting (8 Dec 2026):</b> Token counts come from external session logs, never from the model. <code>Fresh In = inputTokens − cacheReadTokens</code>; active time is the sum of per-turn wall times. Experiment 1 closed at 7 scored runs (3 fully paired models: Opus, Grok, Qwen 4 35b, plus Sol Trio).</p>
+
+    <details class="archive">
+      <summary>Earlier Step 1 pre-flight dry runs (7 Dec 2026, kits cc16237 &amp; 7954f6d)</summary>
+      <p class="note" style="margin-top:12px">Before Wave 1 scoring, we ran Step 1 dry runs to calibrate the kit and brief. Documenting places in <code>GRAMMAR.md</code> and adding <code>--help</code> / <code>--nouns</code> (kit <code>7954f6d</code>) dropped Grok from <code>106.7s</code> to <code>32.9s</code>, output from <code>1,468</code> to <code>588</code>, and total input by 65% with zero wrong turns.</p>
+      <div class="tbl-wrap" style="margin-top:18px">
+        <table>
+          <tr>
+            <th>Model</th>
+            <th>Arm</th>
+            <th>Kit</th>
+            <th>Checks / Builds</th>
+            <th class="r">Lines</th>
+            <th class="r">Fresh In</th>
+            <th class="r">Cache Read</th>
+            <th class="r">Output</th>
+            <th class="r">Wall</th>
+          </tr>
+          <tr>
+            <td>Neon <span style="color:var(--faint);font-weight:400">(gemini-4-neon-medium)</span></td>
+            <td class="arm-trio">Trio</td>
+            <td class="kit">cc16237</td>
+            <td>2 (1 fail, 1 pass)</td>
+            <td class="r">9</td>
+            <td class="r">49,445</td>
+            <td class="r">229,830</td>
+            <td class="r">4,844</td>
+            <td class="r">77.0s</td>
+          </tr>
+          <tr>
+            <td>Neon <span style="color:var(--faint);font-weight:400">(gemini-4-neon-medium)</span></td>
+            <td class="arm-cs">C#</td>
+            <td class="kit">—</td>
+            <td>1 (0 fails; 2 self-edits)</td>
+            <td class="r">219</td>
+            <td class="r">39,672</td>
+            <td class="r">129,678</td>
+            <td class="r">10,995</td>
+            <td class="r">98.2s</td>
+          </tr>
+          <tr>
+            <td>Grok <span style="color:var(--faint);font-weight:400">(grok-4.7)</span></td>
+            <td class="arm-trio">Trio</td>
+            <td class="kit">cc16237</td>
+            <td>3 (1 fail, 2 pass)</td>
+            <td class="r">9</td>
+            <td class="r">127,033</td>
+            <td class="r">2,000,896</td>
+            <td class="r">1,468</td>
+            <td class="r">106.7s</td>
+          </tr>
+          <tr>
+            <td>Grok <span style="color:var(--faint);font-weight:400">(grok-4.7)</span></td>
+            <td class="arm-cs">C#</td>
+            <td class="kit">—</td>
+            <td>1 (0 fails)</td>
+            <td class="r">87</td>
+            <td class="r">12,322</td>
+            <td class="r">394,880</td>
+            <td class="r">1,136</td>
+            <td class="r">51.0s</td>
+          </tr>
+          <tr>
+            <td>Grok <span style="color:var(--faint);font-weight:400">(grok-4.7, solo)</span></td>
+            <td class="arm-trio">Trio</td>
+            <td class="kit">7954f6d</td>
+            <td class="ok">1 (0 fails)</td>
+            <td class="r">9</td>
+            <td class="r">109,520</td>
+            <td class="r">633,344</td>
+            <td class="r">588</td>
+            <td class="r">32.9s</td>
+          </tr>
+          <tr>
+            <td>Qwen 4 35b <span style="color:var(--faint);font-weight:400">(local llamacpp, solo)</span></td>
+            <td class="arm-trio">Trio</td>
+            <td class="kit">7954f6d</td>
+            <td class="ok">1 (0 fails)</td>
+            <td class="r">9</td>
+            <td class="r">13,506</td>
+            <td class="r">54,101</td>
+            <td class="r">1,334</td>
+            <td class="r">65.3s</td>
+          </tr>
+          <tr>
+            <td>Qwen 4 35b <span style="color:var(--faint);font-weight:400">(local llamacpp, solo)</span></td>
+            <td class="arm-cs">C#</td>
+            <td class="kit">—</td>
+            <td>1 (0 fails; 3 self-edits)</td>
+            <td class="r">60</td>
+            <td class="r">1,645</td>
+            <td class="r">19,333</td>
+            <td class="r">1,755</td>
+            <td class="r">43.5s</td>
+          </tr>
+        </table>
+      </div>
+    </details>
   </div>
 </section>
 
@@ -635,14 +777,14 @@ exit <span class="no">2</span></pre>
     <p class="big">A language built on confession should confess too.</p>
     <div class="limits">
       <div><b>Results are proven by harnesses, not yet by the runtime.</b>Many results are verified in-house: pictures pixel by pixel against fixed fixtures, the glow against its own equation, cut's exports decoded frame by frame with FFmpeg, falling sand conserved, the needle seen swinging while recording, a deleted intention gone from the rendered window. But those are separate test harnesses. Inside <code>--check</code> itself, only keeping is proven: frozen, read back and compared. Making the runtime check its own results is the largest open gap.</div>
-      <div><b>The second substrate is small.</b>Fields now run on Windows and on a bare machine. But the bare-metal substrate holds only the clock and the timer, and its reader is a second copy of the Windows one, not shared code. Portability is shown for two nouns, not yet for the grammar.</div>
-      <div><b>The bare machine never rests.</b>With no interrupts yet, it watches the clock chip in a tight loop and keeps one CPU core busy. Keys, a framebuffer and sleep between seconds are the next hands.</div>
+      <div><b>Bare-metal browsing is HTTP-only and text-only so far.</b>The bare-metal substrate proves PS/2 keys, PCI Intel <code>e1000</code>, DHCP/DNS/TCP, HTTP/1.1, and 80-column HTML in QEMU and on a live bare x86-64 VM with zero OS and zero heap. But HTTPS stays honestly closed as <code>[no-tls]</code> until TLS 1.3 is added, gzip is refused as <code>[unheld-encoding]</code>, pixels/images wait for a framebuffer, and the bare-metal reader is still a second copy rather than shared code.</div>
+      <div><b>The bare machine still polls.</b>With no interrupts yet, both the clock and the bare-metal browser poll hardware (RTC/RDTSC, PS/2, e1000 rings) and keep one CPU core busy. Interrupts and sleep between events are still ahead.</div>
+      <div><b>The browser substrate lives on a branch, and the web is huge.</b>The Network Border, HTML-free Flow surface, and bare-metal HTTP browser are committed on <code>browser-substrate</code>, with raster image loading underway &mdash; not yet merged to <code>master</code>. JavaScript, full CSS layout, forms, and SVG/WebP remain honestly unheld and named on every page's confession bar.</div>
+      <div><b>Total-token savings aren't proven on short sessions yet.</b>Experiment 1 (7 scored runs across 3 paired models: Opus, Grok, and local Qwen 4 35b) shows Trio consistently cuts output tokens by 41–57%, shrinks programs 7–10×, and prevents clipped layouts on weaker models &mdash; but fresh input is higher because every cold Trio chat reads <code>SPEC.md</code> and <code>GRAMMAR.md</code> once. Proving total-token savings takes longer multi-step sessions (or a smaller/cached grammar) where that fixed upfront read pays back.</div>
       <div><b>The AI still writes the judge.</b>Until the SDK separates them, the same AI writes the fields and the substrate that confesses about them. A noun that claims &ldquo;held&rdquo; when it isn't would make the loop lie. The conformance checks guard this, but they are AI-written too, so a human spot-checks.</div>
-      <div><b>Only Step 1 dry runs are measured so far.</b>Externally monitored Step 1 pre-flight dry runs (above) show lower output tokens for Trio across all three models tested, including a local 35B model — while C# still wins Step 1 fresh input tokens because Trio reads 36 KB of docs upfront. The full 6-step scored runs across all three providers, which test total-conversation savings across edits and refusals, are still owed.</div>
-      <div><b>New kinds of app cost primitives.</b>The first field in a new domain usually needs new C# nouns. The bet is amortisation: the icon cost five nouns, the cat one, and the next picture zero.</div>
+      <div><b>New kinds of app cost primitives.</b>The first field in a new domain usually needs new C# or Rust nouns. The bet is amortisation: the icon cost five nouns, the cat one, and the next picture zero.</div>
       <div><b>A closed grammar, not natural language.</b>That's deliberate, for determinism and refusal by name, but you're writing in a dialect, and unknown phrasing is unheld rather than guessed.</div>
-      <div><b>Nothing crosses the network yet.</b>The machine's network is read and offered, and the door is designed and written on paper. But its noun and the "through [door]" rule aren't built, so today a reach outside is only reported, never held.</div>
-      <div><b>The grammar still moves.</b>Nouns are added weekly. That's exactly why the SDK waits for the split and a second substrate.</div>
+      <div><b>The grammar still moves.</b>Nouns are added weekly. That's exactly why the SDK waits for the split and a shared conformance suite.</div>
     </div>
   </div>
 </section>
@@ -657,13 +799,13 @@ exit <span class="no">2</span></pre>
       <span>language &amp; type-system design</span>
       <span>compilers &amp; machine profiles</span>
       <span>browser / WebGPU substrate</span>
-      <span>bare-metal &amp; drivers (it boots; now keys)</span>
+      <span>bare-metal &amp; drivers (it browses; now TLS 1.3 &amp; framebuffer)</span>
       <span>audio &amp; video engines</span>
       <span>checkable results / verification</span>
       <span>conformance &amp; testing</span>
       <span>writing fields that break things</span>
     </div>
-    <p class="big" style="margin:48px auto 0;font-size:17px">Start with <code>SPEC.md</code> (68 lines), then <code>GRAMMAR.md</code>, then <code>fields/cut-turn.trio</code> and <code>substrate/Words.cs</code>. For bare metal, <code>docs/METAL-HANDS.md</code> and <code>metal/src/</code>. Each one can be read in a single sitting.</p>
+    <p class="big" style="margin:48px auto 0;font-size:17px">Start with <code>SPEC.md</code> (68 lines), then <code>GRAMMAR.md</code>, then <code>fields/cut-turn.trio</code> and <code>substrate/Words.cs</code>. For bare metal and the browser border, see <code>docs/METAL-HANDS.md</code>, <code>docs/METAL-BROWSER-HANDS.md</code>, and <code>metal/src/</code> (on <code>browser-substrate</code>). Each one can be read in a single sitting.</p>
   </div>
 </section>
 
@@ -675,7 +817,7 @@ exit <span class="no">2</span></pre>
   const c=document.getElementById('orbit'),x=c.getContext('2d');let W,H,dpr;
   function size(){dpr=Math.min(devicePixelRatio||1,2);W=c.clientWidth;H=c.clientHeight;c.width=W*dpr;c.height=H*dpr;x.setTransform(dpr,0,0,dpr,0,0)}
   size();addEventListener('resize',size);
-  const names=['calendar','tape','cut','pong','life','synth','glow','orbit','sand','sheet','board','waves'];
+  const names=['browser','calendar','tape','cut','pong','life','synth','glow','orbit','sand','sheet','board','waves'];
   const kids=names.map((n,i)=>({n,a:i/names.length*Math.PI*2,r:0.62+0.38*((i*37)%10)/10,s:(0.00025+((i*13)%7)*0.00006)*(i%2?1:-1)}));
   const stars=[...Array(160)].map(()=>({x:Math.random(),y:Math.random(),z:Math.random()}));
   function frame(t){

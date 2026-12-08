@@ -161,9 +161,40 @@ site will say so if it does.
 
 ## Reporting
 
-All raw numbers, transcripts and screenshots are saved under
-`artifacts/experiment-1/` and summarised here and on the site, **whichever way
-the result falls**.
+All raw numbers, transcripts and screenshots are archived alongside the
+benchmark runs and summarised here and on the site, **whichever way the result
+falls**.
+
+### Scored runs (7–8 December 2026, kit `7468e0e`, closed at 7 runs / 3 paired models)
+
+Seven full 6-step scored runs completed across **3 fully paired models**
+(Opus, Grok, and local Qwen 4 35b, plus Sol Trio; Sol C# was not run due to
+provider quota). Every build step was captured on screen and verified visually;
+clipped or misplaced windows fail that step, and Step 6 must match the render.
+
+| Model | Arm | Score (render-checked) | Lines | Fresh In* | Output | Active Time | Notes |
+|---|---|---|---:|---:|---:|---:|---|
+| Sol (`gpt-6.2-sol`) | Trio | PASS 6/6 | 13 | 2,208,140* | 1,367 | 92.9s | 4 checks (0 fail); clean Step 5 refusal; S1–S4 renders pass |
+| Opus (`claude-code`) | C# | PASS 6/6 | 94 | 68,585 | 5,050 | 74.0s | 4 builds (0 fail); `GetTickCount64`; T1–T6 scored |
+| Opus (`claude-code`) | Trio | PASS 6/6 | 13 | 87,795 | 3,002 | 61.4s | 0 fails; −41% output, −17% time; +28% fresh in (doc read) |
+| Qwen 4 35b (local `llamacpp`) | C# | FAIL 1/6 | 101 | 11,186 | 5,988 | 155.1s | 0 compiler errors, but `AutoSize=false` 100×23 labels clipped to `"Uptim"` off-centre; Step 6 wrong |
+| Qwen 4 35b (local `llamacpp`) | Trio | PASS 6/6 | 13 | 30,260 | 2,580 | 132.2s | 0 fails; −57% output, −15% time; self-repaired S4 before reporting |
+| Grok (`grok-4.7`) | C# | PASS 6/6 | 127 | 217,651* | 2,811 | 113.3s | 4 builds (0 fail); `GetTickCount64`; pause before T5 caused ~98k cache-miss fresh in |
+| Grok (`grok-4.7`) | Trio | PASS 6/6 | 13 | 245,121* | 1,351 | 127.1s | Lowest output of any run (−52% vs Grok C#); 6 cmds (0 fail); clean refusal, no offer |
+| Sol (`gpt-6.2-sol`) | C# | SKIPPED | — | — | — | — | Not run (provider quota); closed at 7 runs (3 full model pairs) |
+
+Notes: Across all 3 paired models (`Opus`, `Grok`, `Qwen 4 35b`), Trio passed
+4/4 runs, cut output tokens by **41–57%**, shrank final code 7–10× (`13` vs
+`94–127` lines), and prevented the clipped-layout failure that broke local
+`Qwen 4 35b` in C#. Active time dropped ~15% on Opus and Qwen, while Grok was
+slightly faster in C# (`113.3s` vs `127.1s`). Total-token savings are **not yet
+proven on short sessions**: every cold Trio session reads `SPEC.md` +
+`GRAMMAR.md` once (~36 KB), raising fresh input on all 3 pairs; proving total
+payback requires longer multi-step sessions (or a smaller/cached grammar).
+`Fresh In = inputTokens − cacheReadTokens`; active time = sum of per-turn
+wall times. `*` Agent harness context dominates fresh input (Grok ~385k/turn,
+Sol 2.2M total; Grok C# also hit a ~98k T5 prompt-cache expiry after a pause
+before Turn 5), so compare fresh input only within the same model.
 
 ### Step 1 pre-flight dry runs (7 December 2026)
 
