@@ -2,7 +2,8 @@
 # 16-bit mode every PC starts in. This sector:
 #   1. brings in the rest of the image, right after itself, unless it is already there
 #      (a CD start loads it all; a disk start loads only this sector);
-#   2. maps the first gigabyte of memory to itself (page tables at 0x1000-0x3FFF);
+#   2. maps the first four gigabytes of memory to themselves (page tables at 0x1000-0x6FFF),
+#      the fourth uncached, so a PCI card's registers near 0xFE00_0000 are reachable;
 #   3. goes straight to 64-bit mode and calls kmain, the field's substrate.
 # Nothing runs before or beside it. Interrupts stay off once it leaves the BIOS.
 
@@ -67,17 +68,25 @@ loaded:
     andb    $0xFE, %al
     outb    %al, $0x92
 
-    # Page tables: PML4 at 0x1000 -> PDPT at 0x2000 -> PD at 0x3000, 512 pages of 2 MB.
+    # Page tables: PML4 at 0x1000 -> PDPT at 0x2000 -> four PDs at 0x3000-0x6FFF,
+    # 2048 pages of 2 MB: the first four gigabytes, each address itself.
     movw    $0x1000, %di
     xorl    %eax, %eax
-    movw    $0x0C00, %cx
+    movw    $0x1800, %cx
     rep stosl
     movl    $0x2003, 0x1000
     movl    $0x3003, 0x2000
+    movl    $0x4003, 0x2008
+    movl    $0x5003, 0x2010
+    movl    $0x6003, 0x2018
     movw    $0x3000, %di
     movl    $0x83, %eax                 # present, writable, 2 MB
-    movw    $512, %cx
+    movw    $2048, %cx
 3:
+    cmpw    $0x6000, %di                # the fourth gigabyte is the PCI hole: uncached
+    jb      6f
+    orb     $0x18, %al
+6:
     movl    %eax, (%di)
     addl    $0x200000, %eax
     addw    $8, %di
@@ -114,7 +123,7 @@ long_entry:
     xorw    %ax, %ax
     movw    %ax, %fs
     movw    %ax, %gs
-    movq    $0x80000, %rsp
+    movq    $0x1000000, %rsp            # the stack: down from 16 MB, above what is kept
     movq    $__bss_start, %rdi          # what is kept in memory only starts as nothing
     movq    $__bss_end, %rcx
     subq    %rdi, %rcx

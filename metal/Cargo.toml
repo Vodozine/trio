@@ -18,3 +18,8 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 debug = false
+
+[dependencies]
+# The cross hand: a TCP/IP stack with no heap. Stage 2A uses Ethernet, ARP, IPv4, DHCPv4
+# (and answers ICMP echo, so the lease can be pinged from the LAN). DNS/TCP join in Stage 2B.
+smoltcp = { version = "0.14", default-features = false, features = ["medium-ethernet", "proto-ipv4", "socket-dhcpv4", "auto-icmp-echo-reply", "proto-dns", "socket-dns", "socket-tcp"] }

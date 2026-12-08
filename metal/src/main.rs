@@ -1,19 +1,22 @@
 //! trio-metal — trio's substrate on a machine with no operating system.
 //!
-//! It holds one kind of field: the clock and the timer (tests/metal/), the same nouns the
-//! Windows substrate holds in substrate/Metal.cs, and the same honesty strip. The hands are
-//! listed in docs/METAL-HANDS.md: wake (wake.s), tick, paint and the witness (hands.rs),
-//! read (field.rs), say (face.rs). All the machine is touched through is in hands.rs.
+//! It holds clock-and-timer fields (tests/metal/) and the Stage 1 browser shell
+//! (fields/browser.trio), using the same honesty strip as the Windows substrate.
+//! All hardware access stays confined to hands.rs (and wake.s).
 
 #![no_std]
 #![no_main]
 
+mod browser;
 mod face;
 mod field;
 mod hands;
+mod html;
+mod http;
+mod net;
 
 use core::fmt::{self, Write};
-use field::{Noun, Place};
+use field::{Machine, Noun, Place};
 
 core::arch::global_asm!(include_str!("wake.s"), options(att_syntax));
 
@@ -29,16 +32,46 @@ pub extern "C" fn kmain() -> ! {
     let witness = hands::serial();
     let pixels = hands::pixels();
     let first = hands::clock();
-    let f = field::read(FIELD, pixels, first.is_some());
+    let keys = hands::keys();
+    let mut machine = Machine {
+        pixels,
+        clock: first.is_some(),
+        keys,
+        network: false,
+    };
+    // The wire is only asked for when the field is a browser: a clock field boots as before.
+    let mut wire = Err("this field asks for no network");
+    if field::read(FIELD, machine).has_browser() {
+        wire = if hands::calibrate() { hands::wire() } else { Err("no clock to time the wire by") };
+        machine.network = wire.is_ok();
+    }
+    let f = field::read(FIELD, machine);
 
     let mut said = Text::new();
-    let _ = field::strip(&f, pixels, first.is_some(), witness, &mut said);
+    let _ = field::strip(&f, machine, witness, &mut said);
     if witness {
         hands::send("\r\ntrio-metal: ");
         hands::send(if f.name.is_empty() { "a field with no name" } else { f.name });
         hands::send(": ");
         hands::send(said.as_str());
         hands::send("\r\n");
+    }
+
+    if f.holds_browser() {
+        // No heap: what the network and the page keep lives here, on kmain's stack, for good.
+        let mut store = net::Store::new();
+        let mut doc = html::Doc::new();
+        let mut reply = [0u8; 512 * 1024];
+        let net = wire.map(|w| net::Net::new(w, &mut store));
+        if witness {
+            let mut line = Text::new();
+            let _ = match &net {
+                Ok(n) => write!(line, "wire: Intel e1000 {} link up\r\n", net::Mac(n.mac())),
+                Err(why) => write!(line, "wire: border closed [no-network]: {}\r\n", why),
+            };
+            hands::send(line.as_str());
+        }
+        browser::run(&f, said.as_str(), pixels, witness, net, &mut doc, &mut reply);
     }
 
     let face = f.holds(|n| matches!(n, Noun::Face { .. }));
