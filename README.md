@@ -1,7 +1,9 @@
 # Trio
 
-Trio is an **experimental programming language** with a small executable subset
-demonstrated on bare metal, growing toward its broader design.
+Trio is an **experimental programming language and the place its programs
+run**. The same field runs as an app on an ordinary PC (Windows today) or as the
+whole machine on a bare PC with no operating system. A small executable subset
+works on both, growing toward the broader design.
 
 Trio is a language with no verbs of doing. A program is a **field of standing
 intentions** — each one a triad of `there:` (a place), `that:` (the state held
