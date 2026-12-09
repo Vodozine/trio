@@ -463,6 +463,32 @@ Results:    <span class="ok">59 proven</span>, 183 unverified, <span class="ok">
         <p style="margin-top:14px">Verified end-to-end in QEMU (13/13 browser checks, 6/6 network regression checks) and on a live diskless x86-64 VM (11/11 checks across <code>example.com</code>, <code>info.cern.ch</code> link follow and back, and an HTTP redirect with honest gzip confession). See <code>docs/METAL-BROWSER-HANDS.md</code>.</p>
       </div>
     </div>
+
+    <div class="boot" style="margin-top:64px">
+      <figure>
+        <img src="img/metal-days-dec2026.png" alt="Bare-metal Mother at 800x600 showing December 2026 as a Sunday-first month grid with a glowing gold year, the date written plainly under the heading, a badge on the 8th, and previous, today and next buttons">
+        <figcaption>800&times;600 VBE capture in local QEMU &middot; Days on the bare-metal pixel stage, on a fixed 8 Dec 2026 clock, no operating system (commit <code>73e976c</code> on the <a href="https://github.com/Vodozine/trio/tree/browser-substrate" style="color:inherit"><code>browser-substrate</code></a> branch)</figcaption>
+      </figure>
+      <div>
+        <div class="num">IT KEEPS DAYS</div>
+        <h3>The calendar's first slice, on bare metal.</h3>
+        <p>The same shared field, <code>tests/metal/days-stage.trio</code>, lifted word for word from <code>fields/calendar.trio</code>, holds <b>5 of 5</b> on Windows and <b>5 of 5</b> on bare metal: a month grid, a heading, the year, today written plainly, and a hand-hold back to today. The other 8 calendar intentions are refused by name, not faked. No heap, no OS:</p>
+        <ul class="hands">
+          <li><b>count</b> pure <code>no_std</code> Gregorian maths: leap centuries (1900, 2000, 2100), year rollovers, a 6&times;7 grid</li>
+          <li><b>tick</b> the clock chip again, now refusing impossible dates outright; no new <code>unsafe</code></li>
+          <li><b>step</b> focused arrow keys and PS/2 mouse clicks on <code>[&lt;]</code> <code>[Today]</code> <code>[&gt;]</code></li>
+          <li><b>keep</b> <code>F2</code> writes only the <code>.trio</code> declaration to disk; the month you browsed to stays in RAM</li>
+          <li><b>say</b> the strip names a UTC clock with no time zone, and refuses hostile wording with the Windows reader's own words</li>
+        </ul>
+        <p style="margin-top:14px">Verified in local QEMU: <b>10 of 10</b> checks, from Dec 2026 to Feb 2027 and back by keys and by mouse, through Keep, a cold reboot and Shelf, with the browser and chat dock still live beside it. <b>31 of 31</b> host tests pass. See <code>docs/METAL-DAYS-HANDS.md</code>.</p>
+        <p style="margin-top:14px"><b>What crossing two hosts taught the grammar.</b> Three findings, held as candidates until each has a reproducing field and a test:</p>
+        <ul class="ticks">
+          <li><b>Three kinds of saying.</b> A descriptive default (weeks as rows, faint lines), a choice the field wrote (Sunday first, the badge, an optional year), and live state (the month on screen). Only the first two are the field; Keep never writes the third.</li>
+          <li><b>Windows was overclaiming.</b> Its calendar adds &ldquo;no store held &mdash; notes live only this session&rdquo; whenever a month is held, even when the field never asked for notes. The bare-metal reader doesn't, so the second substrate caught a confession the first one shouldn't make.</li>
+          <li><b>One modifier does two jobs.</b> &ldquo;Hand-holds stepping the months&rdquo; is read as a description of <code>returning</code>, so asking only for a way back to today quietly adds month arrows too. Both hosts match for now; it's a clean case to tighten.</li>
+        </ul>
+      </div>
+    </div>
   </div>
 </section>
 
