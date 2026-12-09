@@ -734,3 +734,37 @@ HTTP, chunking and concurrent browser/child-frame storage are not implemented.
 The adapter emits at most 320 by 180 pixels. These are implementation budgets.
 This is still-frame delivery, not Play/Stop transport. Full contract and evidence:
 `docs/HARBOUR-FRAME-HANDS.md`; example: `fields/video-editor-frame.trio`.
+
+## Field notes: environments in Mother, ships in the harbour (9 December 2026)
+
+Decided with the user. An environment is a definition Mother holds; a ship's
+identity is its SHA-256, its name is the one the user's Keep gave it, and the
+harbour holds that register. Neither is minted inside an ordinary field:
+
+```trio
+there: the harbour
+that: an environment with 4096 bytes of working memory
+result: [crc-room]
+```
+
+is installed into Mother (`Trio.exe --define <field>` on Windows), and a
+child field only refers:
+
+```trio
+there: inside [mother.crc-room]
+that: [harbour.crc32-le] reading "123456789"
+result: [checksum]
+```
+
+The ship runs as a version-1 native module (docs/HARBOUR-NATIVE-AGREEMENT.md)
+with the environment's working memory as its scratch grant. Redefining the
+environment changes the grant without touching the child or the substrate;
+too small a grant is refused before entry. `reading [name]` is read and
+confessed as not held yet. `harbour.` joins `mother.` as a reserved prefix.
+
+Windows Mother also holds the numeric/text values first earned on metal
+(`the hour of day` … `text joining …`, `[text], in <ink>` at pixels), ported
+in `substrate/Bindings.cs` with metal's limits and refusal wording; displays,
+cycles and `[mother.x]` inside Mother are refused and keep the previous
+generation. Proof: `tools/test-harbour.ps1`. Metal does not yet hold the
+environment or `[harbour.name]` clauses; that is the next slice.

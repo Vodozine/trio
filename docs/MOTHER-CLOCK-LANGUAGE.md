@@ -1,8 +1,9 @@
 # A clock defined inside Mother
 
 Implemented and locally verified on 9 December 2026. This is a small bare-metal
-language subset. It does not add a compiler, another app-specific clock
-renderer, or a Windows implementation of these clauses.
+language subset. It does not add a compiler or another app-specific clock
+renderer. (Since 9 December 2026 Windows holds the same clauses too:
+`substrate/Bindings.cs`, same limits and refusal wording; see GRAMMAR.md.)
 
 ## What moved into Trio
 
