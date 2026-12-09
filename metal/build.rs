@@ -9,12 +9,6 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=link.ld");
     println!("cargo:rerun-if-changed=src/wake.s");
-    // The native-ship proof (N1): built in only when asked; the ships themselves stay on disk.
-    println!("cargo:rustc-check-cfg=cfg(native_proof)");
-    println!("cargo:rerun-if-env-changed=TRIO_NATIVE_PROOF");
-    if env::var("TRIO_NATIVE_PROOF").as_deref() == Ok("1") {
-        println!("cargo:rustc-cfg=native_proof");
-    }
 
     // Which field to build in: TRIO_FIELD, or the clock and the timer.
     let field = env::var("TRIO_FIELD").map(PathBuf::from)

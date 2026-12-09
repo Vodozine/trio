@@ -1,5 +1,14 @@
 # First native environment agreement
 
+Status update, 9 December 2026: implemented on both hosts for the trusted,
+cooperative CRC-32 proof. Windows: `substrate/Native.cs`, `substrate/Harbour.cs`,
+`tools/test-harbour.ps1`. Metal: `metal/src/ship.rs`, `metal/src/native.rs`,
+`metal/src/harbour.rs`, `metal/prove-harbour.py`. The environment is a Mother-held
+definition (`[mother.name]`) and ships are named by the Keep (`[harbour.name]`); see
+GRAMMAR.md, "environments in Mother, ships in the harbour". The earlier build-time
+proof hook is retired. Still not done: no hardware isolation, no video decoder.
+The original proposal follows unchanged.
+
 Status: proposed implementation contract, 9 December 2026. Native modules are
 the user-selected direction. The loader, entry hand and environment grammar
 described here are not implemented. Existing external HTTP frame delivery still

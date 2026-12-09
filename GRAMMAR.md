@@ -766,5 +766,13 @@ Windows Mother also holds the numeric/text values first earned on metal
 (`the hour of day` … `text joining …`, `[text], in <ink>` at pixels), ported
 in `substrate/Bindings.cs` with metal's limits and refusal wording; displays,
 cycles and `[mother.x]` inside Mother are refused and keep the previous
-generation. Proof: `tools/test-harbour.ps1`. Metal does not yet hold the
-environment or `[harbour.name]` clauses; that is the next slice.
+generation. Proof: `tools/test-harbour.ps1`.
+
+Metal reads the same two clauses (`metal/src/harbour.rs`): `/define` installs the
+environment into Mother, and a child's ship is read from the TRIOSTOR disk, checked
+against `keep.ships` and run through `metal/src/native.rs` before the strip is
+written, so a held ship means it ran and its grants were released. One ISO, one
+boot: 4096 bytes holds (`2639f4cb`), redefined to 8 bytes the same child is refused
+before entry, back to 4096 it holds again. Proof: `metal/prove-harbour.py`. On metal
+a display that shows an environment is refused as an unheld intention before the
+"no displays" rule is reached; Windows names the display rule.

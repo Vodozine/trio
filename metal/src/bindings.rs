@@ -122,7 +122,7 @@ impl Definitions {
         let f = crate::field::read(text, machine);
         if f.overflow { return Err("Mother's current definition reader has no room for this many intentions"); }
         if f.count == 0 || f.held() != f.count { return Err("shared definitions contain unheld intentions; previous definitions retained"); }
-        if f.intentions().iter().any(|it| !matches!(it.noun, Some(Noun::Binding(Binding::Clock(_) | Binding::Digits { .. } | Binding::Join(_))))) {
+        if f.intentions().iter().any(|it| !matches!(it.noun, Some(Noun::Binding(Binding::Clock(_) | Binding::Digits { .. } | Binding::Join(_)) | Noun::Environment { .. }))) {
             return Err("shared definitions must be numeric or text values, with no displays or app effects");
         }
         // Source ownership transfers into Mother only at installation, never into children.

@@ -208,12 +208,6 @@ pub fn check(before: &[u8; CALL], after: &[u8; CALL], status: u32) -> Result<Ret
     Ok(Returned { status, ..r })
 }
 
-/// The proof's deterministic input byte: random-access so chunks can be staged anywhere.
-/// metal/prove-native.py computes the same bytes on the host.
-pub fn proof_byte(size: u32, i: u32) -> u8 {
-    (i.wrapping_mul(2_654_435_761).wrapping_add(size.wrapping_mul(40_503)) >> 13) as u8
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

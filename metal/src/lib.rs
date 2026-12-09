@@ -20,6 +20,7 @@ pub mod web;
 pub mod window;
 pub mod frame;
 pub mod ship;
+pub mod harbour;
 
 #[cfg(test)]
 mod tests {

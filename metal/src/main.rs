@@ -30,10 +30,9 @@ mod tls12;
 mod web;
 mod window;
 mod frame;
-#[cfg(native_proof)]
 mod ship;
-#[cfg(native_proof)]
 mod native;
+mod harbour;
 
 use core::fmt::{self, Write};
 use field::{Machine, Noun, Place};
@@ -90,8 +89,6 @@ pub extern "C" fn kmain() -> ! {
     let witness = hands::serial();
     if witness {
         loader_witness();
-        #[cfg(native_proof)]
-        native::proof();
     }
     // The canvas only when the image was built for a field that stands on it: then wake has
     // already asked the BIOS for a pixel mode, and this is what it answered.

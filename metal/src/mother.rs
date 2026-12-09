@@ -224,6 +224,8 @@ struct State<'n, 's, 'w> {
     web_body: (usize, usize),
     frame_body: (usize, usize),
     frame_error: Option<&'static str>,
+    /// The field's ship outcome: None only after it ran, was checked, and its grants were released.
+    ship_error: Option<&'static str>,
     web_kind: Kind,
     web_latin1: bool,
     web_base: UrlBuf,
@@ -713,6 +715,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
     fn settle_and_witness(&mut self, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
         self.frame_body=(0,0);
         self.frame_error=Some("frame has not crossed the border");
+        self.ship_error=Some("the ship has not sailed");
         self.child_left.clear();
         self.child_right.clear();
         self.focus_right = false;
@@ -738,6 +741,11 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         let mut next_days: Option<DaysState> = None;
         let mut next_date_err = false;
         let mut frame_url=UrlBuf::empty();
+        let mut ship_room=SmallText::<32>::new();
+        let mut ship_name=SmallText::<32>::new();
+        let mut ship_input=SmallText::<256>::new();
+        let mut ship_wanted=false;
+        let mut ship_room_err=false;
         {
             let defs = field::read(self.definitions.as_str(), m);
             let values = bindings::settle(&defs, self.last_clock.map(|t| [t.h, t.m, t.s]));
@@ -754,6 +762,15 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 }
             }
             if let Some(Noun::Frame {url})=f.holds(|n| matches!(n,Noun::Frame {..})) {frame_url.set(url);}
+            if let Some(Noun::Ship(sh))=f.holds(|n| matches!(n,Noun::Ship(_))) {
+                if let crate::harbour::Input::Literal(lit)=sh.input {
+                    ship_wanted=true;
+                    ship_room_err=sh.environment.len()>32 || sh.ship.len()>32 || lit.len()>256;
+                    ship_room.set(sh.environment);
+                    ship_name.set(sh.ship);
+                    ship_input.set(lit);
+                }
+            }
             if f.holds_workspace() {
                 is_ws = true;
                 if let Some(ln) = f.child_on(true) {
@@ -777,6 +794,36 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         self.days = next_days;
         self.days_focused = next_days.is_some();
         self.days_date_err = next_date_err;
+        if ship_wanted {
+            // The ship runs before any crossing: its cargo is staged in the shared receive buffer.
+            let result = if ship_room_err { Err("ship names or input exceed this hand's room") }
+                else { self.ship_sail(ship_room.as_str(), ship_name.as_str(), ship_input.as_str(), m) };
+            let mut line = SmallText::<256>::new();
+            match result {
+                Ok((v, bytes)) => {
+                    self.ship_error = None;
+                    let _ = write!(line, "ship [{}] = {:02x}{:02x}{:02x}{:02x} in {} bytes of working memory", ship_name.as_str(), v[0], v[1], v[2], v[3], bytes);
+                    self.banner.set(line.as_str());
+                    if self.witness {
+                        let mut w = SmallText::<320>::new();
+                        let _ = write!(w, "mother: {}, grants released (held {})
+", line.as_str(), crate::native::held());
+                        hands::send(w.as_str());
+                    }
+                }
+                Err(reason) => {
+                    self.ship_error = Some(reason);
+                    let _ = write!(line, "ship [{}] refused: {}", ship_name.as_str(), reason);
+                    self.banner.set(line.as_str());
+                    if self.witness {
+                        let mut w = SmallText::<320>::new();
+                        let _ = write!(w, "mother: {} (held {})
+", line.as_str(), crate::native::held());
+                        hands::send(w.as_str());
+                    }
+                }
+            }
+        }
         if self.days.is_some() {
             self.witness_days("open");
         }
@@ -800,12 +847,45 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             let mut f=field::read_in(self.live_str(),m,if defs.count>0 {Some(&scope)} else {None});
             if self.days_date_err {f.refuse_days_date("the clock chip did not offer a valid calendar date");}
             crate::frame::apply(&mut f,self.frame_error);
+            crate::harbour::apply(&mut f,self.ship_error);
             let mut strip=SmallText::<1024>::new();
             let _=field::strip(&f,m,self.witness,&mut strip);
             let mut line=SmallText::<1200>::new();
             let _=write!(line,"mother: settled \"{}\": {}\r\n",if f.name.is_empty() {"unnamed"} else {f.name},strip.as_str());
             hands::send(line.as_str());
         }
+    }
+
+    /// Mother's grant for [mother.room], the Keep's hash for [harbour.name], the cargo from
+    /// the disk, then one run through the native hand. Every grant is released before return.
+    fn ship_sail(&mut self, room: &str, name: &str, input: &str, m: Machine) -> Result<([u8; 4], u64), &'static str> {
+        let bytes = {
+            let defs = field::read(self.definitions.as_str(), m);
+            crate::harbour::granted(&defs, room).ok_or("Mother holds no environment by that name")?
+        };
+        if !self.disk_usable() { return Err("no usable disk on ide0"); }
+        let d = self.disk.as_mut().ok_or("no disk on ide0")?;
+        let mut keep_buf = [0u8; 1024];
+        let keep_len = match store::find_entry(d, "keep.ships") {
+            Ok(Some((_, e))) => store::read_bytes(d, &e, &mut keep_buf).map_err(|e| e.reason())?,
+            Ok(None) => 0,
+            Err(e) => return Err(e.reason()),
+        };
+        let keep = core::str::from_utf8(&keep_buf[..keep_len]).map_err(|_| "the Keep is not text")?;
+        let kept = crate::harbour::kept(keep, name).and_then(crate::ship::hex32).ok_or("the Keep names no ship by that name")?;
+        let mut file = SmallText::<48>::new();
+        let _ = write!(file, "{}.trioshp", name);
+        let entry = match store::find_entry(d, file.as_str()) {
+            Ok(Some((_, e))) => e,
+            Ok(None) => return Err("the ship's cargo is not docked"),
+            Err(e) => return Err(e.reason()),
+        };
+        let n = store::read_bytes(d, &entry, self.web_reply).map_err(|e| e.reason())?;
+        let lit = input.as_bytes();
+        let grant = crate::ship::Grant { scratch: bytes, stack: 65536, code: 1 << 20 };
+        let o = crate::native::run(&self.web_reply[..n], &kept, grant, lit.len() as u32, lit.len().max(1), 1 << 20, |i| lit[i as usize])?;
+        if o.written != 4 { return Err("the ship returned no four-byte result"); }
+        Ok((o.value, bytes))
     }
 
     fn frame_cross(&mut self,url:&str) {
@@ -1667,6 +1747,7 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
             let m = Machine { disk: self.disk_usable(), ..self.machine };
             let mut f = field::read_in(self.live_str(), m, shared);
             crate::frame::apply(&mut f,self.frame_error);
+            crate::harbour::apply(&mut f,self.ship_error);
             let mut children_held = true;
             if self.days_date_err {
                 f.refuse_days_date("the clock chip did not offer a valid calendar date");
@@ -1758,6 +1839,7 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
             let m = Machine { disk: self.disk_usable(), ..self.machine };
             let mut f = field::read_in(self.live_str(), m, shared);
             crate::frame::apply(&mut f,self.frame_error);
+            crate::harbour::apply(&mut f,self.ship_error);
             if f.holds_workspace() {
                 let pane_y = STAGE_TOP + 6;
                 let pane_h = stage_h.saturating_sub(12);
@@ -2067,6 +2149,7 @@ pub fn run(
         web_body: (0, 0),
         frame_body: (0,0),
         frame_error: Some("frame has not crossed the border"),
+        ship_error: Some("the ship has not sailed"),
         web_kind: Kind::Html,
         web_latin1: false,
         web_base: UrlBuf::empty(),
