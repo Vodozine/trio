@@ -167,7 +167,10 @@ pub enum Noun<'a> {
     Confession,
     Store,
     Shape(Shape),
+    /// `ai` is an address, or `[name]`: the AI through a door or a choice of doors.
     Mother { ai: &'a str },
+    Door(crate::door::Door<'a>),
+    Choice(crate::door::Choice<'a>),
     ChildField { name: &'a str },
     DaysMonth { sunday_first: bool, today_badge: bool },
     DaysHeading,
@@ -207,6 +210,8 @@ impl<'a> Noun<'a> {
                 ShapeKind::Wedge { .. } => "wedge",
             },
             Noun::Mother { .. } => "the mother",
+            Noun::Door(_) => "door",
+            Noun::Choice(_) => "choice of doors",
             Noun::ChildField { .. } => "child field",
             Noun::DaysMonth { .. } => "month",
             Noun::DaysHeading => "heading",
@@ -278,6 +283,8 @@ impl<'a> Noun<'a> {
             Noun::Store => "a kept picture stands on the canvas",
             Noun::Shape(_) => "explicit above ordering is not held by this bare substrate",
             Noun::Mother { .. } => "the mother stands on the canvas",
+            Noun::Door(_) => "a door stands in the border",
+            Noun::Choice(_) => "a choice of doors stands inside [mother]",
             Noun::ChildField { .. } => "a child field stands on the left half or the right half",
             Noun::DaysMonth { .. } => "the month needs a place in there",
             Noun::DaysHeading => "the heading needs a place in there",
@@ -327,6 +334,8 @@ pub enum Why<'a> {
     Harbour(&'static str),
     Window(&'static str),
     Binding(&'static str),
+    Door(&'static str),
+    DoorRef(Noun<'a>, RefWhy, &'a str),
     NoNoun(&'a str),
     Unread(Noun<'a>, &'a str, bool),
     Place(Noun<'a>),
@@ -346,6 +355,14 @@ impl fmt::Display for Why<'_> {
             Why::Harbour(reason) => write!(f, "harbour: {}", reason),
             Why::Window(reason) => write!(f, "window: {}", reason),
             Why::Binding(reason) => write!(f, "binding: {}", reason),
+            Why::Door(reason) => write!(f, "door: {}", reason),
+            Why::DoorRef(n, why, x) => match why {
+                RefWhy::Nobody => write!(f, "{}: its door [{}] is named by no intention", n.name(), x),
+                RefWhy::Twice => write!(f, "{}: its door [{}] is named twice", n.name(), x),
+                RefWhy::Itself => write!(f, "{}: its door [{}] is itself", n.name(), x),
+                RefWhy::NotShown => write!(f, "{}: [{}] is not {}", n.name(), x, if matches!(n, Noun::Mother { .. }) { "a door or a choice of doors" } else { "a door" }),
+                RefWhy::NotHeld => write!(f, "{}: its door [{}] is not held", n.name(), x),
+            },
             Why::NoNoun(p) => write!(f, "no noun begins with “{}”", p),
             Why::Unread(n, p, twice) => write!(f, "{}: unread — {}{}", n.name(), p, if twice { " (said twice)" } else { "" }),
             Why::Place(n) => write!(f, "{}: {}", n.name(), n.place_why()),
@@ -464,6 +481,33 @@ impl<'a> Field<'a> {
         self.intentions()
             .iter()
             .any(|i| i.noun.map_or(false, Noun::is_mother))
+    }
+    /// The held doors Mother's AI stands for, through `[name]`: one door, or each door of a
+    /// choice, in the order written. Each comes with its own name.
+    pub fn doors(&self, through: &str, out: &mut [(&'a str, crate::door::Door<'a>); crate::door::CHOICE_MAX]) -> usize {
+        let x = through.trim().trim_start_matches('[').trim_end_matches(']');
+        let find = |n: &str| self.intentions().iter().find(|i| i.held() && i.name().eq_ignore_ascii_case(n)).copied();
+        let mut count = 0;
+        match find(x).and_then(|i| i.noun) {
+            Some(Noun::Door(d)) => {
+                out[0] = (find(x).map_or("", |i| i.name()), d);
+                count = 1;
+            }
+            Some(Noun::Choice(c)) => {
+                for member in c.names() {
+                    if let Some(i) = find(member) {
+                        if let Some(Noun::Door(d)) = i.noun {
+                            if count < out.len() {
+                                out[count] = (i.name(), d);
+                                count += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        count
     }
     pub fn holds_mother(&self) -> Option<&'a str> {
         for it in self.intentions() {
@@ -708,6 +752,25 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
         }
         return;
     }
+    if crate::door::claims_door(it.that) || crate::door::claims_choice(it.that) {
+        let read = if crate::door::claims_door(it.that) {
+            crate::door::door(it.there, it.that).map(Noun::Door)
+        } else {
+            crate::door::choice(it.there, it.that).map(Noun::Choice)
+        };
+        match read {
+            Ok(noun) => {
+                it.noun = Some(noun);
+                it.place = match noun {
+                    Noun::Choice(c) => Place::Inside(c.inside),
+                    _ => Place::Border,
+                };
+                if !m.network { it.why = Some(Why::NotOffered(noun, "a network")); }
+            }
+            Err(reason) => it.why = Some(Why::Door(reason)),
+        }
+        return;
+    }
     if crate::window::claims(it.that) {
         match crate::window::parse(it.there, it.that) {
             Ok(w) => {
@@ -808,7 +871,7 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
     }
 
     match noun {
-        Noun::Frame {..} | Noun::Shown { .. } | Noun::Clip { .. } | Noun::Environment { .. } | Noun::Ship(_) | Noun::Button(_) | Noun::Playhead(_) | Noun::List(_) => {},
+        Noun::Frame {..} | Noun::Shown { .. } | Noun::Clip { .. } | Noun::Environment { .. } | Noun::Ship(_) | Noun::Button(_) | Noun::Playhead(_) | Noun::List(_) | Noun::Door(_) | Noun::Choice(_) => {},
         Noun::Binding(_) => {}
         Noun::Face { .. } | Noun::Timer => {
             if !m.pixels {
@@ -1178,6 +1241,8 @@ fn place_for<'a>(noun: Noun<'a>, there: &'a str) -> Option<Place<'a>> {
         Noun::Frame {..} => bracket_after(there.trim(),"inside [").map(Place::Inside),
         Noun::Window(_) => Some(Place::Canvas),
         Noun::Environment { .. } | Noun::Ship(_) | Noun::Clip { .. } => Some(Place::Values),
+        Noun::Door(_) => Some(Place::Border),
+        Noun::Choice(c) => Some(Place::Inside(c.inside)),
         Noun::Shown { .. } => bracket_after(there.trim(), "inside [").map(Place::Inside),
         Noun::Button(b) => Some(Place::Inside(b.window)),
         Noun::Playhead(p) => Some(Place::Inside(p.window)),
@@ -1338,6 +1403,15 @@ fn mother_noun<'a>(clause: &'a str, it: &mut Intention<'a>) -> Option<Noun<'a>> 
     };
     if after_open.is_empty() {
         return Some(Noun::Mother { ai: "10.0.2.2:8787" });
+    }
+    if let Some(r) = strip_prefix_ci(after_open, "and the ai through [") {
+        if let Some(name) = r.trim().strip_suffix(']') {
+            if !name.is_empty() && name.len() <= 32 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+                // The bracketed name itself, brackets kept, marks the AI as a door.
+                let start = after_open.len() - r.len() - 1;
+                return Some(Noun::Mother { ai: &after_open[start..start + name.len() + 2] });
+            }
+        }
     }
     if let Some(ai) = strip_prefix_ci(after_open, "and the ai at ") {
         let ai = ai.trim();
@@ -1728,6 +1802,25 @@ fn bracket_after<'a>(t: &'a str, lead: &str) -> Option<&'a str> {
 
 /// A reading that stands relative to a result which is missing, wrong kind, or not held is
 /// itself unheld; repeated until nothing changes, so a chain falls together.
+/// Why the door named x does not answer for intention i (a choice may also stand for Mother).
+fn door_ref(f: &Field<'_>, i: usize, x: &str, choice_too: bool) -> Option<RefWhy> {
+    let mut named = 0;
+    let mut target = 0;
+    for j in 0..f.count {
+        if f.all[j].name().eq_ignore_ascii_case(x) { named += 1; target = j; }
+    }
+    let t = &f.all[target];
+    // A door refused by its own words is still a door: it is simply not held.
+    let kind_ok = matches!(t.noun, Some(Noun::Door(_))) || matches!(t.why, Some(Why::Door(_)))
+        || (choice_too && matches!(t.noun, Some(Noun::Choice(_))));
+    if named == 0 { Some(RefWhy::Nobody) }
+    else if named > 1 { Some(RefWhy::Twice) }
+    else if target == i { Some(RefWhy::Itself) }
+    else if t.outside || !kind_ok { Some(RefWhy::NotShown) }
+    else if !t.held() { Some(RefWhy::NotHeld) }
+    else { None }
+}
+
 fn cascade(f: &mut Field<'_>) {
     let mut changed = true;
     while changed {
@@ -1739,6 +1832,7 @@ fn cascade(f: &mut Field<'_>) {
             }
             let (x, expect_kind, is_material) = match (it.place, it.noun) {
                 (Place::Inside(x), Some(Noun::Frame {..} | Noun::Shown { .. } | Noun::Button(_) | Noun::Playhead(_) | Noun::List(_))) => (x,5u8,false),
+                (Place::Inside(x), Some(Noun::Choice(_))) => (x, 7u8, false),
                 (_, Some(Noun::Ship(crate::harbour::Ship { input: crate::harbour::Input::Named { name, .. }, .. }))) => (name, 6u8, true),
                 (Place::Under(x), _) => (x, 0u8, false),
                 (Place::Beside(x), _) => (x, 1u8, false),
@@ -1778,6 +1872,7 @@ fn cascade(f: &mut Field<'_>) {
                     (4, Some(Noun::Tone)) => true,
                     (5, Some(Noun::Window(_))) => true,
                     (6, Some(Noun::Clip { .. } | Noun::List(_))) => true,
+                    (7, Some(Noun::Mother { .. })) => true,
                     _ => false,
                 }
             } else {
@@ -1818,6 +1913,20 @@ fn cascade(f: &mut Field<'_>) {
                 Noun::Shown { ship } => (ship, |n| matches!(n, Some(Noun::Ship(_)))),
                 Noun::Button(b) => (b.target, |n| matches!(n, Some(Noun::Playhead(_)))),
                 Noun::Playhead(p) => (p.clip, |n| matches!(n, Some(Noun::Clip { .. } | Noun::List(_)))),
+                Noun::Choice(c) => {
+                    // Each member is one held door.
+                    let mut bad = None;
+                    for member in c.names() {
+                        if let Some(w) = door_ref(f, i, member, false) { bad = Some((w, member)); break; }
+                    }
+                    if let Some((w, member)) = bad { f.all[i].why = Some(Why::DoorRef(noun, w, member)); changed = true; }
+                    continue;
+                }
+                Noun::Mother { ai } if ai.starts_with('[') => {
+                    let x = &ai[1..ai.len() - 1];
+                    if let Some(w) = door_ref(f, i, x, true) { f.all[i].why = Some(Why::DoorRef(noun, w, x)); changed = true; }
+                    continue;
+                }
                 Noun::List(l) => {
                     // Each member is one clip intention; a clip the store lacks stays a row.
                     let mut bad = None;

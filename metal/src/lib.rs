@@ -22,6 +22,7 @@ pub mod frame;
 pub mod ship;
 pub mod harbour;
 pub mod transport;
+pub mod door;
 
 #[cfg(test)]
 mod tests {
@@ -1773,5 +1774,118 @@ result: [again]
         let at = room.find("that: ").unwrap() + 6;
         let line = room[at..].lines().next().unwrap();
         assert_eq!(crate::harbour::environment("the harbour", line), Ok(262144));
+    }
+}
+
+#[cfg(test)]
+mod door_tests {
+    use super::field::{self, Machine, Room};
+    use core::fmt::{self, Write};
+
+    struct Buf(String);
+    impl Write for Buf {
+        fn write_str(&mut self, s: &str) -> fmt::Result {
+            self.0.push_str(s);
+            Ok(())
+        }
+    }
+    impl Room for Buf {
+        fn room(&self) -> usize {
+            4096usize.saturating_sub(self.0.len())
+        }
+    }
+
+    const MOTHER_DESKTOP: &str = include_str!("../../fields/mother-desktop.trio");
+
+    fn desktop() -> Machine {
+        Machine { pixels: true, canvas: true, clock: true, keys: true, pointer: true, network: true, disk: true, sound: false }
+    }
+
+    fn strip(text: &str, m: Machine) -> String {
+        let f = field::read(text, m);
+        let mut b = Buf(String::new());
+        field::strip(&f, m, false, &mut b).unwrap();
+        b.0
+    }
+
+    /// Mother, one door and the given extra intentions, through [ai].
+    fn with(extra: &str) -> String {
+        format!("field: t\n\nthere: the canvas\nthat: a shelf of fields, open to the hand and the AI through [ai]\nresult: [mother]\n\n{}", extra)
+    }
+
+    #[test]
+    fn mother_desktop_holds_two_doors_and_refuses_chatgpt_by_name() {
+        let f = field::read(MOTHER_DESKTOP, desktop());
+        assert_eq!((f.held(), f.count), (4, 5));
+        assert_eq!(f.holds_mother(), Some("[ai]"));
+        let mut doors = [("", crate::door::Door { address: "", model: "", key: None }); crate::door::CHOICE_MAX];
+        let n = f.doors("[ai]", &mut doors);
+        assert_eq!(n, 2);
+        assert_eq!(doors[0].0, "local");
+        assert_eq!(doors[0].1, crate::door::Door { address: "http://127.0.0.1:1234/v1", model: "qwen/qwen3-4b", key: None });
+        assert_eq!(doors[1].0, "openrouter");
+        assert_eq!(doors[1].1.key, Some("openrouter"));
+        let s = strip(MOTHER_DESKTOP, desktop());
+        assert!(s.contains("4 of 5 intentions held"), "{}", s);
+        assert!(s.contains("[chatgpt]") && s.contains("door: a door is a door to"), "{}", s);
+    }
+
+    #[test]
+    fn a_key_never_crosses_in_the_clear() {
+        let s = strip(&with("there: the border\nthat: a door to \"http://example.org/v1\", the model \"m\", opened with the key \"k\"\nresult: [ai]\n"), desktop());
+        assert!(s.contains("door: a door opened with a key is an https:// address"), "{}", s);
+        assert!(s.contains("its door [ai] is not held"), "{}", s);
+    }
+
+    #[test]
+    fn a_door_names_its_model_and_stands_in_the_border() {
+        let s = strip(&with("there: the border\nthat: a door to \"https://example.org/v1\"\nresult: [ai]\n"), desktop());
+        assert!(s.contains("a door names the model it asks for"), "{}", s);
+        let s = strip(&with("there: the canvas\nthat: a door to \"https://example.org/v1\", the model \"m\"\nresult: [ai]\n"), desktop());
+        assert!(s.contains("a door stands in the border"), "{}", s);
+        let s = strip(&with("there: the border\nthat: a door to \"https://example.org/api\", the model \"m\"\nresult: [ai]\n"), desktop());
+        assert!(s.contains("a door's address ends in /v1"), "{}", s);
+    }
+
+    #[test]
+    fn a_choice_holds_only_doors_and_mother_needs_hers() {
+        let s = strip(&with("there: the border\nthat: a door to \"https://example.org/v1\", the model \"m\"\nresult: [a]\n\nthere: inside [mother]\nthat: one of [a], [mother], the hand choosing one\nresult: [ai]\n"), desktop());
+        assert!(s.contains("choice of doors: [mother] is not a door"), "{}", s);
+        let s = strip(&with(""), desktop());
+        assert!(s.contains("its door [ai] is named by no intention"), "{}", s);
+        let s = strip(&with("there: the border\nthat: a door to \"https://example.org/v1\", the model \"m\"\nresult: [ai]\n"), desktop());
+        assert!(s.contains("2 of 2 intentions held"), "{}", s);
+    }
+
+    #[test]
+    fn a_door_needs_a_network() {
+        let m = Machine { network: false, ..desktop() };
+        let s = strip(&with("there: the border\nthat: a door to \"https://example.org/v1\", the model \"m\"\nresult: [ai]\n"), m);
+        assert!(s.contains("door: the machine does not offer a network"), "{}", s);
+    }
+
+    #[test]
+    fn a_door_request_names_the_model_and_carries_the_key() {
+        let u = crate::http::parse("https://openrouter.ai/api/v1").unwrap();
+        let mut out = [0u8; 2048];
+        let n = crate::http::door_chat_request(&u, "openrouter/auto", Some("sk-test"), "trio-desktop", "sys", &[], "clock", &mut out);
+        let r = core::str::from_utf8(&out[..n]).unwrap();
+        assert!(r.starts_with("POST /api/v1/chat/completions HTTP/1.1\r\nHost: openrouter.ai\r\n"), "{}", r);
+        assert!(r.contains("\r\nAuthorization: Bearer sk-test\r\n"), "{}", r);
+        assert!(r.contains("{\"model\":\"openrouter/auto\",\"messages\":["), "{}", r);
+        let u = crate::http::parse("http://127.0.0.1:1234/v1").unwrap();
+        let n = crate::http::door_chat_request(&u, "m", None, "trio-metal", "sys", &[], "clock", &mut out);
+        let r = core::str::from_utf8(&out[..n]).unwrap();
+        assert!(r.starts_with("POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:1234\r\n"), "{}", r);
+        assert!(!r.contains("Authorization"), "{}", r);
+    }
+
+    #[test]
+    fn the_old_request_is_unchanged() {
+        let mut out = [0u8; 2048];
+        let n = crate::http::openai_chat_request("10.0.2.2", 8787, "sys", "clock", &mut out);
+        let r = core::str::from_utf8(&out[..n]).unwrap();
+        assert!(r.contains("\r\n\r\n{\"messages\":[{\"role\":\"system\""), "{}", r);
+        assert!(!r.contains("\"model\""), "{}", r);
     }
 }

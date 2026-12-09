@@ -264,7 +264,7 @@ fn scripted(h: &mut Hands) {
                     "enter" => Some(MKey::Enter), "esc" => Some(MKey::Escape), "backspace" => Some(MKey::Backspace),
                     "tab" => Some(MKey::Tab), "up" => Some(MKey::Up), "down" => Some(MKey::Down), "left" => Some(MKey::Left),
                     "right" => Some(MKey::Right), "f1" => Some(MKey::F1), "f2" => Some(MKey::F2), "f3" => Some(MKey::F3),
-                    "f4" => Some(MKey::F4), "f5" => Some(MKey::F5), "delete" => Some(MKey::Delete), _ => None,
+                    "f4" => Some(MKey::F4), "f5" => Some(MKey::F5), "f6" => Some(MKey::F6), "delete" => Some(MKey::Delete), _ => None,
                 };
                 if let Some((code, ext)) = k.and_then(special) {
                     if ext {
@@ -464,6 +464,7 @@ fn special(k: MKey) -> Option<(u8, bool)> {
         MKey::F3 => (0x3D, false),
         MKey::F4 => (0x3E, false),
         MKey::F5 => (0x3F, false),
+        MKey::F6 => (0x40, false),
         MKey::F6 => (0x40, false),
         MKey::F7 => (0x41, false),
         MKey::F8 => (0x42, false),

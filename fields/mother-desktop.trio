@@ -1,15 +1,15 @@
 field: mother-desktop
 
-there:   the screen
+there:   the canvas
 that:    a shelf of fields, open to the hand and the AI through [ai]
 result:  [mother]
 
 there:   the border
-that:    a door to "http://127.0.0.1:11434/v1", a model on this computer
+that:    a door to "http://127.0.0.1:1234/v1", the model "qwen/qwen3-4b"
 result:  [local]
 
 there:   the border
-that:    a door to "https://openrouter.ai/api/v1", opened with the key "openrouter"
+that:    a door to "https://openrouter.ai/api/v1", the model "openrouter/auto", opened with the key "openrouter"
 result:  [openrouter]
 
 there:   the border
@@ -17,5 +17,5 @@ that:    a door to ChatGPT, opened by signing in
 result:  [chatgpt]
 
 there:   inside [mother]
-that:    one of [local], [openrouter], [chatgpt], the hand choosing one
+that:    one of [local], [openrouter], the hand choosing one
 result:  [ai]

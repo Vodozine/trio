@@ -301,11 +301,18 @@ impl Write for LenCount {
 
 fn write_openai_body(
     w: &mut impl Write,
+    model: Option<&str>,
     system_prompt: &str,
     history: &[(&str, &str)],
     user_prompt: &str,
 ) {
-    let _ = w.write_str("{\"messages\":[{\"role\":\"system\",\"content\":\"");
+    let _ = w.write_str("{");
+    if let Some(m) = model {
+        let _ = w.write_str("\"model\":\"");
+        write_json_escaped(w, m);
+        let _ = w.write_str("\",");
+    }
+    let _ = w.write_str("\"messages\":[{\"role\":\"system\",\"content\":\"");
     write_json_escaped(w, system_prompt);
     for &(role, content) in history {
         let _ = w.write_str("\"},{\"role\":\"");
@@ -342,7 +349,7 @@ pub fn openai_chat_request_with_history(
     out: &mut [u8],
 ) -> usize {
     let mut counter = LenCount(0);
-    write_openai_body(&mut counter, system_prompt, history, user_prompt);
+    write_openai_body(&mut counter, None, system_prompt, history, user_prompt);
     let body_len = counter.0;
 
     let mut w = Cursor { buf: out, len: 0 };
@@ -355,7 +362,41 @@ pub fn openai_chat_request_with_history(
         "\r\nUser-Agent: trio-metal/0.3 (bare metal; mother)\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
         body_len
     );
-    write_openai_body(&mut w, system_prompt, history, user_prompt);
+    write_openai_body(&mut w, None, system_prompt, history, user_prompt);
+    w.len
+}
+
+/// A door's request: POST <base>/chat/completions with the model it names, and the key
+/// as a Bearer token when the door opens with one. `agent` names the host asking.
+pub fn door_chat_request(
+    u: &Url<'_>,
+    model: &str,
+    key: Option<&str>,
+    agent: &str,
+    system_prompt: &str,
+    history: &[(&str, &str)],
+    user_prompt: &str,
+    out: &mut [u8],
+) -> usize {
+    let mut counter = LenCount(0);
+    write_openai_body(&mut counter, Some(model), system_prompt, history, user_prompt);
+    let body_len = counter.0;
+
+    let mut w = Cursor { buf: out, len: 0 };
+    let _ = write!(w, "POST {}/chat/completions HTTP/1.1\r\nHost: {}", u.path.trim_end_matches('/'), u.host);
+    if u.port != if u.https { 443 } else { 80 } {
+        let _ = write!(w, ":{}", u.port);
+    }
+    let _ = write!(w, "\r\nUser-Agent: {}/0.3 (mother)", agent);
+    if let Some(k) = key {
+        let _ = write!(w, "\r\nAuthorization: Bearer {}", k);
+    }
+    let _ = write!(
+        w,
+        "\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
+        body_len
+    );
+    write_openai_body(&mut w, Some(model), system_prompt, history, user_prompt);
     w.len
 }
 

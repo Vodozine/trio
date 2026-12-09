@@ -175,6 +175,24 @@ enum DiskHealth {
     Foreign(&'static str),
 }
 
+/// One door Mother's field names, copied out of the field's text.
+struct DoorSlot {
+    name: SmallText<32>,
+    address: SmallText<96>,
+    model: SmallText<64>,
+    /// The name its key is kept under; empty when the door needs none.
+    key: SmallText<32>,
+}
+
+impl DoorSlot {
+    fn new() -> Self {
+        DoorSlot { name: SmallText::new(), address: SmallText::new(), model: SmallText::new(), key: SmallText::new() }
+    }
+}
+
+/// The longest key the hand may type.
+const KEY_MAX: usize = 200;
+
 struct ChildSlot {
     asked: SmallText<32>,
     buf: [u8; MAX_FIELD_BYTES],
@@ -208,6 +226,14 @@ struct State<'n, 's, 'w> {
     disk: Option<Disk>,
     disk_health: DiskHealth,
     ai_addr: SmallText<96>,
+    doors: [DoorSlot; crate::door::CHOICE_MAX],
+    door_count: usize,
+    door_sel: usize,
+    /// The hand is typing a door's key; the ask waits in `pending_ask`.
+    key_wait: bool,
+    pending_ask: SmallText<160>,
+    /// A key the store could not keep, held in RAM until Trio closes.
+    key_ram: [SmallText<KEY_MAX>; crate::door::CHOICE_MAX],
     prompt: SmallText<160>,
     banner: SmallText<160>,
     live_buf: [u8; MAX_FIELD_BYTES],
@@ -267,7 +293,7 @@ struct State<'n, 's, 'w> {
     shelf_sel: usize,
     awake: u32,
     last_clock: Option<Time>,
-    mother_strip: SmallText<512>,
+    mother_strip: SmallText<1024>,
     req_buf: [u8; 6144],
     reply_buf: [u8; MAX_REPLY_BYTES],
     _screen_marker: core::marker::PhantomData<&'s ()>,
@@ -599,6 +625,9 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
     }
 
     fn load_ai_cfg(&mut self) {
+        if self.door_count > 0 {
+            return; // the field names its doors; an address kept from before does not override them
+        }
         let Some(ref mut d) = self.disk else {
             return;
         };
@@ -1216,28 +1245,202 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         }
     }
 
-    fn ask_ai(&mut self, prompt_text: &str, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
-        let mut addr_copy = SmallText::<96>::new();
-        addr_copy.set(self.ai_addr.as_str());
-        let Some((host, port, is_openai_v1)) = http::parse_ai_endpoint(addr_copy.as_str()) else {
-            self.banner.set("ai address is invalid (use /ai host:port or /ai host:port/v1)");
+    /// The door the hand chose last time, kept in the store as `door.cfg`; else the first.
+    fn load_door_choice(&mut self) -> usize {
+        let mut chosen = 0;
+        if self.disk_usable() {
+            if let Some(ref mut d) = self.disk {
+                if let Ok(Some((_, e))) = store::find_entry(d, "door.cfg") {
+                    let mut buf = [0u8; 32];
+                    if let Ok(n) = store::read_bytes(d, &e, &mut buf) {
+                        let name = core::str::from_utf8(&buf[..n]).unwrap_or("").trim();
+                        if let Some(k) = self.doors[..self.door_count].iter().position(|x| x.name.as_str().eq_ignore_ascii_case(name)) {
+                            chosen = k;
+                        }
+                    }
+                }
+            }
+        }
+        chosen
+    }
+
+    /// The hand chooses a door: Mother asks through it until the hand chooses another.
+    fn choose_door(&mut self, k: usize, keep: bool) {
+        if self.door_count == 0 {
             return;
+        }
+        self.door_sel = k % self.door_count;
+        self.key_wait = false;
+        let d = &self.doors[self.door_sel];
+        self.ai_addr.clear();
+        let _ = write!(self.ai_addr, "[{}] {}", d.name.as_str(), d.model.as_str());
+        self.banner.clear();
+        let _ = write!(self.banner, "door [{}]: {} at {}", d.name.as_str(), d.model.as_str(), d.address.as_str());
+        if self.door_count > 1 {
+            let _ = self.banner.write_str("  (F6: next door)");
+        }
+        if self.witness {
+            let mut line = SmallText::<256>::new();
+            let _ = write!(line, "mother: door [{}] chosen: {}, the model {}{}\r\n", d.name.as_str(), d.address.as_str(), d.model.as_str(),
+                if d.key.is_empty() { "" } else { ", opened with a key" });
+            hands::send(line.as_str());
+        }
+        if keep && self.disk_usable() {
+            let mut name = SmallText::<32>::new();
+            name.set(d.name.as_str());
+            if let Some(ref mut disk) = self.disk {
+                let b = name.as_str().as_bytes();
+                let _ = store::put_stream(disk, "door.cfg", b.len() as u64, FLAG_CONFIG, |sink| sink.write(b));
+            }
+        }
+    }
+
+    /// The key door k opens with: from RAM if typed this time, else from the store.
+    fn door_key(&mut self, k: usize) -> Option<SmallText<KEY_MAX>> {
+        if !self.key_ram[k].is_empty() {
+            let mut out = SmallText::new();
+            out.set(self.key_ram[k].as_str());
+            return Some(out);
+        }
+        if !self.disk_usable() {
+            return None;
+        }
+        let mut entry = SmallText::<32>::new();
+        let _ = write!(entry, "key-{}", self.doors[k].key.as_str());
+        let d = self.disk.as_mut()?;
+        let (_, e) = store::find_entry(d, entry.as_str()).ok()??;
+        let mut buf = [0u8; KEY_MAX];
+        let n = store::read_bytes(d, &e, &mut buf).ok()?;
+        let found = core::str::from_utf8(&buf[..n]).ok()?.trim();
+        if found.is_empty() {
+            return None;
+        }
+        let mut out = SmallText::new();
+        out.set(found);
+        Some(out)
+    }
+
+    /// The hand typed the chosen door's key: keep it in the store, then ask what waited.
+    fn take_key(&mut self, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
+        let mut typed = SmallText::<KEY_MAX>::new();
+        typed.set(self.prompt.as_str().trim());
+        self.prompt.clear();
+        self.key_wait = false;
+        let k = self.door_sel;
+        if typed.is_empty() || !typed.as_str().bytes().all(|b| (33..=126).contains(&b)) {
+            self.pending_ask.clear();
+            self.banner.set("a key is printable characters without spaces; nothing kept, nothing asked");
+            return;
+        }
+        let mut entry = SmallText::<32>::new();
+        let _ = write!(entry, "key-{}", self.doors[k].key.as_str());
+        let mut kept = false;
+        if self.disk_usable() {
+            if let Some(ref mut d) = self.disk {
+                let b = typed.as_str().as_bytes();
+                kept = store::put_stream(d, entry.as_str(), b.len() as u64, FLAG_CONFIG, |sink| sink.write(b)).is_ok();
+            }
+        }
+        if !kept {
+            self.key_ram[k].set(typed.as_str());
+        }
+        if self.witness {
+            let mut line = SmallText::<160>::new();
+            let _ = write!(line, "mother: the key \"{}\" {} ({} characters, never shown)\r\n", self.doors[k].key.as_str(),
+                if kept { "kept in the store" } else { "held in RAM only: the store is not usable" }, typed.as_str().len());
+            hands::send(line.as_str());
+        }
+        let mut ask = SmallText::<160>::new();
+        ask.set(self.pending_ask.as_str());
+        self.pending_ask.clear();
+        if !ask.is_empty() {
+            self.ask_ai(ask.as_str(), s, back, font);
+        }
+    }
+
+    fn ask_ai(&mut self, prompt_text: &str, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
+        let door = self.door_count > 0;
+        let mut addr_copy = SmallText::<96>::new();
+        let mut model = SmallText::<64>::new();
+        let mut key = SmallText::<KEY_MAX>::new();
+        let mut keyed = false;
+        if door {
+            let k = self.door_sel;
+            addr_copy.set(self.doors[k].address.as_str());
+            model.set(self.doors[k].model.as_str());
+            if !self.doors[k].key.is_empty() {
+                match self.door_key(k) {
+                    Some(found) => {
+                        key.set(found.as_str());
+                        keyed = true;
+                    }
+                    None => {
+                        self.key_wait = true;
+                        self.pending_ask.set(prompt_text);
+                        self.banner.clear();
+                        let _ = write!(self.banner, "door [{}] needs the key \"{}\": type it, Enter keeps it in the store, Esc: not now",
+                            self.doors[k].name.as_str(), self.doors[k].key.as_str());
+                        if self.witness {
+                            let mut line = SmallText::<160>::new();
+                            let _ = write!(line, "mother: the door [{}] waits for the key \"{}\"\r\n", self.doors[k].name.as_str(), self.doors[k].key.as_str());
+                            hands::send(line.as_str());
+                        }
+                        return;
+                    }
+                }
+            }
+        } else {
+            addr_copy.set(self.ai_addr.as_str());
+        }
+        let door_url = if door { http::parse(addr_copy.as_str()).ok() } else { None };
+        let (host, port, tls, is_openai_v1) = match door_url {
+            Some(u) => (u.host, u.port, u.https, true),
+            None => {
+                let Some((host, port, v1)) = http::parse_ai_endpoint(addr_copy.as_str()) else {
+                    self.banner.set("ai address is invalid (use /ai host:port or /ai host:port/v1)");
+                    return;
+                };
+                (host, port, false, v1)
+            }
         };
         if self.witness {
             let mut line = SmallText::<256>::new();
-            let mode = if is_openai_v1 { "/v1/chat/completions" } else { "/field" };
-            let _ = write!(line, "mother: ask \"{}\" -> {}:{}{}\r\n", prompt_text, host, port, mode);
+            match door_url {
+                Some(u) => {
+                    let _ = write!(line, "mother: ask \"{}\" -> door [{}] {}://{}:{}{}/chat/completions (the model {})\r\n", prompt_text,
+                        self.doors[self.door_sel].name.as_str(), if tls { "https" } else { "http" }, host, port, u.path.trim_end_matches('/'), model.as_str());
+                }
+                None => {
+                    let mode = if is_openai_v1 { "/v1/chat/completions" } else { "/field" };
+                    let _ = write!(line, "mother: ask \"{}\" -> {}:{}{}\r\n", prompt_text, host, port, mode);
+                }
+            }
             hands::send(line.as_str());
         }
         self.banner.clear();
-        if is_openai_v1 {
+        if door {
+            let _ = write!(self.banner, "asking [{}]...", self.doors[self.door_sel].name.as_str());
+        } else if is_openai_v1 {
             let _ = write!(self.banner, "asking {}:{}/v1...", host, port);
         } else {
             let _ = write!(self.banner, "asking {}:{}...", host, port);
         }
         self.draw(s, back, font);
 
-        let req_len = if is_openai_v1 {
+        let req_len = if let Some(u) = door_url {
+            let mut hist = [("", ""); 4];
+            let hn = self.chat.recent_wire_history(&mut hist);
+            http::door_chat_request(
+                &u,
+                model.as_str(),
+                if keyed { Some(key.as_str()) } else { None },
+                crate::field::host().name(),
+                TRIO_SYSTEM_PROMPT,
+                &hist[..hn],
+                prompt_text,
+                &mut self.req_buf,
+            )
+        } else if is_openai_v1 {
             let mut hist = [("", ""); 4];
             let hn = self.chat.recent_wire_history(&mut hist);
             http::openai_chat_request_with_history(
@@ -1277,7 +1480,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             }
         }
 
-        let got = match net.fetch(host, port, &self.req_buf[..req_len], &mut self.reply_buf) {
+        let got = match net.cross(host, port, tls, &self.req_buf[..req_len], &mut self.reply_buf) {
             Ok(g) => g,
             Err(closed) => {
                 self.banner.clear();
@@ -1870,6 +2073,17 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             }
             return;
         }
+        if let Some(rest) = text.strip_prefix("/door ") {
+            let want = rest.trim().trim_start_matches('[').trim_end_matches(']');
+            match self.doors[..self.door_count].iter().position(|d| d.name.as_str().eq_ignore_ascii_case(want)) {
+                Some(k) => self.choose_door(k, true),
+                None => {
+                    self.banner.clear();
+                    let _ = write!(self.banner, "no door [{}] in this field", want);
+                }
+            }
+            return;
+        }
         if let Some(rest) = text.strip_prefix("/ai ") {
             let rest = rest.trim();
             if http::parse_ai_endpoint(rest).is_some() {
@@ -2007,7 +2221,13 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
         surface.rect(0, BAR_H - 1, s.width, 1, bar_line);
         let prompt_focused = !self.chat.focused && (!self.web.active || self.web.focus == WebFocus::Prompt);
         let mut pdisplay = SmallText::<180>::new();
-        if prompt_focused {
+        if self.key_wait {
+            let _ = pdisplay.write_str("key> ");
+            for _ in 0..self.prompt.as_str().len().min(160) {
+                let _ = pdisplay.write_str("*");
+            }
+            let _ = pdisplay.write_str("_");
+        } else if prompt_focused {
             let _ = write!(pdisplay, "ask> {}_", self.prompt.as_str());
         } else {
             let _ = write!(pdisplay, "ask> {}", self.prompt.as_str());
@@ -2017,6 +2237,8 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
             "[Enter] [Del] [Esc]"
         } else if ws_live {
             "[Tab Focus] [F2 Keep] [F3 Shelf] [F4 Chat]"
+        } else if self.door_count > 1 {
+            "[F2 Keep] [F3 Shelf] [F4 Chat] [F6 Door]"
         } else {
             "[F2 Keep] [F3 Shelf] [F4 Chat]"
         };
@@ -2436,7 +2658,7 @@ pub fn run(
         },
     };
 
-    let mut mother_strip = SmallText::<512>::new();
+    let mut mother_strip = SmallText::<1024>::new();
     let _ = field::strip(mother_field, machine, witness, &mut mother_strip);
 
     let mut ai_addr = SmallText::<96>::new();
@@ -2463,6 +2685,12 @@ pub fn run(
         disk,
         disk_health,
         ai_addr,
+        doors: core::array::from_fn(|_| DoorSlot::new()),
+        door_count: 0,
+        door_sel: 0,
+        key_wait: false,
+        pending_ask: SmallText::new(),
+        key_ram: core::array::from_fn(|_| SmallText::new()),
         prompt: SmallText::new(),
         banner: SmallText::new(),
         live_buf: [0; MAX_FIELD_BYTES],
@@ -2521,6 +2749,20 @@ pub fn run(
     };
 
     state.refresh_shelf();
+    if default_ai.starts_with('[') {
+        let mut found = [("", crate::door::Door { address: "", model: "", key: None }); crate::door::CHOICE_MAX];
+        let n = mother_field.doors(default_ai, &mut found);
+        for (k, (name, d)) in found[..n].iter().enumerate() {
+            let slot = &mut state.doors[k];
+            slot.name.set(name);
+            slot.address.set(d.address);
+            slot.model.set(d.model);
+            slot.key.set(d.key.unwrap_or(""));
+        }
+        state.door_count = n;
+        let chosen = state.load_door_choice();
+        state.choose_door(chosen, false);
+    }
     state.load_ai_cfg();
 
     if witness {
@@ -2614,6 +2856,28 @@ pub fn run(
 
         while let Some(sc) = hands::poll_scancode() {
             let Some(k) = kbd.feed(sc) else { continue };
+            if state.key_wait {
+                match k {
+                    Key::Char(b) => { state.prompt.push(b); }
+                    Key::Backspace => { state.prompt.pop(); }
+                    Key::Enter => { state.take_key(s, back, font); }
+                    Key::Escape => {
+                        state.key_wait = false;
+                        state.prompt.clear();
+                        state.pending_ask.clear();
+                        state.banner.set("no key typed; nothing asked");
+                    }
+                    _ => {}
+                }
+                dirty = true;
+                continue;
+            }
+            if matches!(k, Key::F6) && state.door_count > 1 && !state.shelf_mode {
+                let next = state.door_sel + 1;
+                state.choose_door(next, true);
+                dirty = true;
+                continue;
+            }
             if state.shelf_mode {
                 match k {
                     Key::Up => {

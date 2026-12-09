@@ -25,6 +25,8 @@ mod chat;
 mod days;
 #[path = "../../metal/src/face.rs"]
 mod face;
+#[path = "../../metal/src/door.rs"]
+mod door;
 #[path = "../../metal/src/field.rs"]
 mod field;
 #[path = "../../metal/src/frame.rs"]

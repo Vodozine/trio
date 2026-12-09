@@ -930,3 +930,38 @@ byte-identical to ffmpeg's decode), `tests/H264FieldTests.cs` (18), and
 Windows frames, median ship run 47 ms). Metal's working-memory region is now 256 KB.
 Next step, not started: P frames (needs a ship that keeps its reference picture between
 frames, ship format version 2).
+
+## Field notes: doors in the border (9 December 2026)
+
+Decided with the user: AI doors stand in `there: the border`; each door names its model
+in the field; a door's key is typed once by the hand and kept in Trio's store, never in a
+field. Written first as `fields/mother-desktop.trio`, read by metal's own reader (so bare
+metal and the desktop hold the same words):
+
+    there:   the border
+    that:    a door to "https://openrouter.ai/api/v1", the model "openrouter/auto", opened with the key "openrouter"
+    result:  [openrouter]
+
+    there:   inside [mother]
+    that:    one of [local], [openrouter], the hand choosing one
+    result:  [ai]
+
+Mother's clause gains **and the AI through [ai]**: a door, or a choice of doors. The address
+speaks the OpenAI chat protocol and ends in `/v1`; Mother posts to `<address>/chat/completions`
+with the model named, and the key as a Bearer token. F6 or `/door <name>` is the hand
+choosing; the choice is kept (`door.cfg`). A keyed door with no kept key makes Mother wait
+for the hand: the key is typed as stars and kept as `key-<name>`; the witness says only
+that it was kept and its length.
+
+Refused by name: a door outside the border; a door with no model; an address not ending in
+`/v1`; **a key over http://** ("a key never crosses in the clear"); a choice member that is
+not a door; a machine with no network. ChatGPT's door is still undecided, so
+`a door to ChatGPT, opened by signing in` reads as an unheld door (4 of 5).
+
+Honest limit: the store is not encrypted, so a kept key is readable by whoever holds the
+store file or disk.
+
+Proofs: metal host tests 64/64 (7 for doors), `MOTHER_M1_QEMU` 14/14, and
+`desktop/doors.py` 17/17 on Windows and Linux: a local mock door asked with the model and
+no key, F6 to OpenRouter, the key typed once and kept, OpenRouter answering the fake key
+with HTTP 401 over TLS, and a second run asking through the remembered door and kept key.

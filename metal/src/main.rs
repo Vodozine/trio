@@ -34,6 +34,7 @@ mod ship;
 mod native;
 mod harbour;
 mod transport;
+mod door;
 
 use core::fmt::{self, Write};
 use field::{Machine, Noun, Place};
