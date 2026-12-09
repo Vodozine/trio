@@ -18,8 +18,10 @@ const CODE: (usize, usize) = (0, 64 * 1024);
 const SCRATCH: (usize, usize) = (64 * 1024, 128 * 1024);
 const RECORD: (usize, usize) = (192 * 1024, 4096);
 const INPUT: (usize, usize) = (196 * 1024, 256 * 1024);
-const OUTPUT: (usize, usize) = (452 * 1024, 4096);
-const ARENA_BYTES: usize = 512 * 1024;
+// Output room for one still frame (a canonical 320x240 24-bit BMP, frame::MAX_BYTES).
+const OUTPUT: (usize, usize) = (452 * 1024, 232 * 1024);
+const ARENA_BYTES: usize = 684 * 1024;
+const _: () = assert!(OUTPUT.1 >= crate::frame::MAX_BYTES);
 const _: () = assert!(OUTPUT.0 + OUTPUT.1 <= ARENA_BYTES);
 
 #[repr(C, align(4096))]
@@ -180,29 +182,30 @@ impl Instance {
 }
 
 pub struct Outcome {
-    pub value: [u8; 4],
     pub written: usize,
     pub calls: u32,
     pub yields: u32,
 }
 
-/// Mother's scheduler between calls: stages chunks, grants output on request, refuses
-/// zero progress. Same rules as NativeRun on Windows.
-pub fn run(package: &[u8], kept: &[u8; 32], grant: Grant, size: u32, chunk: usize, budget: u64, byte: impl Fn(u32) -> u8) -> Result<Outcome, &'static str> {
+/// Mother's scheduler between calls: stages chunks, grants up to `output_cap` bytes of
+/// output when asked, copies every checked output into `sink`, refuses zero progress.
+/// Same rules as NativeRun on Windows.
+pub fn run(package: &[u8], kept: &[u8; 32], grant: Grant, size: u32, chunk: usize, budget: u64, output_cap: usize, byte: impl Fn(u32) -> u8, sink: &mut [u8]) -> Result<Outcome, &'static str> {
     let mut inst = Instance::new(package, kept, grant)?;
-    let result = drive(&mut inst, size, chunk, budget, &byte);
+    let result = drive(&mut inst, size, chunk, budget, output_cap, &byte, sink);
     let released = inst.release();
     let o = result?;
     released?;
     Ok(o)
 }
 
-fn drive(inst: &mut Instance, size: u32, chunk: usize, budget: u64, byte: &impl Fn(u32) -> u8) -> Result<Outcome, &'static str> {
+fn drive(inst: &mut Instance, size: u32, chunk: usize, budget: u64, output_cap: usize, byte: &impl Fn(u32) -> u8, sink: &mut [u8]) -> Result<Outcome, &'static str> {
     inst.start()?;
     let total = size as usize;
+    let chunk = chunk.clamp(1, INPUT.1);
     let mut at = 0usize;
     let mut out_grant = 0usize;
-    let mut o = Outcome { value: [0; 4], written: 0, calls: 0, yields: 0 };
+    let mut o = Outcome { written: 0, calls: 0, yields: 0 };
     loop {
         let len = chunk.min(total - at);
         let last = at + len == total;
@@ -210,10 +213,12 @@ fn drive(inst: &mut Instance, size: u32, chunk: usize, budget: u64, byte: &impl 
         inst.stage(len, |i| byte(from + i as u32))?;
         let r = inst.step(len, last, out_grant, budget)?;
         o.calls += 1;
-        for i in 0..(r.written as usize).min(4) {
-            o.value[o.written.min(3)] = inst.output(i);
-            o.written += 1;
+        let written = r.written as usize;
+        let room = sink.get_mut(o.written..o.written + written).ok_or("output exceeds Mother's receive room")?;
+        for (i, d) in room.iter_mut().enumerate() {
+            *d = inst.output(i);
         }
+        o.written += written;
         at += r.consumed as usize;
         let progress = r.consumed > 0 || r.written > 0;
         match r.status {
@@ -230,10 +235,11 @@ fn drive(inst: &mut Instance, size: u32, chunk: usize, budget: u64, byte: &impl 
                 }
             }
             Status::NeedOutput => {
-                if out_grant >= 4 {
+                let cap = output_cap.min(OUTPUT.1).min(sink.len() - o.written);
+                if out_grant >= cap {
                     return Err("output room exhausted");
                 }
-                out_grant = 4;
+                out_grant = cap;
             }
         }
         if o.calls > 1_000_000 {

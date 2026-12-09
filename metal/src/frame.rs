@@ -74,14 +74,14 @@ impl Bmp<'_> {
 pub fn apply(f:&mut Field<'_>,error:Option<&'static str>) {
     if let Some(reason)=error {
         for it in &mut f.all[..f.count] {
-            if it.held() && matches!(it.noun,Some(Noun::Frame {..})) { it.why=Some(Why::Frame(reason)); }
+            if it.held() && it.noun.map_or(false,Noun::is_frame) { it.why=Some(Why::Frame(reason)); }
         }
     }
 }
 
 pub fn paint(surface:&mut Surface<'_>,f:&Field<'_>,bytes:&[u8],area:(usize,usize,usize,usize),error:Option<&str>,font:&[u8;4096]) {
     for it in f.intentions() {
-        let Some(Noun::Frame {..})=it.noun else {continue};
+        if !it.noun.map_or(false,Noun::is_frame) {continue;}
         let Place::Inside(target)=it.place else {continue};
         let Some(w)=f.intentions().iter().find_map(|i| if i.held() && i.name().eq_ignore_ascii_case(target) {if let Some(Noun::Window(w))=i.noun {Some(w)} else {None}} else {None}) else {continue};
         let (rx,ry,rw,rh)=area;

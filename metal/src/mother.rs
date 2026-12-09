@@ -226,6 +226,12 @@ struct State<'n, 's, 'w> {
     frame_error: Option<&'static str>,
     /// The field's ship outcome: None only after it ran, was checked, and its grants were released.
     ship_error: Option<&'static str>,
+    /// A clip the field names that the disk does not hold.
+    clip_missing: SmallText<32>,
+    /// Mother's own room for a frame a ship decodes (one canonical BMP).
+    ship_frame: &'w mut [u8],
+    ship_frame_len: usize,
+    frame_from_ship: bool,
     web_kind: Kind,
     web_latin1: bool,
     web_base: UrlBuf,
@@ -716,6 +722,9 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         self.frame_body=(0,0);
         self.frame_error=Some("frame has not crossed the border");
         self.ship_error=Some("the ship has not sailed");
+        self.clip_missing.clear();
+        self.ship_frame_len=0;
+        self.frame_from_ship=false;
         self.child_left.clear();
         self.child_right.clear();
         self.focus_right = false;
@@ -744,8 +753,13 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         let mut ship_room=SmallText::<32>::new();
         let mut ship_name=SmallText::<32>::new();
         let mut ship_input=SmallText::<256>::new();
+        let mut ship_clip=SmallText::<32>::new();
+        let mut ship_at=0u64;
         let mut ship_wanted=false;
         let mut ship_room_err=false;
+        let shown_wanted;
+        let mut clips=[SmallText::<32>::new(), SmallText::<32>::new(), SmallText::<32>::new(), SmallText::<32>::new()];
+        let mut clip_count=0;
         {
             let defs = field::read(self.definitions.as_str(), m);
             let values = bindings::settle(&defs, self.last_clock.map(|t| [t.h, t.m, t.s]));
@@ -762,15 +776,33 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 }
             }
             if let Some(Noun::Frame {url})=f.holds(|n| matches!(n,Noun::Frame {..})) {frame_url.set(url);}
-            if let Some(Noun::Ship(sh))=f.holds(|n| matches!(n,Noun::Ship(_))) {
-                if let crate::harbour::Input::Literal(lit)=sh.input {
-                    ship_wanted=true;
-                    ship_room_err=sh.environment.len()>32 || sh.ship.len()>32 || lit.len()>256;
-                    ship_room.set(sh.environment);
-                    ship_name.set(sh.ship);
-                    ship_input.set(lit);
+            for it in f.intentions() {
+                if let (true, Some(Noun::Clip {file})) = (it.held(), it.noun) {
+                    if clip_count < clips.len() { clips[clip_count].set(file); clip_count += 1; }
                 }
             }
+            if let Some(Noun::Ship(sh))=f.holds(|n| matches!(n,Noun::Ship(_))) {
+                ship_room_err=sh.environment.len()>32 || sh.ship.len()>32;
+                ship_room.set(sh.environment);
+                ship_name.set(sh.ship);
+                match sh.input {
+                    crate::harbour::Input::Literal(lit) => {
+                        ship_wanted=true;
+                        ship_room_err |= lit.len()>256;
+                        ship_input.set(lit);
+                    }
+                    crate::harbour::Input::Named {name, at_ms} => {
+                        // The reader's cascade already proved [name] is exactly one held clip.
+                        let clip=f.intentions().iter().find(|i| i.held() && i.name().eq_ignore_ascii_case(name)).and_then(|i| i.noun);
+                        if let Some(Noun::Clip {file})=clip {
+                            ship_wanted=true;
+                            ship_clip.set(file);
+                            ship_at=at_ms;
+                        }
+                    }
+                }
+            }
+            shown_wanted=f.holds(|n| matches!(n,Noun::Shown {..})).is_some();
             if f.holds_workspace() {
                 is_ws = true;
                 if let Some(ln) = f.child_on(true) {
@@ -794,35 +826,69 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         self.days = next_days;
         self.days_focused = next_days.is_some();
         self.days_date_err = next_date_err;
+        // Clips are material on the disk; a missing one refuses only that clip.
+        for c in clips.iter().take(clip_count) {
+            let usable=self.disk_usable();
+            let present=match self.disk.as_mut() {Some(d) if usable => matches!(store::find_entry(d, c.as_str()), Ok(Some(_))), _ => false};
+            if !present && self.clip_missing.is_empty() {self.clip_missing.set(c.as_str());}
+        }
         if ship_wanted {
-            // The ship runs before any crossing: its cargo is staged in the shared receive buffer.
+            // The ship runs before any crossing: its cargo and clip are staged in the receive buffer.
+            let input = if ship_clip.is_empty() { ShipIn::Literal(ship_input.as_str()) } else { ShipIn::Clip { file: ship_clip.as_str(), at_ms: ship_at } };
             let result = if ship_room_err { Err("ship names or input exceed this hand's room") }
-                else { self.ship_sail(ship_room.as_str(), ship_name.as_str(), ship_input.as_str(), m) };
+                else if !ship_clip.is_empty() && !self.clip_missing.is_empty() && self.clip_missing.as_str()==ship_clip.as_str() { Err("its material is not in the store") }
+                else { self.ship_sail(ship_room.as_str(), ship_name.as_str(), input, m) };
             let mut line = SmallText::<256>::new();
             match result {
-                Ok((v, bytes)) => {
+                Ok(sailed) => {
                     self.ship_error = None;
-                    let _ = write!(line, "ship [{}] = {:02x}{:02x}{:02x}{:02x} in {} bytes of working memory", ship_name.as_str(), v[0], v[1], v[2], v[3], bytes);
+                    if ship_clip.is_empty() {
+                        let _ = write!(line, "ship [{}] = ", ship_name.as_str());
+                        for b in &self.ship_frame[..sailed.written.min(8)] { let _ = write!(line, "{:02x}", b); }
+                        let _ = write!(line, " in {} bytes of working memory", sailed.bytes);
+                    } else {
+                        let _ = write!(line, "ship [{}] read \"{}\" at {} ms: {} bytes in {} bytes of working memory, {} calls", ship_name.as_str(), ship_clip.as_str(), ship_at, sailed.written, sailed.bytes, sailed.calls);
+                    }
+                    self.ship_frame_len = sailed.written;
                     self.banner.set(line.as_str());
                     if self.witness {
                         let mut w = SmallText::<320>::new();
-                        let _ = write!(w, "mother: {}, grants released (held {})
-", line.as_str(), crate::native::held());
+                        let _ = write!(w, "mother: {}, grants released (held {})\r\n", line.as_str(), crate::native::held());
                         hands::send(w.as_str());
                     }
                 }
                 Err(reason) => {
                     self.ship_error = Some(reason);
                     let _ = write!(line, "ship [{}] refused: {}", ship_name.as_str(), reason);
+                    if reason == "module reported error" {
+                        let _ = write!(line, " {:#010x}", crate::ship::LAST_ERROR.load(core::sync::atomic::Ordering::Relaxed));
+                    }
                     self.banner.set(line.as_str());
                     if self.witness {
                         let mut w = SmallText::<320>::new();
-                        let _ = write!(w, "mother: {} (held {})
-", line.as_str(), crate::native::held());
+                        let _ = write!(w, "mother: {} (held {})\r\n", line.as_str(), crate::native::held());
                         hands::send(w.as_str());
                     }
                 }
             }
+        }
+        if shown_wanted {
+            // The frame a ship produced passes the same canonical BMP check as an HTTP frame.
+            self.frame_error = if self.ship_error.is_some() || self.ship_frame_len == 0 { Some("its ship did not run") } else {
+                match crate::frame::decode(&self.ship_frame[..self.ship_frame_len]) {
+                    Ok(bmp) => {
+                        if self.witness {
+                            let mut w = SmallText::<200>::new();
+                            let _ = write!(w, "frame: decoded by a ship {}x{} BMP, {} bytes, CRC32 {:#010X}\r\n", bmp.width, bmp.height, self.ship_frame_len, crate::png::crc32(bmp.bytes));
+                            hands::send(w.as_str());
+                        }
+                        None
+                    }
+                    Err(reason) => Some(reason),
+                }
+            };
+            self.frame_from_ship = self.frame_error.is_none();
+            if self.frame_from_ship { self.banner.set("Video frame decoded by a native ship from the disk - still frame only"); }
         }
         if self.days.is_some() {
             self.witness_days("open");
@@ -847,7 +913,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             let mut f=field::read_in(self.live_str(),m,if defs.count>0 {Some(&scope)} else {None});
             if self.days_date_err {f.refuse_days_date("the clock chip did not offer a valid calendar date");}
             crate::frame::apply(&mut f,self.frame_error);
-            crate::harbour::apply(&mut f,self.ship_error);
+            crate::harbour::apply(&mut f,self.ship_error,if self.clip_missing.is_empty() {None} else {Some(self.clip_missing.as_str())});
             let mut strip=SmallText::<1024>::new();
             let _=field::strip(&f,m,self.witness,&mut strip);
             let mut line=SmallText::<1200>::new();
@@ -857,8 +923,10 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
     }
 
     /// Mother's grant for [mother.room], the Keep's hash for [harbour.name], the cargo from
-    /// the disk, then one run through the native hand. Every grant is released before return.
-    fn ship_sail(&mut self, room: &str, name: &str, input: &str, m: Machine) -> Result<([u8; 4], u64), &'static str> {
+    /// the disk (and the clip it reads), then one run through the native hand. Every grant
+    /// is released before return; the output lands in Mother's own frame room.
+    fn ship_sail(&mut self, room: &str, name: &str, input: ShipIn<'_>, m: Machine) -> Result<Sailed, &'static str> {
+        const CARGO: usize = 64 * 1024;
         let bytes = {
             let defs = field::read(self.definitions.as_str(), m);
             crate::harbour::granted(&defs, room).ok_or("Mother holds no environment by that name")?
@@ -880,12 +948,31 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             Ok(None) => return Err("the ship's cargo is not docked"),
             Err(e) => return Err(e.reason()),
         };
-        let n = store::read_bytes(d, &entry, self.web_reply).map_err(|e| e.reason())?;
-        let lit = input.as_bytes();
+        let n = store::read_bytes(d, &entry, &mut self.web_reply[..CARGO]).map_err(|_| "the ship's cargo exceeds Mother's room")?;
         let grant = crate::ship::Grant { scratch: bytes, stack: 65536, code: 1 << 20 };
-        let o = crate::native::run(&self.web_reply[..n], &kept, grant, lit.len() as u32, lit.len().max(1), 1 << 20, |i| lit[i as usize])?;
-        if o.written != 4 { return Err("the ship returned no four-byte result"); }
-        Ok((o.value, bytes))
+        let o = match input {
+            ShipIn::Literal(lit) => {
+                let lit = lit.as_bytes();
+                crate::native::run(&self.web_reply[..n], &kept, grant, lit.len() as u32, lit.len().max(1), 1 << 20, 4096, |i| lit[i as usize], self.ship_frame)?
+            }
+            ShipIn::Clip { file, at_ms } => {
+                let clip = match store::find_entry(d, file) {
+                    Ok(Some((_, e))) => e,
+                    Ok(None) => return Err("its material is not in the store"),
+                    Err(e) => return Err(e.reason()),
+                };
+                let (cargo, room_left) = self.web_reply.split_at_mut(CARGO);
+                let c = store::read_bytes(d, &clip, room_left).map_err(|_| "the clip exceeds Mother's receive room")?;
+                let mut req = [0u8; 16];
+                req[..8].copy_from_slice(b"TRIOREQ1");
+                req[8..].copy_from_slice(&at_ms.to_le_bytes());
+                let clip_bytes = &room_left[..c];
+                let size = 16 + c;
+                crate::native::run(&cargo[..n], &kept, grant, size as u32, 64 * 1024, 1 << 30, crate::frame::MAX_BYTES,
+                    |i| { let i = i as usize; if i < 16 { req[i] } else { clip_bytes[i - 16] } }, self.ship_frame)?
+            }
+        };
+        Ok(Sailed { bytes, written: o.written, calls: o.calls })
     }
 
     fn frame_cross(&mut self,url:&str) {
@@ -1222,6 +1309,8 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
 
     fn toss_live(&mut self) {
         self.frame_body=(0,0);
+        self.frame_from_ship=false;
+        self.ship_frame_len=0;
         self.frame_error=Some("frame has not crossed the border");
         if self.live_len == 0 {
             return;
@@ -1747,7 +1836,7 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
             let m = Machine { disk: self.disk_usable(), ..self.machine };
             let mut f = field::read_in(self.live_str(), m, shared);
             crate::frame::apply(&mut f,self.frame_error);
-            crate::harbour::apply(&mut f,self.ship_error);
+            crate::harbour::apply(&mut f,self.ship_error,if self.clip_missing.is_empty() {None} else {Some(self.clip_missing.as_str())});
             let mut children_held = true;
             if self.days_date_err {
                 f.refuse_days_date("the clock chip did not offer a valid calendar date");
@@ -1839,7 +1928,7 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
             let m = Machine { disk: self.disk_usable(), ..self.machine };
             let mut f = field::read_in(self.live_str(), m, shared);
             crate::frame::apply(&mut f,self.frame_error);
-            crate::harbour::apply(&mut f,self.ship_error);
+            crate::harbour::apply(&mut f,self.ship_error,if self.clip_missing.is_empty() {None} else {Some(self.clip_missing.as_str())});
             if f.holds_workspace() {
                 let pane_y = STAGE_TOP + 6;
                 let pane_h = stage_h.saturating_sub(12);
@@ -1945,7 +2034,8 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
                     false,
                     shared,
                 );
-                crate::frame::paint(&mut surface,&f,&self.web_reply[self.frame_body.0..self.frame_body.1],(0,STAGE_TOP,stage_w,stage_h),self.frame_error,font);
+                let frame_bytes: &[u8] = if self.frame_from_ship { &self.ship_frame[..self.ship_frame_len] } else { &self.web_reply[self.frame_body.0..self.frame_body.1] };
+                crate::frame::paint(&mut surface,&f,frame_bytes,(0,STAGE_TOP,stage_w,stage_h),self.frame_error,font);
             }
         } else {
             // Welcome / Mother inventory stage
@@ -2085,6 +2175,17 @@ fn paint_field_in_rect(
     }
 }
 
+/// What a field's ship reads: literal text, or a clip from the disk at a time.
+enum ShipIn<'a> {
+    Literal(&'a str),
+    Clip { file: &'a str, at_ms: u64 },
+}
+struct Sailed {
+    bytes: u64,
+    written: usize,
+    calls: u32,
+}
+
 pub fn run(
     mother_field: &field::Field<'_>,
     machine: Machine,
@@ -2094,6 +2195,7 @@ pub fn run(
     mut disk: Option<Disk>,
     doc: &mut Doc,
     web_reply: &mut [u8],
+    ship_frame: &mut [u8],
     witness: bool,
     initial_source: Option<&str>,
 ) -> ! {
@@ -2150,6 +2252,10 @@ pub fn run(
         frame_body: (0,0),
         frame_error: Some("frame has not crossed the border"),
         ship_error: Some("the ship has not sailed"),
+        clip_missing: SmallText::new(),
+        ship_frame,
+        ship_frame_len: 0,
+        frame_from_ship: false,
         web_kind: Kind::Html,
         web_latin1: false,
         web_base: UrlBuf::empty(),

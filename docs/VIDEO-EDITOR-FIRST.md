@@ -51,6 +51,17 @@ The subsequent frame step is now implemented on both substrates:
 the preview. Contract and evidence: [Harbour frame hands](HARBOUR-FRAME-HANDS.md).
 File selection, timeline transport and Play/Stop remain next.
 
+Decode step (9 December 2026): the user chose a native decoder ship over an HTTP
+decoder beside Mother. `fields/video-editor-decode.trio` names a Motion JPEG clip
+on the store/disk, `[harbour.mjpeg]` decodes one frame of it inside
+`[mother.video-room]`, and the preview shows it. The same ship package
+(`harbour-native/mjpeg/mjpeg.rs`, 11056 bytes) runs on both hosts; metal's frame
+is byte-identical to the Windows one (frame 0 CRC32 `0x07CBEB58`, 800 ms
+`0x3AFAE59F`) and every unobscured preview pixel matches it. Still frames only;
+chroma is upsampled nearest-neighbour, so colour edges differ slightly from
+smoothing decoders. File selection, timeline transport, Play/Stop and H.264 (a
+version-2 ship format) remain next.
+
 ## Verification
 
 - `tools/test-windows.ps1`: parser refusal and geometry checks, plus a real
@@ -62,7 +73,14 @@ File selection, timeline transport and Play/Stop remain next.
   framebuffer pixels, and refuses out-of-range bounds. Uses handwritten local
   fixture delivery, no models, no existing disks, and one Mother ISO.
 
-Screenshots and the live proof report are under `artifacts/video-editor/metal`.
+- `tools/test-decode.ps1`: builds the mjpeg ship, checks it against ffmpeg's
+  raw planes (33 checks) and the decode field in a scratch store (21 checks).
+- `metal/prove-decode.py`: one ISO, one boot, ship/Keep/clip on a scratch disk;
+  21 checks including pixel match, 800 ms, past-the-clip, missing clip and the
+  8-byte room refused before entry.
+
+Screenshots and the live proof report are under `artifacts/video-editor/metal`
+and `artifacts/metal/decode-proof`.
 
 Final run: 14 Windows checks, 42 metal host tests and 7 live Mother checks pass.
 Both release builds succeed. Existing unrelated compiler warnings remain.

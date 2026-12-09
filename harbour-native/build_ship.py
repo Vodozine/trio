@@ -46,7 +46,25 @@ def symbol(elf, secs, wanted):
     raise SystemExit('refused: entry symbol missing')
 
 
-def build(source, out, cfg, scratch, stack):
+def symbols(elf, secs):
+    sym = secs.get('.symtab')
+    if not sym:
+        return []
+    shoff, = struct.unpack_from('<Q', elf, 40)
+    shentsize = struct.unpack_from('<H', elf, 58)[0]
+    link = struct.unpack_from('<IIQQQQIIQQ', elf, shoff + sym['link'] * shentsize)
+    strtab = elf[link[4]:link[4] + link[5]]
+    names = []
+    for i in range(sym['size'] // 24):
+        name = struct.unpack_from('<I', elf, sym['off'] + i * 24)[0]
+        names.append(strtab[name:strtab.index(b'\0', name)].decode(errors='replace'))
+    return names
+
+
+PANIC_MARKS = ('panic', 'rust_begin_unwind', 'index_len_fail', 'index_order_fail', 'unwrap_failed', 'expect_failed')
+
+
+def build(source, out, cfg, scratch, stack, no_panic=False, direct_calls=False):
     here = Path(__file__).resolve().parent
     script = Path(source).resolve().parent / 'module.ld'
     with tempfile.TemporaryDirectory() as tmp:
@@ -58,7 +76,14 @@ def build(source, out, cfg, scratch, stack):
                '-o', str(elf_path), str(source)]
         for c in cfg:
             cmd += ['--cfg', c]
-        subprocess.run(cmd, check=True)
+        env = dict(os.environ)
+        if direct_calls:
+            # Calls the compiler lowers to library routines (memcpy, memset) otherwise go
+            # through a GOT this target never relaxes; -Z plt=yes makes them direct rel32
+            # calls resolved inside the payload. Unstable flag, enabled for this build only.
+            cmd += ['-Z', 'plt=yes']
+            env['RUSTC_BOOTSTRAP'] = '1'
+        subprocess.run(cmd, check=True, env=env)
         elf = elf_path.read_bytes()
     secs = sections(elf)
     for name, s in secs.items():
@@ -72,6 +97,10 @@ def build(source, out, cfg, scratch, stack):
     text = secs['.text']
     if text['addr'] != 0:
         raise SystemExit('refused: payload not linked at 0')
+    if no_panic:
+        found = sorted({n for n in symbols(elf, secs) if any(m in n for m in PANIC_MARKS)})
+        if found:
+            raise SystemExit('refused: a panic path is linked into the payload: ' + ', '.join(found[:6]))
     entry = symbol(elf, secs, b'trio_entry')
     if entry != 0:
         raise SystemExit(f'refused: entry at {entry}, expected 0')
@@ -91,5 +120,7 @@ if __name__ == '__main__':
     p.add_argument('--cfg', action='append', default=[])
     p.add_argument('--scratch', type=int, default=16)
     p.add_argument('--stack', type=int, default=4096)
+    p.add_argument('--no-panic', action='store_true', help='refuse a payload with any panic path linked in')
+    p.add_argument('--direct-calls', action='store_true', help='compile library calls as direct calls (see build())')
     a = p.parse_args()
-    build(a.source, a.out, a.cfg, a.scratch, a.stack)
+    build(a.source, a.out, a.cfg, a.scratch, a.stack, a.no_panic, a.direct_calls)

@@ -94,6 +94,10 @@ pub fn ink(name: &str) -> Option<Rgb> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Noun<'a> {
     Frame { url: &'a str },
+    /// A ship's result shown inside a window: `[frame]` inside [preview].
+    Shown { ship: &'a str },
+    /// Material in the store: `a clip "sample.avi"`.
+    Clip { file: &'a str },
     Environment { bytes: u64 },
     Ship(crate::harbour::Ship<'a>),
     Window(crate::window::Window<'a>),
@@ -123,6 +127,8 @@ impl<'a> Noun<'a> {
     fn name(self) -> &'static str {
         match self {
             Noun::Frame { .. } => "video frame",
+            Noun::Shown { .. } => "shown frame",
+            Noun::Clip { .. } => "clip",
             Noun::Environment { .. } => "environment",
             Noun::Ship(_) => "ship",
             Noun::Window(_) => "window",
@@ -152,6 +158,11 @@ impl<'a> Noun<'a> {
             Noun::Tone => "tone",
             Noun::Heard { .. } => "heard",
         }
+    }
+
+    /// A frame in a window, whether it crossed the HTTP border or a ship decoded it.
+    pub fn is_frame(self) -> bool {
+        matches!(self, Noun::Frame { .. } | Noun::Shown { .. })
     }
 
     pub fn is_sound(self) -> bool {
@@ -191,6 +202,8 @@ impl<'a> Noun<'a> {
     fn place_why(self) -> &'static str {
         match self {
             Noun::Frame { .. } => "a video frame stands inside [a window]",
+            Noun::Shown { .. } => "a shown frame stands inside [a window]",
+            Noun::Clip { .. } => "a clip stands in the store",
             Noun::Environment { .. } => "an environment stands in the harbour",
             Noun::Ship(_) => "a ship stands inside an environment Mother holds: inside [mother.name]",
             Noun::Window(_) => "a window needs canvas bounds",
@@ -289,7 +302,11 @@ impl fmt::Display for Why<'_> {
                 RefWhy::Nobody => write!(f, "{}: its material [{}] is named by no intention", n.name(), x),
                 RefWhy::Twice => write!(f, "{}: its material [{}] is named twice", n.name(), x),
                 RefWhy::Itself => write!(f, "{}: its material [{}] is itself", n.name(), x),
-                RefWhy::NotShown => write!(f, "{}: its material [{}] is not a tone", n.name(), x),
+                RefWhy::NotShown => write!(f, "{}: its material [{}] is not {}", n.name(), x, match n {
+                    Noun::Ship(_) => "a clip",
+                    Noun::Shown { .. } => "a ship",
+                    _ => "a tone",
+                }),
                 RefWhy::NotHeld => write!(f, "{}: its material [{}] is not held", n.name(), x),
             },
             Why::StoreRefused(reason) => write!(f, "the store: {}", reason),
@@ -556,6 +573,25 @@ fn key<'a>(line: &'a str, k: &str) -> Option<&'a str> {
 
 /// One intention against the known nouns: its head, its pieces, its place, the machine.
 fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
+    if crate::harbour::claims_clip(it.that) {
+        match crate::harbour::clip(it.there, it.that) {
+            Ok(file) => {
+                let noun = Noun::Clip { file };
+                it.noun = Some(noun);
+                it.place = Place::Values;
+                if !m.disk { it.why = Some(Why::NotOffered(noun, "a disk")); }
+            }
+            Err(reason) => it.why = Some(Why::Harbour(reason)),
+        }
+        return;
+    }
+    if let Some((ship, target)) = crate::harbour::shown(it.there, it.that) {
+        let noun = Noun::Shown { ship };
+        it.noun = Some(noun);
+        it.place = Place::Inside(target);
+        if !m.canvas { it.why = Some(Why::NotOffered(noun, "a pixel canvas")); }
+        return;
+    }
     if crate::harbour::claims_environment(it.that) {
         match crate::harbour::environment(it.there, it.that) {
             Ok(bytes) => { it.noun = Some(Noun::Environment { bytes }); it.place = Place::Values; }
@@ -569,9 +605,7 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
                 let noun = Noun::Ship(s);
                 it.noun = Some(noun);
                 it.place = Place::Values;
-                if let crate::harbour::Input::Named(_) = s.input {
-                    it.why = Some(Why::Harbour("reading a named result is not held yet; only \"literal\" input"));
-                } else if !m.disk {
+                if !m.disk {
                     it.why = Some(Why::NotOffered(noun, "a disk"));
                 }
             }
@@ -693,7 +727,7 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
     }
 
     match noun {
-        Noun::Frame {..} | Noun::Environment { .. } | Noun::Ship(_) => {},
+        Noun::Frame {..} | Noun::Shown { .. } | Noun::Clip { .. } | Noun::Environment { .. } | Noun::Ship(_) => {},
         Noun::Binding(_) => {}
         Noun::Face { .. } | Noun::Timer => {
             if !m.pixels {
@@ -1062,7 +1096,8 @@ fn place_for<'a>(noun: Noun<'a>, there: &'a str) -> Option<Place<'a>> {
     match noun {
         Noun::Frame {..} => bracket_after(there.trim(),"inside [").map(Place::Inside),
         Noun::Window(_) => Some(Place::Canvas),
-        Noun::Environment { .. } | Noun::Ship(_) => Some(Place::Values),
+        Noun::Environment { .. } | Noun::Ship(_) | Noun::Clip { .. } => Some(Place::Values),
+        Noun::Shown { .. } => bracket_after(there.trim(), "inside [").map(Place::Inside),
         Noun::Binding(b) => crate::bindings::place(b, there),
         Noun::Face { .. } | Noun::Timer => {
             if same(t, "pixels") || same(t, "pixels, at the middle") {
@@ -1619,7 +1654,8 @@ fn cascade(f: &mut Field<'_>) {
                 continue;
             }
             let (x, expect_kind, is_material) = match (it.place, it.noun) {
-                (Place::Inside(x), Some(Noun::Frame {..})) => (x,5u8,false),
+                (Place::Inside(x), Some(Noun::Frame {..} | Noun::Shown { .. })) => (x,5u8,false),
+                (_, Some(Noun::Ship(crate::harbour::Ship { input: crate::harbour::Input::Named { name, .. }, .. }))) => (name, 6u8, true),
                 (Place::Under(x), _) => (x, 0u8, false),
                 (Place::Beside(x), _) => (x, 1u8, false),
                 (Place::Inside(x), _) => (x, 2u8, false),
@@ -1657,6 +1693,7 @@ fn cascade(f: &mut Field<'_>) {
                     (3, Some(Noun::DaysHeading)) => true,
                     (4, Some(Noun::Tone)) => true,
                     (5, Some(Noun::Window(_))) => true,
+                    (6, Some(Noun::Clip { .. })) => true,
                     _ => false,
                 }
             } else {
@@ -1685,10 +1722,27 @@ fn cascade(f: &mut Field<'_>) {
             }
         }
     }
-    let frames=f.intentions().iter().filter(|i| !i.outside && matches!(i.noun,Some(Noun::Frame {..}))).count();
+    // A shown frame's material is a ship result in this field, settled after the cascade.
+    for i in 0..f.count {
+        let Some(noun @ Noun::Shown { ship }) = f.all[i].noun else { continue };
+        if !f.all[i].held() { continue; }
+        let mut named = 0;
+        let mut target = 0;
+        for j in 0..f.count {
+            if f.all[j].name().eq_ignore_ascii_case(ship) { named += 1; target = j; }
+        }
+        let why = if named == 0 { Some(RefWhy::Nobody) }
+            else if named > 1 { Some(RefWhy::Twice) }
+            else if target == i { Some(RefWhy::Itself) }
+            else if f.all[target].outside || !matches!(f.all[target].noun, Some(Noun::Ship(_))) { Some(RefWhy::NotShown) }
+            else if !f.all[target].held() { Some(RefWhy::NotHeld) }
+            else { None };
+        if let Some(w) = why { f.all[i].why = Some(Why::MaterialRef(noun, w, ship)); }
+    }
+    let frames=f.intentions().iter().filter(|i| !i.outside && i.noun.map_or(false, Noun::is_frame)).count();
     let incompatible=f.has_browser() || f.has_workspace();
     for it in &mut f.all[..f.count] {
-        if it.held() && matches!(it.noun,Some(Noun::Frame {..})) {
+        if it.held() && it.noun.map_or(false, Noun::is_frame) {
             if frames>1 {it.why=Some(Why::Frame("prototype has receive room for one frame at a time"));}
             else if incompatible {it.why=Some(Why::Frame("frame and browser or child composition need separate receive storage"));}
         }
@@ -1856,7 +1910,9 @@ pub fn strip(f: &Field<'_>, m: Machine, witness: bool, out: &mut impl Room) -> f
         && !f.has_sound()
         && f.count > 0
         && f.held() == f.count;
-    if f.intentions().iter().any(|i| matches!(i.noun,Some(Noun::Frame {..}))) {
+    if f.intentions().iter().any(|i| matches!(i.noun,Some(Noun::Shown {..}))) {
+        write!(out,"  ·  a native ship decodes the clip from the disk into the window; trusted, cooperative code with no hardware isolation")?;
+    } else if f.intentions().iter().any(|i| matches!(i.noun,Some(Noun::Frame {..}))) {
         write!(out,"  ·  frame delivery uses pixels and the plain HTTP network border; no video codec runs here")?;
     } else if f.intentions().iter().any(|i| matches!(i.noun,Some(Noun::Ship(_)))) {
         write!(out,"  ·  a ship's cargo is read from the disk and run in working memory Mother grants; trusted, cooperative native code with no hardware isolation")?;

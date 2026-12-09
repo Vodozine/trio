@@ -1627,3 +1627,62 @@ mod tls12_tests {
         assert_eq!(r, Err(Tls12Error::Downgrade));
     }
 }
+
+#[cfg(test)]
+mod decode_tests {
+    use super::field::{self, Machine, Noun, Room};
+    use core::fmt::{self, Write};
+
+    struct Buf(String);
+    impl Write for Buf {
+        fn write_str(&mut self, s: &str) -> fmt::Result {
+            self.0.push_str(s);
+            Ok(())
+        }
+    }
+    impl Room for Buf {
+        fn room(&self) -> usize {
+            usize::MAX
+        }
+    }
+
+    const DECODE: &str = include_str!("../../fields/video-editor-decode.trio");
+
+    fn machine(disk: bool) -> Machine {
+        Machine { pixels: true, canvas: true, clock: true, keys: true, pointer: true, network: true, disk, sound: false }
+    }
+
+    fn strip(f: &field::Field<'_>, m: Machine) -> String {
+        let mut b = Buf(String::new());
+        field::strip(f, m, false, &mut b).unwrap();
+        b.0
+    }
+
+    #[test]
+    fn decode_field_reads_clip_ship_and_shown_frame() {
+        let m = machine(true);
+        let f = field::read(DECODE, m);
+        assert_eq!(f.held(), 6, "{}", strip(&f, m));
+        let shown = f.intentions().iter().find(|i| matches!(i.noun, Some(Noun::Shown { .. })));
+        assert!(matches!(shown.and_then(|i| i.noun), Some(Noun::Shown { ship: "frame" })));
+        assert!(f.intentions().iter().any(|i| matches!(i.noun, Some(Noun::Clip { file: "sample.avi" }))));
+    }
+
+    #[test]
+    fn decode_field_confesses_without_a_disk_and_with_stray_names() {
+        let m = machine(false);
+        let f = field::read(DECODE, m);
+        assert!(f.held() < 6);
+        let s = strip(&f, m);
+        assert!(s.contains("disk"), "{}", s);
+
+        let stray = DECODE.replace("reading [clip]", "reading [nothing]");
+        let f = field::read(&stray, machine(true));
+        let s = strip(&f, machine(true));
+        assert!(f.held() < 6 && s.contains("[nothing]"), "{}", s);
+
+        let unshown = DECODE.replace("that: [frame]\n", "that: [film]\n");
+        let f = field::read(&unshown, machine(true));
+        assert!(f.held() < 6, "{}", strip(&f, machine(true)));
+    }
+}

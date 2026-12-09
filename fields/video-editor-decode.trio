@@ -1,0 +1,25 @@
+field: video-editor-decode
+
+there: the canvas, from 2,2 to 24,70
+that: a window titled "Video files", saying "sample.avi"
+result: [files-window]
+
+there: the canvas, from 26,2 to 98,70
+that: a window titled "Preview", saying ""
+result: [preview-window]
+
+there: the canvas, from 2,72 to 98,98
+that: a window titled "Timeline", saying "Still frame - Play / Stop next"
+result: [timeline-window]
+
+there: the store
+that: a clip "sample.avi"
+result: [clip]
+
+there: inside [mother.video-room]
+that: [harbour.mjpeg] reading [clip] at 0 ms
+result: [frame]
+
+there: inside [preview-window]
+that: [frame]
+result: [shown-frame]

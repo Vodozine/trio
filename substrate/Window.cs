@@ -32,32 +32,59 @@ namespace Trio
     {
         readonly List<Intention> field;
         readonly List<FrameSlot> frames=new List<FrameSlot>();
+        readonly HarbourDeck deck;   // ships, clips and environments named in this field
         bool prepared;
+        const string NotSailed="the ship has not sailed";
         public WindowSpecies(List<Intention> source) {
             field=source;
-            foreach(var it in field) if(FrameSpec.Claims(it)) frames.Add(new FrameSlot(it));
+            deck=new HarbourDeck(field,false);
+            foreach(var it in field) if(FrameSpec.Claims(it) || FrameSpec.ClaimsShown(it)) frames.Add(new FrameSlot(it));
             foreach(var slot in frames) {
-                if(slot.Spec==null) {slot.Error="invalid video frame URL or window place";continue;}
+                if(slot.Spec==null) {slot.Error=FrameSpec.ClaimsShown(slot.Intention) ? "a shown frame stands inside [a window]" : "invalid video frame URL or window place";continue;}
                 Intention target=null;int count=0;
                 foreach(var it in field) if(FrameSpec.Name(it).Equals(slot.Spec.Target,StringComparison.OrdinalIgnoreCase)) {target=it;count++;}
                 if(count!=1 || target==slot.Intention || (slot.Window=WindowSpec.Read(target))==null) {slot.Error="frame target must name exactly one held window";continue;}
                 if(frames.Count>1) {slot.Error="prototype has receive room for one frame at a time";continue;}
                 bool incompatible=CutSpecies.IsCut(field) || BrowserSpecies.IsBrowser(field);
                 if(incompatible) {slot.Error="frame and browser or child composition need separate receive storage";continue;}
-                slot.Error="frame has not crossed the border";
+                slot.Error=slot.FromShip ? NotSailed : "frame has not crossed the border";
             }
         }
+        // HTTP frames cross the border only when the field is opened (never in --check);
+        // a frame from a ship is local computation and settles whenever it is asked about.
         public void Prepare() {
             if(prepared) return;prepared=true;
+            PrepareShips();
             foreach(var slot in frames) if(slot.Error=="frame has not crossed the border") slot.Fetch();
         }
-        public string Why(Intention it) {foreach(var slot in frames) if(slot.Intention==it) return slot.Error;return null;}
-        public string Name { get { return frames.Count==0 ? "windows (layout only; video not held)" : "windows and HTTP video frame (still only)"; } }
+        bool shipsPrepared;
+        void PrepareShips() {
+            if(shipsPrepared) return;shipsPrepared=true;
+            deck.Prepare();
+            foreach(var slot in frames) {
+                if(slot.Error==NotSailed) {
+                    var ship=deck.ShipNamed(slot.Spec.Ship);
+                    if(ship==null) slot.Error="["+slot.Spec.Ship+"] names no ship result in this field";
+                    else if(ship.Output==null) slot.Error="its ship ["+slot.Spec.Ship+"] did not run";
+                    else slot.Show(ship.Output);
+                }
+            }
+        }
+        public string Why(Intention it) {
+            PrepareShips();
+            foreach(var slot in frames) if(slot.Intention==it) return slot.Error;
+            return deck.Owns(it) ? deck.Why(it) : null;
+        }
+        public string Name { get {
+            if(frames.Count==0) return "windows (layout only; video not held)";
+            return frames.Exists(f=>f.FromShip) ? "windows and a frame decoded by a native ship (still only)" : "windows and HTTP video frame (still only)";
+        } }
         public bool Claims(List<Intention> source) { return source.Exists(WindowSpec.Claims); }
         public bool Holds(Intention it) {
             if(WindowSpec.Read(it)!=null) return true;
+            PrepareShips();
             foreach(var slot in frames) if(slot.Intention==it) return slot.Error==null && slot.Image!=null;
-            return false;
+            return deck.Owns(it) && deck.Holds(it);
         }
         public Control Build() {Prepare();return new WindowPanel(field,frames);}
     }

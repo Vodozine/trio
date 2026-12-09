@@ -2,7 +2,10 @@
 //! Pure `no_std` Rust: zero `unsafe`, zero heap, zero hardware. Same clauses and refusal
 //! words as substrate/Harbour.cs on Windows:
 //!   there: the harbour              that: an environment with N bytes of working memory
-//!   there: inside [mother.room]     that: [harbour.ship] reading "literal"   (or [name])
+//!   there: inside [mother.room]     that: [harbour.ship] reading "literal"
+//!                                          or [harbour.ship] reading [clip] at N ms
+//!   there: the store                 that: a clip "sample.avi"
+//!   there: inside [a window]         that: [frame]        (a ship's result, shown)
 //! The reader holds the shape; whether the ship actually ran is applied afterwards by
 //! Mother (like the video frame), so parsing alone is never a claim that native code ran.
 
@@ -11,7 +14,8 @@ use crate::field::{Field, Noun, Why};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Input<'a> {
     Literal(&'a str),
-    Named(&'a str),
+    /// A named result in the same field (a clip), read from `at_ms` milliseconds.
+    Named { name: &'a str, at_ms: u64 },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -75,11 +79,22 @@ pub fn ship<'a>(there: &'a str, that: &'a str) -> Result<Ship<'a>, &'static str>
             return Err("unread words after the ship");
         }
         Input::Literal(lit)
-    } else if let Some(r) = after.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
-        if r.is_empty() || !r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') {
+    } else if let Some(r) = after.strip_prefix('[') {
+        let close = r.find(']').ok_or("unread words after the ship")?;
+        let (name, rest) = (&r[..close], &r[close + 1..]);
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') {
             return Err("unread words after the ship");
         }
-        Input::Named(r)
+        let at_ms = if rest.is_empty() {
+            0
+        } else {
+            let ms = rest.strip_prefix(" at ").and_then(|m| m.strip_suffix(" ms")).ok_or("unread words after the ship")?;
+            if ms.is_empty() || ms.len() > 10 || !ms.bytes().all(|b| b.is_ascii_digit()) {
+                return Err("unread words after the ship");
+            }
+            ms.parse().map_err(|_| "unread words after the ship")?
+        };
+        Input::Named { name, at_ms }
     } else {
         return Err("unread words after the ship");
     };
@@ -91,13 +106,53 @@ pub fn ship<'a>(there: &'a str, that: &'a str) -> Result<Ship<'a>, &'static str>
     Ok(Ship { environment: room, ship: name, input })
 }
 
-/// Mother's runtime outcome for the field's ship: `None` means it ran and was checked.
-pub fn apply(f: &mut Field<'_>, error: Option<&'static str>) {
-    if let Some(reason) = error {
-        for it in &mut f.all[..f.count] {
-            if it.held() && matches!(it.noun, Some(Noun::Ship(_))) {
-                it.why = Some(Why::Harbour(reason));
+pub fn claims_clip(that: &str) -> bool {
+    starts_ci(that.trim(), "a clip")
+}
+
+/// `a clip "sample.avi"`, standing in the store. The file name is a TRIOSTOR entry name.
+pub fn clip<'a>(there: &str, that: &'a str) -> Result<&'a str, &'static str> {
+    let t = that.trim();
+    let name = t.get(6..).and_then(|r| r.strip_prefix(" \"")).and_then(|r| r.strip_suffix('"'))
+        .ok_or("a clip is named by its file in the store: a clip \"name.avi\"")?;
+    let first = name.bytes().next().map_or(false, |b| b.is_ascii_alphanumeric());
+    if !first || name.len() > 31 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-') {
+        return Err("a clip is named by its file in the store: a clip \"name.avi\"");
+    }
+    if !there.trim().eq_ignore_ascii_case("the store") {
+        return Err("a clip stands in the store");
+    }
+    Ok(name)
+}
+
+/// `[name]` alone, standing inside [a window]: a ship's result shown there.
+pub fn shown<'a>(there: &'a str, that: &'a str) -> Option<(&'a str, &'a str)> {
+    let t = that.trim();
+    let ship = t.strip_prefix('[')?.strip_suffix(']')?;
+    if !plain_name(ship) {
+        return None;
+    }
+    let target = there.trim().strip_prefix("inside [").or_else(|| there.trim().strip_prefix("Inside ["))?.strip_suffix(']')?;
+    Some((ship, target))
+}
+
+/// Mother's runtime outcome: `None` means it ran and was checked. A clip that could not
+/// be read refuses the clip; a ship that did not run refuses the ship.
+pub fn apply(f: &mut Field<'_>, ship_error: Option<&'static str>, missing_clip: Option<&str>) {
+    for it in &mut f.all[..f.count] {
+        if !it.held() {
+            continue;
+        }
+        match it.noun {
+            Some(Noun::Ship(_)) => {
+                if let Some(reason) = ship_error {
+                    it.why = Some(Why::Harbour(reason));
+                }
             }
+            Some(Noun::Clip { file }) if missing_clip.map_or(false, |m| m.eq_ignore_ascii_case(file)) => {
+                it.why = Some(Why::Harbour("no such clip in the store"));
+            }
+            _ => {}
         }
     }
 }
@@ -132,7 +187,16 @@ mod tests {
         assert_eq!(environment("the harbour", "an environment with lots of working memory"), Err("unread words in the environment"));
         let s = ship("inside [mother.crc-room]", "[harbour.crc32-le] reading \"123456789\"").unwrap();
         assert_eq!((s.environment, s.ship, s.input), ("crc-room", "crc32-le", Input::Literal("123456789")));
-        assert_eq!(ship("inside [mother.crc-room]", "[harbour.crc32-le] reading [clip]").unwrap().input, Input::Named("clip"));
+        assert_eq!(ship("inside [mother.crc-room]", "[harbour.crc32-le] reading [clip]").unwrap().input, Input::Named { name: "clip", at_ms: 0 });
+        assert_eq!(ship("inside [mother.v]", "[harbour.mjpeg] reading [clip] at 800 ms").unwrap().input, Input::Named { name: "clip", at_ms: 800 });
+        assert_eq!(ship("inside [mother.v]", "[harbour.mjpeg] reading [clip] at soon").err(), Some("unread words after the ship"));
+        assert_eq!(ship("inside [mother.v]", "[harbour.mjpeg] reading [clip] at 800 ms please").err(), Some("unread words after the ship"));
+        assert_eq!(clip("the store", "a clip \"sample.avi\""), Ok("sample.avi"));
+        assert_eq!(clip("the canvas", "a clip \"sample.avi\""), Err("a clip stands in the store"));
+        assert_eq!(clip("the store", "a clip \"../x\"").is_err(), true);
+        assert_eq!(clip("the store", "a clip \"sample.avi\" twice").is_err(), true);
+        assert_eq!(shown("inside [preview-window]", "[frame]"), Some(("frame", "preview-window")));
+        assert_eq!(shown("inside [preview-window]", "[frame], in white"), None);
         assert_eq!(ship("inside [crc-room]", "[harbour.crc32-le] reading \"1\"").err(), Some("a ship stands inside an environment Mother holds: inside [mother.name]"));
         assert_eq!(ship("inside [mother.r]", "[harbour.crc32-le] reading \"1\" twice").err(), Some("unread words after the ship"));
         assert_eq!(kept("crc32-le abc\ncrc32-be def\n", "crc32-be"), Some("def"));

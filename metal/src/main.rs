@@ -194,6 +194,7 @@ pub extern "C" fn kmain() -> ! {
         let mut store = net::Store::new();
         let mut doc = html::Doc::new();
         let mut web_reply = [0u8; 256 * 1024];
+        let mut ship_frame = [0u8; frame::MAX_BYTES];
         let net = wire.ok().map(|w| net::Net::new(w, &mut store));
         if witness {
             let mut line = Text::<256>::new();
@@ -208,7 +209,7 @@ pub extern "C" fn kmain() -> ! {
                 "mouse: no PS/2 AUX pointer\r\n"
             });
         }
-        mother::run(&f, machine, s, default_ai, net, disk.ok(), &mut doc, &mut web_reply, witness,if frame_boot {Some(FIELD)} else {None});
+        mother::run(&f, machine, s, default_ai, net, disk.ok(), &mut doc, &mut web_reply, &mut ship_frame, witness,if frame_boot {Some(FIELD)} else {None});
     }
 
     if let Some(Ok(s)) = screen {

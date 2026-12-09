@@ -208,8 +208,8 @@ try:
     check("Environment Mother does not hold is refused", ok and "0 of 1" in seen and "Mother holds no environment by that name" in seen)
 
     ok, seen = ask("clip", "native-clip")
-    check("reading [name] confessed, never run",
-          ok and "0 of 1" in seen and "reading a named result is not held yet" in seen and "mother: ship [" not in seen)
+    check("reading [clip] with no clip in the field refused, never run",
+          ok and "0 of 1" in seen and "its material [clip]" in seen and "mother: ship [" not in seen, seen.strip()[-160:])
 
     ok, seen = ask("display", "mother-bad-definitions")
     seen = define()

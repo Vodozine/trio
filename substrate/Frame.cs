@@ -11,7 +11,17 @@ namespace Trio
 {
     sealed class FrameSpec
     {
-        public string Url, Target;
+        public string Url, Target, Ship;   // Ship: a frame shown from a ship's result, `[name]` inside [window]
+        static readonly Regex Shown = new Regex(@"\A\[(?<ship>[a-z0-9-]+)\]\z", RegexOptions.IgnoreCase);
+        public static bool ClaimsShown(Intention it)
+        { return !SpeciesBase.Outside(it) && Shown.IsMatch(it.That.Trim()) && it.There.Trim().StartsWith("inside [", StringComparison.OrdinalIgnoreCase); }
+        public static FrameSpec ReadShown(Intention it)
+        {
+            var head=Shown.Match(it.That.Trim());
+            var place=Regex.Match(it.There.Trim(),@"\Ainside \[(?<target>[A-Za-z0-9_-]+)\]\z",RegexOptions.IgnoreCase);
+            if(!head.Success || !place.Success) return null;
+            return new FrameSpec {Target=place.Groups["target"].Value,Ship=head.Groups["ship"].Value.ToLowerInvariant()};
+        }
         public static bool Claims(Intention it)
         { return !SpeciesBase.Outside(it) && it.That.Trim().StartsWith("a video frame",StringComparison.OrdinalIgnoreCase); }
         public static FrameSpec Read(Intention it)
@@ -40,7 +50,15 @@ namespace Trio
         public string Error="frame has not crossed the border";
         public Bitmap Image;
         public byte[] Bytes;
-        public FrameSlot(Intention it) {Intention=it;Spec=FrameSpec.Read(it);}
+        public FrameSlot(Intention it) {Intention=it;Spec=FrameSpec.ClaimsShown(it) ? FrameSpec.ReadShown(it) : FrameSpec.Read(it);}
+        public bool FromShip {get {return Spec!=null && Spec.Ship!=null;}}
+        // A frame a ship produced: the same canonical BMP check as an HTTP crossing.
+        public void Show(byte[] data)
+        {
+            Dispose(); Bytes=null;
+            try {Image=FrameBitmap.Decode(data);Bytes=data;Error=null;}
+            catch(FormatException ex) {Error=ex.Message;}
+        }
         public void Fetch()
         {
             Dispose(); Bytes=null;

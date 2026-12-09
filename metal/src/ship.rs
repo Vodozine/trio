@@ -6,6 +6,9 @@
 
 use sha2::{Digest, Sha256};
 
+/// The last error status a module reported; the reason text stays static, the witness adds this.
+pub static LAST_ERROR: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
 pub const HEADER: usize = 64;
 pub const CALL: usize = 120;
 pub const START: u32 = 1;
@@ -180,6 +183,7 @@ pub fn check(before: &[u8; CALL], after: &[u8; CALL], status: u32) -> Result<Ret
         work: u64_at(after, 96),
     };
     if status & 0x8000_0000 != 0 {
+        LAST_ERROR.store(status, core::sync::atomic::Ordering::Relaxed);
         return Err("module reported error");
     }
     if r.consumed > u64_at(before, 24) {

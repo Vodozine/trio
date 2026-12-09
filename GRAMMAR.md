@@ -776,3 +776,38 @@ boot: 4096 bytes holds (`2639f4cb`), redefined to 8 bytes the same child is refu
 before entry, back to 4096 it holds again. Proof: `metal/prove-harbour.py`. On metal
 a display that shows an environment is refused as an unheld intention before the
 "no displays" rule is reached; Windows names the display rule.
+
+## Field notes: a clip, a ship reading it, a frame shown (9 December 2026)
+
+Decided with the user: our own Motion JPEG decoder ship now, H.264 later through a
+version-2 ship format; clips come from the store/disk; three separate intentions.
+
+```trio
+there: the store
+that: a clip "sample.avi"
+result: [clip]
+
+there: inside [mother.video-room]
+that: [harbour.mjpeg] reading [clip] at 0 ms
+result: [frame]
+
+there: inside [preview-window]
+that: [frame]
+result: [shown-frame]
+```
+
+- `a clip "<file>"` stands in the store; the file name is `[a-z0-9][a-z0-9._-]{0,30}`.
+  A clip the store does not hold refuses that clip and the ship reading it.
+- `reading [name] at N ms` names a clip in the same field (exactly one, held). The
+  ship receives `TRIOREQ1`, the time as a little-endian u64, then the clip bytes, and
+  answers with one canonical bottom-up 24-bit BMP (at most 320x240).
+- A bare `[name]` placed `inside [window]` shows the frame that ship produced. One
+  shown frame per field (one receive room).
+- Wording differs slightly between hosts for a stray name: Windows says
+  "its material [x] names no clip in this field", metal "its material [x] is named
+  by no intention". Metal's strip carries "module reported error"; the code
+  (for example `0x80000013`, past the clip) appears in its witness line and banner.
+
+Example: `fields/video-editor-decode.trio` with `fields/video-room.trio` installed
+into Mother. Proof: `tools/test-decode.ps1` (Windows) and `metal/prove-decode.py`.
+

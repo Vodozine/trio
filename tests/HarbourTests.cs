@@ -46,7 +46,7 @@ class HarbourTests
                 var unnamed=Harvester.Evaluate(Field(tmp,"u.trio","field: u\n\nthere: inside [mother.crc-room]\nthat: [harbour.crc32-liar] reading \"1\"\nresult: [x]\n"));
                 Check(unnamed.Held==0 && unnamed.Strip.Contains("the Keep names no ship [harbour.crc32-liar]"),"ship not admitted by the Keep is refused");
                 var named=Harvester.Evaluate(Field(tmp,"n.trio","field: n\n\nthere: inside [mother.crc-room]\nthat: [harbour.crc32-le] reading [clip]\nresult: [x]\n"));
-                Check(named.Held==0 && named.Strip.Contains("reading a named result is not held yet"),"reading [name] parses and is confessed as not held yet");
+                Check(named.Held==0 && named.Strip.Contains("its material [clip] names no clip in this field"),"reading [name] with no clip of that name in the field is refused before entry");
                 var local=Harvester.Evaluate(Field(tmp,"l.trio","field: l\n\nthere: the harbour\nthat: an environment with 4096 bytes of working memory\nresult: [room]\n"));
                 Check(local.Held==0 && local.Strip.Contains("environments are defined in Mother"),"local environment refused: environments are defined in Mother");
                 var nomother=Harvester.Evaluate(Field(tmp,"m.trio","field: m\n\nthere: inside [crc-room]\nthat: [harbour.crc32-le] reading \"1\"\nresult: [x]\n"));

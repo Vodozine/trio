@@ -223,6 +223,22 @@ Only after this proof should a decoder be adapted to the interface. Package
 downloads, a richer storage catalog, USB and general OS-binary compatibility
 remain separate tasks.
 
+## First decoder (9 December 2026)
+
+`harbour-native/mjpeg/mjpeg.rs` is the first decoder on this interface: Motion JPEG
+in AVI (baseline/extended Huffman, 8-bit, 1 or 3 components, sampling 1-2, restart
+intervals), libjpeg's integer IDCT, nearest-neighbour chroma. Its named input is
+`TRIOREQ1` + u64 time in ms + the clip; it asks for output room (status 3) once the
+frame is located and writes one canonical BMP. Errors are `0x80000010`-`0x80000017`
+(no request, container, no rate, beyond the clip, frame room, malformed JPEG,
+unsupported, pixels).
+
+A panic inside a ship would hang its host, so `build_ship.py --no-panic` refuses any
+linked panic symbol, and `--direct-calls` passes `-Z plt=yes` (through
+`RUSTC_BOOTSTRAP=1`, an unstable flag) so `memcpy`/`memset` are called directly rather
+than through a GOT the loader refuses. Proof: `tools/test-decode.ps1`,
+`metal/prove-decode.py`.
+
 ## Technical references
 
 - [Microsoft x64 calling convention](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-170)

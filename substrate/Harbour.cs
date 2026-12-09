@@ -38,8 +38,9 @@ namespace Trio
     sealed class ShipSpec
     {
         public string Environment, Ship, Literal, ReadsName;
+        public long AtMs;
         static readonly Regex Place = new Regex(@"\Ainside \[mother\.([a-z0-9-]+)\]\z", RegexOptions.IgnoreCase);
-        static readonly Regex That = new Regex("\\A\\[harbour\\.([a-z0-9-]+)\\] reading (?:\"(?<lit>[ -!#-~]*)\"|\\[(?<ref>[a-z0-9.-]+)\\])\\z", RegexOptions.IgnoreCase);
+        static readonly Regex That = new Regex("\\A\\[harbour\\.([a-z0-9-]+)\\] reading (?:\"(?<lit>[ -!#-~]*)\"|\\[(?<ref>[a-z0-9.-]+)\\](?: at (?<ms>[0-9]{1,10}) ms)?)\\z", RegexOptions.IgnoreCase);
         public static bool Claims(Intention it)
         { return !SpeciesBase.Outside(it) && it.That.Trim().StartsWith("[harbour.", StringComparison.OrdinalIgnoreCase); }
         public static ShipSpec Read(Intention it, out string why)
@@ -50,8 +51,27 @@ namespace Trio
             var p = Place.Match(it.There.Trim());
             if (!p.Success) { why = "a ship stands inside an environment Mother holds: inside [mother.name]"; return null; }
             var s = new ShipSpec { Environment = p.Groups[1].Value.ToLowerInvariant(), Ship = t.Groups[1].Value.ToLowerInvariant() };
-            if (t.Groups["lit"].Success) s.Literal = t.Groups["lit"].Value; else s.ReadsName = t.Groups["ref"].Value;
+            if (t.Groups["lit"].Success) s.Literal = t.Groups["lit"].Value; else s.ReadsName = t.Groups["ref"].Value.ToLowerInvariant();
+            if (t.Groups["ms"].Success) s.AtMs = long.Parse(t.Groups["ms"].Value);
             return s;
+        }
+    }
+
+    // A clip is material in the store, named by a field: `a clip "sample.avi"` in the store.
+    // Its bytes are read by a ship; Trio itself never parses a container or a codec.
+    sealed class ClipSpec
+    {
+        public string File;
+        static readonly Regex That = new Regex("\\Aa clip \"(?<f>[a-z0-9][a-z0-9._-]{0,30})\"\\z", RegexOptions.IgnoreCase);
+        public static bool Claims(Intention it)
+        { return !SpeciesBase.Outside(it) && it.That.Trim().StartsWith("a clip", StringComparison.OrdinalIgnoreCase); }
+        public static ClipSpec Read(Intention it, out string why)
+        {
+            why = null;
+            var m = That.Match(it.That.Trim());
+            if (!m.Success) { why = "a clip is named by its file in the store: a clip \"name.avi\""; return null; }
+            if (!string.Equals(it.There.Trim(), "the store", StringComparison.OrdinalIgnoreCase)) { why = "a clip stands in the store"; return null; }
+            return new ClipSpec { File = m.Groups["f"].Value };
         }
     }
 
@@ -170,17 +190,22 @@ namespace Trio
         }
     }
 
-    sealed class HarbourSpecies : ISpecies
+    // Ships, clips and environments of one field, shared by every species that holds them.
+    // A ship reading "literal" gets those bytes; a ship reading [clip] at N ms gets the
+    // request "TRIOREQ1" + u64 N, then the clip's bytes from the store.
+    sealed class HarbourDeck
     {
-        sealed class Slot { public Intention It; public ShipSpec Spec; public string Error; public byte[] Output; public int Yields; public long Granted; }
+        public sealed class Slot { public Intention It; public ShipSpec Spec; public string Error; public byte[] Output; public int Yields, Calls; public long Granted; }
+        sealed class Clip { public Intention It; public ClipSpec Spec; public string Error; public byte[] Bytes; }
         readonly List<Intention> field;
-        readonly List<Slot> slots = new List<Slot>();
+        public readonly List<Slot> Slots = new List<Slot>();
+        readonly List<Clip> clips = new List<Clip>();
         readonly Dictionary<Intention, string> refused = new Dictionary<Intention, string>();
         bool prepared;
 
-        public static bool IsHarbour(List<Intention> f) { return f.Exists(ShipSpec.Claims) || f.Exists(EnvironmentSpec.Claims); }
+        public static bool Claims(Intention it) { return ShipSpec.Claims(it) || EnvironmentSpec.Claims(it) || ClipSpec.Claims(it); }
 
-        public HarbourSpecies(List<Intention> source)
+        public HarbourDeck(List<Intention> source, bool claimAll)
         {
             field = source;
             foreach (var it in field)
@@ -188,24 +213,41 @@ namespace Trio
                 if (SpeciesBase.Outside(it)) continue;
                 string why;
                 if (EnvironmentSpec.Claims(it)) refused[it] = "environments are defined in Mother: Trio.exe --define <field>";
-                else if (ShipSpec.Claims(it))
-                {
-                    var spec = ShipSpec.Read(it, out why);
-                    var slot = new Slot { It = it, Spec = spec, Error = why };
-                    if (spec != null && spec.ReadsName != null) slot.Error = "reading a named result is not held yet; only \"literal\" input";
-                    slots.Add(slot);
-                }
-                else refused[it] = "no noun begins with “" + it.That.Trim() + "”";
+                else if (ShipSpec.Claims(it)) { var spec = ShipSpec.Read(it, out why); Slots.Add(new Slot { It = it, Spec = spec, Error = why }); }
+                else if (ClipSpec.Claims(it)) { var spec = ClipSpec.Read(it, out why); clips.Add(new Clip { It = it, Spec = spec, Error = why }); }
+                else if (claimAll) refused[it] = "no noun begins with “" + it.That.Trim() + "”";
             }
         }
+
+        public bool Owns(Intention it) { return refused.ContainsKey(it) || Slots.Exists(s => s.It == it) || clips.Exists(c => c.It == it); }
 
         public void Prepare()
         {
             if (prepared) return; prepared = true;
+            foreach (var c in clips)
+            {
+                if (c.Error != null) continue;
+                string path = TrioPaths.StoreFile(c.Spec.File);
+                if (!File.Exists(path)) { c.Error = "no clip \"" + c.Spec.File + "\" in the store"; continue; }
+                c.Bytes = File.ReadAllBytes(path);
+            }
             var env = MotherScope.Definitions();
-            foreach (var s in slots)
+            foreach (var s in Slots)
             {
                 if (s.Error != null) continue;
+                byte[] input; int outputCap;
+                if (s.Spec.ReadsName != null)
+                {
+                    var named = clips.FindAll(c => ResultName.Of(c.It) == s.Spec.ReadsName);
+                    if (named.Count != 1) { s.Error = "its material [" + s.Spec.ReadsName + "] " + (named.Count == 0 ? "names no clip in this field" : "is named twice"); continue; }
+                    if (named[0].Bytes == null) { s.Error = "its material [" + s.Spec.ReadsName + "] is not held"; continue; }
+                    input = new byte[16 + named[0].Bytes.Length];
+                    Encoding.ASCII.GetBytes("TRIOREQ1").CopyTo(input, 0);
+                    BitConverter.GetBytes(s.Spec.AtMs).CopyTo(input, 8);
+                    named[0].Bytes.CopyTo(input, 16);
+                    outputCap = FrameBitmap.MaxBytes;
+                }
+                else { input = Encoding.ASCII.GetBytes(s.Spec.Literal); outputCap = 4096; }
                 EnvironmentSpec e;
                 if (!env.TryGetValue(s.Spec.Environment, out e)) { s.Error = "Mother holds no [" + s.Spec.Environment + "]"; continue; }
                 string kept = HarbourRegister.Kept(s.Spec.Ship);
@@ -216,9 +258,8 @@ namespace Trio
                 try
                 {
                     var ship = NativeShip.Read(cargo, kept);
-                    var input = Encoding.ASCII.GetBytes(s.Spec.Literal);
-                    var o = NativeRun.Run(ship, new NativeGrant((ulong)e.WorkingBytes, 65536, 1 << 20), input, Math.Max(1, input.Length), 1 << 20, 4096);
-                    s.Output = o.Output; s.Yields = o.Yields;
+                    var o = NativeRun.Run(ship, new NativeGrant((ulong)e.WorkingBytes, 65536, 1 << 20), input, Math.Max(1, input.Length), 1UL << 30, outputCap);
+                    s.Output = o.Output; s.Yields = o.Yields; s.Calls = o.Calls;
                 }
                 catch (NativeRefusal r) { s.Error = r.Reason; }
             }
@@ -228,42 +269,62 @@ namespace Trio
         {
             Prepare();
             string w; if (refused.TryGetValue(it, out w)) return w;
-            foreach (var s in slots) if (s.It == it) return s.Error;
+            foreach (var s in Slots) if (s.It == it) return s.Error;
+            foreach (var c in clips) if (c.It == it) return c.Error;
             return null;
         }
 
-        public string Output(Intention it)
+        public bool Holds(Intention it)
         {
             Prepare();
-            foreach (var s in slots) if (s.It == it && s.Output != null) return BitConverter.ToString(s.Output).Replace("-", "").ToLowerInvariant();
-            return null;
+            foreach (var s in Slots) if (s.It == it) return s.Error == null && s.Output != null;
+            foreach (var c in clips) if (c.It == it) return c.Error == null && c.Bytes != null;
+            return false;
         }
 
+        public Slot ShipNamed(string name) { return Slots.Find(s => ResultName.Of(s.It) == name); }
+
+        // How the strip names a ship's output: four bytes as hex, anything longer by size.
+        public string Shown(Slot s)
+        {
+            if (s.Output == null) return null;
+            return s.Output.Length <= 8 ? BitConverter.ToString(s.Output).Replace("-", "").ToLowerInvariant() : s.Output.Length + " bytes";
+        }
+    }
+
+    sealed class HarbourSpecies : ISpecies
+    {
+        readonly HarbourDeck deck;
+        public static bool IsHarbour(List<Intention> f) { return f.Exists(HarbourDeck.Claims); }
+        public HarbourSpecies(List<Intention> source) { deck = new HarbourDeck(source, true); }
+        public void Prepare() { deck.Prepare(); }
+        public string Why(Intention it) { return deck.Why(it); }
+        public string Output(Intention it)
+        {
+            deck.Prepare();
+            foreach (var s in deck.Slots) if (s.It == it) return deck.Shown(s);
+            return null;
+        }
         public string Name
         {
             get
             {
-                Prepare();
+                deck.Prepare();
                 var parts = new List<string>();
-                foreach (var s in slots)
-                    if (s.Output != null) parts.Add("[" + (ResultName.Of(s.It) ?? "?") + "] = " + Output(s.It) + " in " + s.Granted + " bytes of working memory");
+                foreach (var s in deck.Slots)
+                    if (s.Output != null) parts.Add("[" + (ResultName.Of(s.It) ?? "?") + "] = " + deck.Shown(s) + " in " + s.Granted + " bytes of working memory");
                 return "harbour (native ships, trusted and cooperative)" + (parts.Count > 0 ? ": " + string.Join("; ", parts.ToArray()) : "");
             }
         }
         public bool Claims(List<Intention> source) { return IsHarbour(source); }
-        public bool Holds(Intention it)
-        {
-            Prepare();
-            foreach (var s in slots) if (s.It == it) return s.Error == null && s.Output != null;
-            return false;
-        }
+        public bool Holds(Intention it) { return deck.Holds(it); }
         public Control Build()
         {
-            Prepare();
+            deck.Prepare();
             var box = new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, Font = new Font("Consolas", 11f), BackColor = Theme.Back, ForeColor = Color.White };
             var sb = new StringBuilder();
-            foreach (var s in slots)
-                sb.Append("[" + (ResultName.Of(s.It) ?? "?") + "]  " + (s.Output != null ? Output(s.It) : "refused: " + s.Error) + "\r\n");
+            foreach (var s in deck.Slots)
+                sb.Append("[" + (ResultName.Of(s.It) ?? "?") + "]  " + (s.Output != null ? deck.Shown(s) : "refused: " + s.Error) + "\r\n");
             box.Text = sb.ToString();
             return box;
         }

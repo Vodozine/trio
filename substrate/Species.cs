@@ -73,8 +73,9 @@ namespace Trio
 
         public static ISpecies Read(List<Intention> field, string sourcePath)
         {
-            if (HarbourSpecies.IsHarbour(field)) return new HarbourSpecies(field);
+            // Windows first: an editor field holds windows, a clip, a ship and the frame it shows.
             if (field.Exists(WindowSpec.Claims) || field.Exists(FrameSpec.Claims)) return new WindowSpecies(field);
+            if (HarbourSpecies.IsHarbour(field)) return new HarbourSpecies(field);
             if (CutSpecies.IsCut(field)) return new CutSpecies(field, sourcePath);
             if (BrowserSpecies.IsBrowser(field)) return new BrowserSpecies(field);
             if (BindingsSpecies.IsBindings(field)) return new BindingsSpecies(field);
