@@ -1,0 +1,2385 @@
+//! mother — a bare-metal field shelf and realtime LAN AI harness on VBE 800 x 600 x 32.
+//! Zero OS, zero heap, zero TLS, zero JSON, and zero `unsafe`: it composes the five
+//! already-proved hands (VBE pixels + BIOS font, PS/2 keys, CMOS clock, e1000 LAN HTTP,
+//! and ide0 TRIOSTOR) into one live field machine.
+
+use core::fmt::{self, Write};
+
+use crate::browser::{Key, Keyboard};
+use crate::chat::{self, ChatLog, ReplyKind, Role, DOCK_HDR_H, DOCK_W};
+use crate::days::{self, ControlHit, DaysSpec, DaysState, StageControls};
+use crate::field::{self, Machine, Noun, Place, Room};
+use crate::hands::{self, Disk, Screen, Time};
+use crate::html::{self, Doc};
+use crate::http::{self, Kind, UrlBuf};
+use crate::net::{Lease, Net};
+use crate::pixels::{self, Surface, GLYPH_H};
+use crate::png;
+use crate::pointer::{self, Pointer};
+use crate::store::{self, Entry, OpenState, FLAG_CONFIG, FLAG_FIELD, FLAG_PNG, MAX_ENTRIES};
+use crate::web::{BarAction, WebFocus, WebOutcome, WebView, BROWSER_BAR_H, PAGE_PAD_X, PAGE_PAD_Y};
+
+const MAX_FIELD_BYTES: usize = 8192;
+const MAX_REPLY_BYTES: usize = 16384;
+const BAR_H: usize = 34;
+const STATUS_H: usize = 22;
+const STAGE_TOP: usize = BAR_H + STATUS_H;
+
+const TRIO_SYSTEM_PROMPT: &str = "\
+You run inside Trio Bare-Metal Mother (800x600 pixels, zero OS, zero heap, plain HTTP only).\n\
+You have TWO honest modes:\n\
+1) When the user asks for something this bare machine ACTUALLY holds — a picture (canvas shapes), \
+a live clock, a live monthly calendar (Days), composing two saved fields side by side, or a plain http:// web browser — output ONLY \
+raw Trio field text starting with 'field: <one_word_name>' (no markdown, no fences, no prose).\n\
+2) When the user asks a question, chats, OR asks for something bare metal does NOT hold yet \
+(video editor, timeline, audio/DAW, 3D game, spreadsheet, file manager, calendar notes, week view, mini-month, calendar palettes, Google Calendar sync) — NEVER fake it \
+as colored rectangles! Reply in 2 to 4 short plain-English sentences (no markdown) stating honestly \
+what is not held yet and what can be built instead.\n\n\
+Picture format (mode 1):\n\
+field: <one_word_name>\n\n\
+Every shape MUST have its own three lines (there, that, result) separated by a blank line. \
+Use 4 to 10 shapes total, drawn back to front.\n\
+First shape MUST be the background:\n\
+there: the canvas, beneath all\n\
+that: a rounded tile of <ink>, from 2,2 to 98,98\n\
+result: the sky\n\n\
+Subsequent shapes use:\n\
+there: the canvas\n\
+that: <shape>\n\
+result: <short name>\n\n\
+Allowed <shape> syntax ONLY (coordinates 0..100, x then y):\n\
+- a rounded tile of <ink>, from <x1>,<y1> to <x2>,<y2>\n\
+- a rounded bar of <ink>, from <x1>,<y1> to <x2>,<y2>\n\
+- a disc of <ink> at <cx>,<cy>, spanning <diameter>\n\
+- a wedge of <ink>, at <x1>,<y1> and <x2>,<y2> and <x3>,<y3>\n\n\
+Allowed <ink> ONLY: midnight, purple, gold, teal, coral, pink, blue, white, black, gray, green, yellow, red.\n\
+Never use halo, wash, shadow, radius, or any other word.\n\
+Keep x2 > x1, y2 > y1, and all coordinates + discs strictly inside 0..100.\n\
+For a clock request, output ONLY:\n\
+field: clock\n\n\
+there: pixels, at the middle\n\
+that: the time of day, in large digits, hours, minutes and seconds\n\
+result: the face\n\
+For composing two saved fields side by side, output ONLY:\n\
+field: desk\n\n\
+there: the left half\n\
+that: the field <left_name>\n\
+result: the left view\n\n\
+there: the right half\n\
+that: the field <right_name>\n\
+result: the right view\n\
+For a web browser or opening a web page request, NEVER draw shapes — output ONLY this real browser field (replace the URL with plain http://... if the user asked for one, default http://example.com):\n\
+field: browser\n\n\
+there:   above the page, at the left\n\
+that:    hand-holds stepping back and forward through visited pages, and reloading [crossing]\n\
+result:  [trail] — where you have been stays one touch away\n\n\
+there:   above the page, beside [trail]\n\
+that:    an address bar open to the hand, starting at http://example.com\n\
+result:  [address] — the place being asked for\n\n\
+there:   the border — the network door\n\
+that:    an HTTP crossing for [address], carrying back status, final address, content type, and document\n\
+result:  [crossing] — what actually crossed the wire, or why the door stayed closed\n\n\
+there:   outside — the remote host at [address]\n\
+that:    the server answering beyond our machine\n\
+result:  the remote — witnessed from our side of the border, never held\n\n\
+there:   the wide remain of the workspace\n\
+that:    the document of [crossing], laid out as headings, paragraphs, lists, and links, scrollable\n\
+result:  [page] — readable text flowing to the window's width\n\n\
+there:   each link inside [page]\n\
+that:    open to the hand — a tap names its target as [address]\n\
+result:  [follow] — moving across the web by changing the held address\n\n\
+there:   beneath [page]\n\
+that:    an honest report of [crossing] and every page feature this substrate cannot yet hold\n\
+result:  [confession] — broken borders, scripts, styles, and media named plainly\n\n\
+For a calendar or month view request, NEVER draw shapes — output ONLY this real Days calendar field (runs offline from the clock chip once settled; omit 'Sunday first' for Monday-first default):\n\
+field: calendar\n\n\
+there:   above the month, at the left\n\
+that:    a hand-hold returning to today, and hand-holds stepping the months\n\
+result:  the returning — today never far\n\n\
+there:   beside the returning\n\
+that:    the month's name, large\n\
+result:  [heading] — where you stand in time\n\n\
+there:   inside [heading], after the name\n\
+that:    the year, glowing\n\
+result:  [year] — which year this is\n\n\
+there:   inside [heading], beneath the name\n\
+that:    today, written plainly\n\
+result:  [today-line] — the date you are standing on\n\n\
+there:   the wide remain of the workspace\n\
+that:    the month, weeks as rows, Sunday first, days ruled by faint lines, today wearing its badge\n\
+result:  the month — every day of it in one look";
+
+struct SmallText<const N: usize> {
+    bytes: [u8; N],
+    len: usize,
+}
+
+impl<const N: usize> SmallText<N> {
+    const fn new() -> Self {
+        SmallText { bytes: [0; N], len: 0 }
+    }
+    fn clear(&mut self) {
+        self.len = 0;
+    }
+    fn set(&mut self, s: &str) {
+        self.len = 0;
+        let _ = self.write_str(s);
+    }
+    fn push(&mut self, b: u8) {
+        if self.len < N {
+            self.bytes[self.len] = b;
+            self.len += 1;
+        }
+    }
+    fn pop(&mut self) {
+        self.len = self.len.saturating_sub(1);
+    }
+    fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+    fn as_str(&self) -> &str {
+        match core::str::from_utf8(&self.bytes[..self.len]) {
+            Ok(s) => s,
+            Err(e) => core::str::from_utf8(&self.bytes[..e.valid_up_to()]).unwrap_or(""),
+        }
+    }
+}
+
+impl<const N: usize> Write for SmallText<N> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        for &b in s.as_bytes() {
+            if self.len < N {
+                self.bytes[self.len] = b;
+                self.len += 1;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<const N: usize> Room for SmallText<N> {
+    fn room(&self) -> usize {
+        N - self.len
+    }
+}
+
+enum DiskHealth {
+    None(&'static str),
+    Blank,
+    Ready,
+    Foreign(&'static str),
+}
+
+struct ChildSlot {
+    asked: SmallText<32>,
+    buf: [u8; MAX_FIELD_BYTES],
+    len: usize,
+    err: SmallText<96>,
+}
+
+impl ChildSlot {
+    const fn empty() -> Self {
+        ChildSlot {
+            asked: SmallText::new(),
+            buf: [0; MAX_FIELD_BYTES],
+            len: 0,
+            err: SmallText::new(),
+        }
+    }
+    fn clear(&mut self) {
+        self.asked.clear();
+        self.len = 0;
+        self.err.clear();
+    }
+    fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
+    }
+}
+
+struct State<'n, 's, 'w> {
+    machine: Machine,
+    witness: bool,
+    net: Option<Net<'n>>,
+    disk: Option<Disk>,
+    disk_health: DiskHealth,
+    ai_addr: SmallText<96>,
+    prompt: SmallText<160>,
+    banner: SmallText<160>,
+    live_buf: [u8; MAX_FIELD_BYTES],
+    live_len: usize,
+    live_kept: bool,
+    live_saved_name: SmallText<32>,
+    child_left: ChildSlot,
+    child_right: ChildSlot,
+    focus_right: bool,
+    web: WebView,
+    doc: &'w mut Doc,
+    web_reply: &'w mut [u8],
+    web_body: (usize, usize),
+    web_kind: Kind,
+    web_latin1: bool,
+    web_base: UrlBuf,
+    days: Option<DaysState>,
+    days_focused: bool,
+    days_date_err: bool,
+    chat: ChatLog,
+    pointer: Pointer,
+    pointer_active: bool,
+    shelf_mode: bool,
+    shelf: [Entry; MAX_ENTRIES],
+    shelf_count: usize,
+    shelf_sel: usize,
+    awake: u32,
+    last_clock: Option<Time>,
+    mother_strip: SmallText<512>,
+    req_buf: [u8; 6144],
+    reply_buf: [u8; MAX_REPLY_BYTES],
+    _screen_marker: core::marker::PhantomData<&'s ()>,
+}
+
+impl<'n, 's, 'w> State<'n, 's, 'w> {
+    fn stage_width(&self, s: &Screen) -> usize {
+        if self.chat.open {
+            s.width.saturating_sub(DOCK_W + 2)
+        } else {
+            s.width
+        }
+    }
+
+    fn web_cols(&self, s: &Screen) -> usize {
+        let sw = self.stage_width(s);
+        html::W.min(sw.saturating_sub(PAGE_PAD_X * 2) / 8).max(16)
+    }
+
+    fn reflow_web(&mut self, s: &Screen) {
+        if !self.web.active {
+            return;
+        }
+        let (a, b) = self.web_body;
+        if b <= a || b > self.web_reply.len() {
+            return;
+        }
+        let cols = self.web_cols(s);
+        let body = &self.web_reply[a..b];
+        match self.web_kind {
+            Kind::Html => html::read_width(body, self.web_latin1, self.web_base.as_str(), cols, self.doc),
+            Kind::Text => html::read_text_width(body, self.web_latin1, cols, self.doc),
+            _ => {}
+        }
+        let vis = self.web_visible_rows(s).max(1);
+        let max_scroll = self.doc.lines.saturating_sub(vis);
+        if self.web.scroll > max_scroll {
+            self.web.scroll = max_scroll;
+        }
+        if self.web.selected_link >= self.doc.link_count {
+            self.web.selected_link = 0;
+        }
+    }
+
+    fn toggle_chat(&mut self, s: &Screen) {
+        self.chat.open = !self.chat.open;
+        if !self.chat.open {
+            self.chat.focused = false;
+        }
+        self.reflow_web(s);
+        self.banner.clear();
+        let _ = write!(
+            self.banner,
+            "ai chat dock {} (F4 to toggle)",
+            if self.chat.open { "opened" } else { "closed" }
+        );
+        if self.witness {
+            let mut line = SmallText::<96>::new();
+            let _ = write!(
+                line,
+                "mother: chat dock -> {}\r\n",
+                if self.chat.open { "open" } else { "closed" }
+            );
+            hands::send(line.as_str());
+        }
+    }
+    fn web_visible_rows(&self, s: &Screen) -> usize {
+        s.height
+            .saturating_sub(STAGE_TOP + BROWSER_BAR_H + PAGE_PAD_Y * 2 + 44)
+            / GLYPH_H
+    }
+
+    fn web_cross(&mut self, url: &str, push: bool, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
+        self.banner.clear();
+        let _ = write!(self.banner, "fetching {}...", url);
+        self.draw(s, back, font);
+
+        self.doc.lines = 0;
+        self.doc.link_count = 0;
+        self.doc.unheld = html::Unheld::default();
+        self.web_body = (0, 0);
+        self.web.scroll = 0;
+        self.web.selected_link = 0;
+
+        let mut target = UrlBuf::empty();
+        http::normalize(url, &mut target);
+        self.web.url_input = target;
+
+        let mut req_buf = [0u8; 512];
+        let mut redirects: u8 = 0;
+
+        if self.net.is_none() {
+            self.web.outcome = WebOutcome::Refused {
+                tag: "no-network",
+                why: "no Intel e1000 network card was found on this machine",
+            };
+            if self.witness {
+                hands::send("web: border closed [no-network]\r\n");
+            }
+            self.banner.set("browser border closed [no-network]: no Intel e1000 network card");
+            return;
+        }
+
+        if let Some(ref mut net) = self.net {
+            if net.lease == Lease::Asking {
+                let start = hands::millis();
+                while net.lease == Lease::Asking && hands::millis().saturating_sub(start) < 12_000 {
+                    if let Some(lease) = net.poll() {
+                        if self.witness {
+                            let mut line = SmallText::<160>::new();
+                            let _ = write!(line, "wire: {}\r\n", lease);
+                            hands::send(line.as_str());
+                        }
+                    }
+                    core::hint::spin_loop();
+                }
+            }
+        }
+
+        loop {
+            let u = match http::parse(target.as_str()) {
+                Ok(u) => u,
+                Err(http::UrlFault::Scheme) => {
+                    self.web.outcome = WebOutcome::Refused {
+                        tag: "scheme",
+                        why: "only http:// crossings are held by this bare substrate",
+                    };
+                    if self.witness {
+                        hands::send("web: border closed [scheme]\r\n");
+                    }
+                    break;
+                }
+                Err(http::UrlFault::Invalid) => {
+                    self.web.outcome = WebOutcome::Refused {
+                        tag: "bad-url",
+                        why: "that address could not be parsed as http://host/path",
+                    };
+                    if self.witness {
+                        hands::send("web: border closed [bad-url]\r\n");
+                    }
+                    break;
+                }
+            };
+
+            let req_len = http::request(&u, &mut req_buf);
+            let got = {
+                let Some(ref mut net) = self.net else { break };
+                match net.cross(u.host, u.port, u.https, &req_buf[..req_len], self.web_reply) {
+                    Ok(g) => g,
+                    Err(closed) => {
+                        self.web.outcome = WebOutcome::Refused {
+                            tag: closed.tag(),
+                            why: closed.why(),
+                        };
+                        if self.witness {
+                            let mut line = SmallText::<200>::new();
+                            let _ = write!(line, "web: border closed [{}]: {}\r\n", closed.tag(), closed.why());
+                            hands::send(line.as_str());
+                        }
+                        break;
+                    }
+                }
+            };
+
+            let Some(resp) = http::read(self.web_reply, got.len) else {
+                self.web.outcome = WebOutcome::Refused {
+                    tag: "bad-http",
+                    why: "the remote reply did not start with an HTTP status line",
+                };
+                break;
+            };
+
+            if matches!(resp.status, 301 | 302 | 303 | 307 | 308) {
+                if let Some((ls, le)) = resp.location {
+                    if redirects < 4 {
+                        if let Ok(loc) = core::str::from_utf8(&self.web_reply[ls..le]) {
+                            let mut next = UrlBuf::empty();
+                            if http::resolve(target.as_str(), loc, &mut next) {
+                                target = next;
+                                self.web.url_input = target;
+                                redirects += 1;
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+
+            let cols = self.web_cols(s);
+            let body = &self.web_reply[resp.body.0..resp.body.1];
+            match resp.kind {
+                Kind::Encoded => {
+                    self.web.outcome = WebOutcome::Refused {
+                        tag: "encoded",
+                        why: "the server compressed the page anyway (gzip/br is not held)",
+                    };
+                    break;
+                }
+                Kind::Other => {
+                    self.web.outcome = WebOutcome::Refused {
+                        tag: "non-text",
+                        why: "the remote sent binary content rather than HTML or plain text",
+                    };
+                    break;
+                }
+                Kind::Html => {
+                    html::read_width(body, resp.latin1, target.as_str(), cols, self.doc);
+                }
+                Kind::Text => {
+                    html::read_text_width(body, resp.latin1, cols, self.doc);
+                }
+            }
+            self.web_body = resp.body;
+            self.web_kind = resp.kind;
+            self.web_latin1 = resp.latin1;
+            self.web_base = target;
+
+            let mut ctype = [0u8; 32];
+            let ct_raw = resp.ctype().split(';').next().unwrap_or("").trim().as_bytes();
+            let ct_n = ct_raw.len().min(32);
+            ctype[..ct_n].copy_from_slice(&ct_raw[..ct_n]);
+
+            self.web.url_input = target;
+            if push {
+                self.web.push_trail(target.as_str());
+            }
+            self.web.outcome = WebOutcome::Loaded {
+                status: resp.status,
+                bytes: body.len(),
+                ms: got.ms,
+                redirects,
+                ctype,
+                ctype_len: ct_n,
+            };
+
+            if self.witness {
+                let mut line = SmallText::<240>::new();
+                let _ = write!(
+                    line,
+                    "web: {} {} ({} bytes, {} ms, {} lines, {} links)\r\n",
+                    resp.status,
+                    target.as_str(),
+                    body.len(),
+                    got.ms,
+                    self.doc.lines,
+                    self.doc.link_count
+                );
+                hands::send(line.as_str());
+                if self.doc.unheld.any() {
+                    let mut uline = SmallText::<200>::new();
+                    let _ = uline.write_str("web: unheld:");
+                    self.web.confess_strip(self.doc, &mut uline);
+                    let _ = uline.write_str("\r\n");
+                    hands::send(uline.as_str());
+                }
+            }
+            break;
+        }
+
+        self.banner.clear();
+        match self.web.outcome {
+            WebOutcome::Loaded { status, bytes, ms, .. } => {
+                let _ = write!(
+                    self.banner,
+                    "browser: HTTP {} ({} B in {} ms, {} links) — click links or Ctrl+L URL",
+                    status, bytes, ms, self.doc.link_count
+                );
+            }
+            WebOutcome::Refused { tag, why } => {
+                let _ = write!(self.banner, "browser border closed [{}]: {}", tag, why);
+            }
+            WebOutcome::Idle => {
+                self.banner.set("browser ready");
+            }
+        }
+    }
+    fn live_str(&self) -> &str {
+        core::str::from_utf8(&self.live_buf[..self.live_len]).unwrap_or("")
+    }
+
+    fn disk_usable(&self) -> bool {
+        matches!(self.disk_health, DiskHealth::Blank | DiskHealth::Ready)
+    }
+
+    fn offers_header(&self) -> SmallText<64> {
+        let mut t = SmallText::<64>::new();
+        let mut any = false;
+        for (ok, name) in [
+            (self.machine.canvas, "pixels"),
+            (self.machine.clock, "clock"),
+            (self.machine.keys, "keys"),
+            (self.machine.network, "network"),
+            (self.disk_usable(), "disk"),
+        ] {
+            if ok {
+                if any {
+                    let _ = t.write_char(',');
+                }
+                let _ = t.write_str(name);
+                any = true;
+            }
+        }
+        t
+    }
+
+    fn refresh_shelf(&mut self) {
+        self.shelf_count = 0;
+        let Some(ref mut d) = self.disk else {
+            return;
+        };
+        if !matches!(self.disk_health, DiskHealth::Ready) {
+            return;
+        }
+        let mut all = [Entry::EMPTY; MAX_ENTRIES];
+        if let Ok(n) = store::list_entries(d, &mut all) {
+            for e in &all[..n] {
+                if e.flags & FLAG_FIELD != 0 && self.shelf_count < MAX_ENTRIES {
+                    self.shelf[self.shelf_count] = *e;
+                    self.shelf_count += 1;
+                }
+            }
+        }
+        if self.shelf_sel >= self.shelf_count {
+            self.shelf_sel = self.shelf_count.saturating_sub(1);
+        }
+    }
+
+    fn load_ai_cfg(&mut self) {
+        let Some(ref mut d) = self.disk else {
+            return;
+        };
+        if !matches!(self.disk_health, DiskHealth::Ready) {
+            return;
+        }
+        if let Ok(Some((_, e))) = store::find_entry(d, "ai.cfg") {
+            let mut buf = [0u8; 96];
+            if let Ok(n) = store::read_bytes(d, &e, &mut buf) {
+                if let Ok(s) = core::str::from_utf8(&buf[..n]) {
+                    let s = s.trim();
+                    if http::parse_ai_endpoint(s).is_some() {
+                        self.ai_addr.set(s);
+                    }
+                }
+            }
+        }
+    }
+
+    fn load_child_slot(&mut self, left: bool, name: &str) {
+        let side_label = if left { "left" } else { "right" };
+        let usable = self.disk_usable();
+        let m = Machine { disk: usable, ..self.machine };
+        let witness = self.witness;
+        let mut fname = SmallText::<32>::new();
+        let _ = write!(fname, "{}.trio", name);
+        let slot = if left { &mut self.child_left } else { &mut self.child_right };
+        slot.clear();
+        slot.asked.set(name);
+
+        if !usable {
+            slot.err.set("no usable disk on ide0");
+            return;
+        }
+        let Some(ref mut d) = self.disk else {
+            slot.err.set("no disk on ide0");
+            return;
+        };
+        let entry = match store::find_entry(d, fname.as_str()) {
+            Ok(Some((_, e))) => e,
+            Ok(None) => {
+                slot.err.clear();
+                let _ = write!(slot.err, "{} not found on ide0", fname.as_str());
+                if witness {
+                    let mut line = SmallText::<160>::new();
+                    let _ = write!(line, "mother: workspace {} refused: {} not found on ide0\r\n", side_label, fname.as_str());
+                    hands::send(line.as_str());
+                }
+                return;
+            }
+            Err(e) => {
+                slot.err.set(e.reason());
+                return;
+            }
+        };
+        let mut tmp = [0u8; MAX_FIELD_BYTES];
+        let n = match store::read_bytes(d, &entry, &mut tmp) {
+            Ok(n) => n,
+            Err(e) => {
+                slot.err.set(e.reason());
+                if witness {
+                    let mut line = SmallText::<160>::new();
+                    let _ = write!(line, "mother: workspace {} refused: {}\r\n", side_label, e.reason());
+                    hands::send(line.as_str());
+                }
+                return;
+            }
+        };
+        let Ok(src) = core::str::from_utf8(&tmp[..n]) else {
+            slot.err.set("stored field is not valid UTF-8");
+            return;
+        };
+        let cf = field::read(src, m);
+        if cf.has_workspace() || cf.has_mother() {
+            slot.err.set("nested composition not held (one level only)");
+            if witness {
+                let mut line = SmallText::<160>::new();
+                let _ = write!(
+                    line,
+                    "mother: workspace {} refused {}: nested composition not held\r\n",
+                    side_label,
+                    fname.as_str()
+                );
+                hands::send(line.as_str());
+            }
+            return;
+        }
+        slot.buf[..n].copy_from_slice(&tmp[..n]);
+        slot.len = n;
+        if witness {
+            let mut line = SmallText::<200>::new();
+            let _ = write!(
+                line,
+                "mother: workspace {} loaded {} ({} bytes, CRC32 {:#010X}, verified)\r\n",
+                side_label,
+                fname.as_str(),
+                n,
+                entry.crc32
+            );
+            hands::send(line.as_str());
+        }
+    }
+
+    fn is_live_workspace(&self) -> bool {
+        if self.live_len == 0 || self.shelf_mode {
+            return false;
+        }
+        let m = Machine { disk: self.disk_usable(), ..self.machine };
+        field::read(self.live_str(), m).holds_workspace()
+    }
+
+    fn witness_days(&self, action: &str) {
+        if !self.witness {
+            return;
+        }
+        if let Some(st) = self.days {
+            let mut line = SmallText::<160>::new();
+            let _ = write!(
+                line,
+                "mother: days {} -> {}-{:02} (today={}-{:02}-{:02} sun={} badge={} year={} today_line={} ret={})\r\n",
+                action,
+                st.view_year,
+                st.view_month,
+                st.today.year,
+                st.today.month,
+                st.today.day,
+                st.spec.sunday_first as u8,
+                st.spec.show_today_badge as u8,
+                st.spec.has_year as u8,
+                st.spec.has_today_line as u8,
+                st.spec.has_returning as u8,
+            );
+            hands::send(line.as_str());
+        }
+    }
+
+    fn settle_and_witness(&mut self, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
+        self.child_left.clear();
+        self.child_right.clear();
+        self.focus_right = false;
+        self.web.reset();
+        self.web_body = (0, 0);
+        self.doc.lines = 0;
+        self.doc.link_count = 0;
+        self.days = None;
+        self.days_focused = false;
+        self.days_date_err = false;
+        if self.live_len == 0 {
+            return;
+        }
+        let m = Machine {
+            disk: self.disk_usable(),
+            ..self.machine
+        };
+        let mut left_name = SmallText::<32>::new();
+        let mut right_name = SmallText::<32>::new();
+        let mut is_ws = false;
+        let mut is_browser = false;
+        let mut start_url = UrlBuf::empty();
+        let mut next_days: Option<DaysState> = None;
+        let mut next_date_err = false;
+        {
+            let mut f = field::read(self.live_str(), m);
+            if f.holds_days() {
+                if let Some(today) = hands::date() {
+                    let spec = DaysSpec::from_field(&f);
+                    next_days = Some(DaysState::open(spec, today));
+                } else {
+                    f.refuse_days_date("the clock chip did not offer a valid calendar date");
+                    next_date_err = true;
+                }
+            }
+            let mut strip = SmallText::<1024>::new();
+            let _ = field::strip(&f, m, self.witness, &mut strip);
+            if self.witness {
+                let mut line = SmallText::<1200>::new();
+                let name = if f.name.is_empty() { "unnamed" } else { f.name };
+                let _ = write!(line, "mother: settled \"{}\": {}\r\n", name, strip.as_str());
+                hands::send(line.as_str());
+            }
+            if f.holds_workspace() {
+                is_ws = true;
+                if let Some(ln) = f.child_on(true) {
+                    left_name.set(ln);
+                }
+                if let Some(rn) = f.child_on(false) {
+                    right_name.set(rn);
+                }
+            } else if f.holds_browser() {
+                is_browser = true;
+                if let Some(Noun::Address { initial }) = f.holds(|n| matches!(n, Noun::Address { .. })) {
+                    if !initial.is_empty() {
+                        start_url.set(initial);
+                    }
+                }
+                if start_url.as_str().is_empty() {
+                    start_url.set("http://example.com");
+                }
+            }
+        }
+        self.days = next_days;
+        self.days_focused = next_days.is_some();
+        self.days_date_err = next_date_err;
+        if self.days.is_some() {
+            self.witness_days("open");
+        }
+        if is_ws {
+            if !left_name.is_empty() {
+                self.load_child_slot(true, left_name.as_str());
+            }
+            if !right_name.is_empty() {
+                self.load_child_slot(false, right_name.as_str());
+            }
+        } else if is_browser {
+            self.web.active = true;
+            self.web.focus = WebFocus::Page;
+            self.web_cross(start_url.as_str(), true, s, back, font);
+        }
+    }
+
+    fn ask_ai(&mut self, prompt_text: &str, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
+        let mut addr_copy = SmallText::<96>::new();
+        addr_copy.set(self.ai_addr.as_str());
+        let Some((host, port, is_openai_v1)) = http::parse_ai_endpoint(addr_copy.as_str()) else {
+            self.banner.set("ai address is invalid (use /ai host:port or /ai host:port/v1)");
+            return;
+        };
+        if self.witness {
+            let mut line = SmallText::<256>::new();
+            let mode = if is_openai_v1 { "/v1/chat/completions" } else { "/field" };
+            let _ = write!(line, "mother: ask \"{}\" -> {}:{}{}\r\n", prompt_text, host, port, mode);
+            hands::send(line.as_str());
+        }
+        self.banner.clear();
+        if is_openai_v1 {
+            let _ = write!(self.banner, "asking {}:{}/v1...", host, port);
+        } else {
+            let _ = write!(self.banner, "asking {}:{}...", host, port);
+        }
+        self.draw(s, back, font);
+
+        let req_len = if is_openai_v1 {
+            let mut hist = [("", ""); 4];
+            let hn = self.chat.recent_wire_history(&mut hist);
+            http::openai_chat_request_with_history(
+                host,
+                port,
+                TRIO_SYSTEM_PROMPT,
+                &hist[..hn],
+                prompt_text,
+                &mut self.req_buf,
+            )
+        } else {
+            let offers = self.offers_header();
+            http::post_request(host, port, "/field", offers.as_str(), prompt_text, &mut self.req_buf)
+        };
+        self.chat.push(Role::User, prompt_text);
+
+        let Some(ref mut net) = self.net else {
+            self.banner.set("ai border closed: no Intel e1000 network card");
+            if self.witness {
+                hands::send("mother: ai border closed [no-network]\r\n");
+            }
+            return;
+        };
+
+        // Wait briefly for DHCP lease if the prompt arrived right after boot.
+        if net.lease == Lease::Asking {
+            let start = hands::millis();
+            while net.lease == Lease::Asking && hands::millis().saturating_sub(start) < 12_000 {
+                if let Some(lease) = net.poll() {
+                    if self.witness {
+                        let mut line = SmallText::<160>::new();
+                        let _ = write!(line, "wire: {}\r\n", lease);
+                        hands::send(line.as_str());
+                    }
+                }
+                core::hint::spin_loop();
+            }
+        }
+
+        let got = match net.fetch(host, port, &self.req_buf[..req_len], &mut self.reply_buf) {
+            Ok(g) => g,
+            Err(closed) => {
+                self.banner.clear();
+                let _ = write!(self.banner, "ai border closed [{}]: {}", closed.tag(), closed.why());
+                if self.witness {
+                    let mut line = SmallText::<200>::new();
+                    let _ = write!(line, "mother: ai border closed [{}]: {}\r\n", closed.tag(), closed.why());
+                    hands::send(line.as_str());
+                }
+                return;
+            }
+        };
+
+        let Some(resp) = http::read(&mut self.reply_buf, got.len) else {
+            self.banner.set("ai reply was not valid HTTP");
+            if self.witness {
+                hands::send("mother: ai error: invalid HTTP reply\r\n");
+            }
+            return;
+        };
+        if resp.status != 200 {
+            self.banner.clear();
+            let _ = write!(self.banner, "ai replied HTTP {} (not settled)", resp.status);
+            if self.witness {
+                let mut line = SmallText::<128>::new();
+                let _ = write!(line, "mother: ai error: HTTP {}\r\n", resp.status);
+                hands::send(line.as_str());
+            }
+            return;
+        }
+        let body = &self.reply_buf[resp.body.0..resp.body.1];
+        let mut tmp = [0u8; MAX_FIELD_BYTES];
+        let extracted_len = if is_openai_v1 {
+            match http::extract_openai_content(body, &mut tmp) {
+                Some(n) => n,
+                None => {
+                    self.banner.set("ai JSON reply missing choices[0].message.content — refused");
+                    if self.witness {
+                        hands::send("mother: ai error: invalid OpenAI JSON reply\r\n");
+                    }
+                    return;
+                }
+            }
+        } else {
+            if body.is_empty() || body.len() > MAX_FIELD_BYTES {
+                self.banner.set("ai reply empty or over 8 KB cap — refused");
+                if self.witness {
+                    hands::send("mother: ai error: body empty or > 8 KB\r\n");
+                }
+                return;
+            }
+            tmp[..body.len()].copy_from_slice(body);
+            body.len()
+        };
+        let Ok(reply_str) = core::str::from_utf8(&tmp[..extracted_len]) else {
+            self.banner.set("ai reply was not valid UTF-8 — refused");
+            if self.witness {
+                hands::send("mother: ai error: non-UTF-8 body\r\n");
+            }
+            return;
+        };
+
+        let field_src = match chat::classify_reply(reply_str) {
+            ReplyKind::Prose(prose) => {
+                let was_open = self.chat.open;
+                self.chat.push(Role::Assistant, prose);
+                self.chat.open = true;
+                self.chat.focused = false;
+                if !was_open {
+                    self.reflow_web(s);
+                }
+                self.banner.clear();
+                let _ = write!(
+                    self.banner,
+                    "ai replied in chat ({} B in {} ms) — F4 toggle dock",
+                    prose.len(),
+                    got.ms
+                );
+                if self.witness {
+                    let mut line = SmallText::<240>::new();
+                    let preview_len = prose.len().min(140);
+                    let mut cut = preview_len;
+                    while cut > 0 && !prose.is_char_boundary(cut) {
+                        cut -= 1;
+                    }
+                    let _ = write!(line, "mother: chat prose (dock open): {}\r\n", &prose[..cut]);
+                    hands::send(line.as_str());
+                }
+                return;
+            }
+            ReplyKind::Both { prose, field } => {
+                self.chat.push(Role::Assistant, prose);
+                self.chat.open = true;
+                field
+            }
+            ReplyKind::Field(field) => field,
+        };
+
+        let fb = field_src.as_bytes();
+        self.live_buf[..fb.len()].copy_from_slice(fb);
+        self.live_len = fb.len();
+        self.live_kept = false;
+        self.live_saved_name.clear();
+        self.shelf_mode = false;
+        self.banner.clear();
+        let _ = write!(
+            self.banner,
+            "settled in RAM ({} B in {} ms) — F2 to keep on ide0, Esc to toss",
+            fb.len(),
+            got.ms
+        );
+        {
+            let m = Machine { disk: self.disk_usable(), ..self.machine };
+            let f = field::read(self.live_str(), m);
+            let mut note = SmallText::<128>::new();
+            let nm = if f.name.is_empty() { "unnamed" } else { f.name };
+            let _ = write!(note, "settled \"{}\" ({} of {} held)", nm, f.held(), f.holdable());
+            self.chat.push(Role::System, note.as_str());
+        }
+        self.settle_and_witness(s, back, font);
+    }
+
+    fn keep_live(&mut self, s: &Screen, back: &mut [u32]) {
+        if self.live_len == 0 {
+            self.banner.set("nothing live in RAM to keep");
+            return;
+        }
+        if !self.disk_usable() {
+            let why = match self.disk_health {
+                DiskHealth::None(w) | DiskHealth::Foreign(w) => w,
+                _ => "no usable disk on ide0",
+            };
+            self.banner.clear();
+            let _ = write!(self.banner, "cannot keep: {}", why);
+            if self.witness {
+                let mut line = SmallText::<160>::new();
+                let _ = write!(line, "mother: keep refused ({})\r\n", why);
+                hands::send(line.as_str());
+            }
+            return;
+        }
+
+        let m = Machine { disk: true, ..self.machine };
+        let (entry_name, png_name, should_keep_png) = {
+            let f = field::read(self.live_str(), m);
+            let base = if f.name.is_empty() { "field" } else { f.name };
+            let mut ename = SmallText::<32>::new();
+            let mut pname = SmallText::<32>::new();
+            for b in base.bytes().take(26) {
+                let c = if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' { b as char } else { '_' };
+                let _ = ename.write_char(c);
+                let _ = pname.write_char(c);
+            }
+            let _ = ename.write_str(".trio");
+            let _ = pname.write_str(".png");
+            let keep_png = f.holds(|n| n == Noun::Store).is_some() && f.held() == f.holdable();
+            (ename, pname, keep_png)
+        };
+
+        let data_len = self.live_len;
+        let payload_copy_slice = &self.live_buf[..data_len];
+        let Some(ref mut d) = self.disk else {
+            return;
+        };
+
+        match store::put_stream(d, entry_name.as_str(), data_len as u64, FLAG_FIELD, |sink| {
+            sink.write(payload_copy_slice)
+        }) {
+            Ok(kept) => {
+                self.disk_health = DiskHealth::Ready;
+                self.live_kept = true;
+                self.live_saved_name.set(entry_name.as_str());
+                self.banner.clear();
+                let _ = write!(
+                    self.banner,
+                    "kept {} ({} B at LBA {}, CRC32 {:#010X}, verified)",
+                    entry_name.as_str(),
+                    kept.byte_len,
+                    kept.start_lba,
+                    kept.crc32
+                );
+                if self.witness {
+                    let mut line = SmallText::<256>::new();
+                    let _ = write!(
+                        line,
+                        "mother: kept {} ({} bytes at LBA {}, CRC32 {:#010X}, gen {}, verified)\r\n",
+                        entry_name.as_str(),
+                        kept.byte_len,
+                        kept.start_lba,
+                        kept.crc32,
+                        kept.generation
+                    );
+                    hands::send(line.as_str());
+                }
+
+                if should_keep_png {
+                    const KEEP_SIDE: usize = 256;
+                    if let Some(mut surf) = Surface::new(back, KEEP_SIDE, KEEP_SIDE, s.shift) {
+                        let live_txt = core::str::from_utf8(&self.live_buf[..data_len]).unwrap_or("");
+                        let f = field::read(live_txt, m);
+                        let ground = surf.rgb(0, 0, 0);
+                        surf.fill(ground);
+                        surf.paint_field(&f, 0, 0, KEEP_SIDE);
+                        let expected = png::rgb24_len(KEEP_SIDE, KEEP_SIDE) as u64;
+                        let px = surf.pixels();
+                        if let Ok(pk) = store::put_stream(d, png_name.as_str(), expected, FLAG_PNG, |sink| {
+                            png::encode_rgb24(KEEP_SIDE, KEEP_SIDE, px, s.shift, sink)
+                        }) {
+                            if self.witness {
+                                let mut line = SmallText::<256>::new();
+                                let _ = write!(
+                                    line,
+                                    "mother: kept {} ({} bytes at LBA {}, CRC32 {:#010X}, gen {}, verified)\r\n",
+                                    png_name.as_str(),
+                                    pk.byte_len,
+                                    pk.start_lba,
+                                    pk.crc32,
+                                    pk.generation
+                                );
+                                hands::send(line.as_str());
+                            }
+                        }
+                    }
+                }
+                self.refresh_shelf();
+            }
+            Err(e) => {
+                self.banner.clear();
+                let _ = write!(self.banner, "keep failed: {}", e.reason());
+                if self.witness {
+                    let mut line = SmallText::<160>::new();
+                    let _ = write!(line, "mother: keep failed ({})\r\n", e.reason());
+                    hands::send(line.as_str());
+                }
+            }
+        }
+    }
+
+    fn toss_live(&mut self) {
+        if self.live_len == 0 {
+            return;
+        }
+        let mut old_name = SmallText::<32>::new();
+        {
+            let f = field::read(self.live_str(), self.machine);
+            old_name.set(if f.name.is_empty() { "unnamed" } else { f.name });
+        }
+        self.live_len = 0;
+        self.live_kept = false;
+        self.live_saved_name.clear();
+        self.child_left.clear();
+        self.child_right.clear();
+        self.focus_right = false;
+        self.web.reset();
+        self.web_body = (0, 0);
+        self.doc.lines = 0;
+        self.doc.link_count = 0;
+        self.days = None;
+        self.days_focused = false;
+        self.days_date_err = false;
+        self.banner.clear();
+        let _ = write!(self.banner, "tossed \"{}\" from RAM (disk untouched)", old_name.as_str());
+        if self.witness {
+            let mut line = SmallText::<160>::new();
+            let _ = write!(line, "mother: tossed \"{}\"\r\n", old_name.as_str());
+            hands::send(line.as_str());
+        }
+    }
+
+    fn open_shelf(&mut self) {
+        self.refresh_shelf();
+        self.shelf_mode = true;
+        self.days_focused = false;
+        self.banner.clear();
+        let _ = write!(self.banner, "shelf on ide0: {} saved field(s) — Enter open, Del toss, Esc back", self.shelf_count);
+        if self.witness {
+            let mut line = SmallText::<256>::new();
+            let _ = write!(line, "mother: shelf ({} fields):", self.shelf_count);
+            for i in 0..self.shelf_count {
+                let _ = write!(line, " {}", self.shelf[i].name_str());
+            }
+            let _ = line.write_str("\r\n");
+            hands::send(line.as_str());
+        }
+    }
+
+    fn load_selected_shelf(&mut self, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
+        if self.shelf_count == 0 || self.shelf_sel >= self.shelf_count {
+            return;
+        }
+        let entry = self.shelf[self.shelf_sel];
+        let mut name = SmallText::<32>::new();
+        name.set(entry.name_str());
+        let Some(ref mut d) = self.disk else {
+            return;
+        };
+        match store::read_bytes(d, &entry, &mut self.live_buf) {
+            Ok(n) => {
+                if core::str::from_utf8(&self.live_buf[..n]).is_err() {
+                    self.banner.set("stored field is not valid UTF-8 — refused");
+                    return;
+                }
+                self.live_len = n;
+                self.live_kept = true;
+                self.live_saved_name.set(name.as_str());
+                self.shelf_mode = false;
+                self.banner.clear();
+                let _ = write!(self.banner, "loaded {} ({} B, CRC32 verified)", name.as_str(), n);
+                if self.witness {
+                    let mut line = SmallText::<200>::new();
+                    let _ = write!(
+                        line,
+                        "mother: loaded {} ({} bytes, CRC32 {:#010X}, verified)\r\n",
+                        name.as_str(),
+                        n,
+                        entry.crc32
+                    );
+                    hands::send(line.as_str());
+                }
+                self.settle_and_witness(s, back, font);
+            }
+            Err(e) => {
+                self.banner.clear();
+                let _ = write!(self.banner, "stored field refused: {}", e.reason());
+                if self.witness {
+                    let mut line = SmallText::<160>::new();
+                    let _ = write!(line, "mother: load failed {} ({})\r\n", name.as_str(), e.reason());
+                    hands::send(line.as_str());
+                }
+            }
+        }
+    }
+
+    fn delete_named(&mut self, name: &str) {
+        let Some(ref mut d) = self.disk else {
+            self.banner.set("no disk on ide0");
+            return;
+        };
+        match store::remove_entry(d, name) {
+            Ok(true) => {
+                if self.live_saved_name.as_str() == name {
+                    self.live_kept = false;
+                    self.live_saved_name.clear();
+                }
+                self.refresh_shelf();
+                self.banner.clear();
+                let _ = write!(self.banner, "deleted {} from ide0 ({} left)", name, self.shelf_count);
+                if self.witness {
+                    let mut line = SmallText::<160>::new();
+                    let _ = write!(line, "mother: deleted {}\r\n", name);
+                    hands::send(line.as_str());
+                }
+            }
+            Ok(false) => {
+                self.banner.clear();
+                let _ = write!(self.banner, "not found on shelf: {}", name);
+            }
+            Err(e) => {
+                self.banner.clear();
+                let _ = write!(self.banner, "delete failed: {}", e.reason());
+            }
+        }
+    }
+
+    fn toggle_focus(&mut self, to_right: bool) {
+        self.focus_right = to_right;
+        let side = if self.focus_right { "right half" } else { "left half" };
+        self.banner.clear();
+        let _ = write!(self.banner, "focus switched to {} (Tab or click)", side);
+        if self.witness {
+            let mut line = SmallText::<96>::new();
+            let _ = write!(line, "mother: focus -> {}\r\n", side);
+            hands::send(line.as_str());
+        }
+    }
+
+    fn handle_click(&mut self, x: usize, y: usize, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
+        if self.witness {
+            let mut line = SmallText::<96>::new();
+            let _ = write!(line, "mother: click ({}, {})\r\n", x, y);
+            hands::send(line.as_str());
+        }
+        let w = s.width;
+        // 1. Top bar clickable buttons (matching exact draw() positions)
+        if y < BAR_H {
+            if self.shelf_mode {
+                // "[Enter] [Del] [Esc]" -> right-aligned with 10 px margin (19 chars = 152 px)
+                let start = w.saturating_sub(152 + 10);
+                if x >= start && x < start + 56 {
+                    self.load_selected_shelf(s, back, font);
+                } else if x >= start + 64 && x < start + 104 {
+                    if self.shelf_sel < self.shelf_count {
+                        let mut nm = SmallText::<32>::new();
+                        nm.set(self.shelf[self.shelf_sel].name_str());
+                        self.delete_named(nm.as_str());
+                    }
+                } else if x >= start + 112 && x <= w.saturating_sub(8) {
+                    self.shelf_mode = false;
+                }
+            } else {
+                let ws_live = self.is_live_workspace();
+                // "[F2 Keep] [F3 Shelf] [F4 Chat]" = 30 chars = 240 px; with "[Tab Focus] " = 42 chars = 336 px
+                let chat_x = w.saturating_sub(72 + 10);
+                let shelf_x = chat_x.saturating_sub(88);
+                let keep_x = shelf_x.saturating_sub(80);
+                let tab_x = keep_x.saturating_sub(96);
+                if x >= chat_x && x <= w.saturating_sub(8) {
+                    self.toggle_chat(s);
+                } else if x >= shelf_x && x < chat_x {
+                    self.open_shelf();
+                } else if x >= keep_x && x < shelf_x {
+                    self.keep_live(s, back);
+                } else if ws_live && x >= tab_x && x < keep_x {
+                    self.toggle_focus(!self.focus_right);
+                } else {
+                    self.chat.focused = false;
+                    self.days_focused = false;
+                    if self.web.active {
+                        self.web.focus = WebFocus::Prompt;
+                    }
+                }
+            }
+            return;
+        }
+
+        let stage_w = self.stage_width(s);
+
+        // 1b. Right-hand AI conversation dock click -> focus dock scroll (or click [F4] header to hide)
+        if self.chat.open && x >= stage_w + 2 && y >= STAGE_TOP && y < s.height.saturating_sub(36) {
+            if y < STAGE_TOP + DOCK_HDR_H && x >= w.saturating_sub(48) {
+                self.toggle_chat(s);
+            } else {
+                self.chat.focused = true;
+                self.days_focused = false;
+            }
+            return;
+        }
+        self.chat.focused = false;
+
+        // 2. Shelf row click -> select and open immediately
+        if self.shelf_mode {
+            if x >= 24 && x < stage_w.saturating_sub(24) && y >= STAGE_TOP + 49 {
+                let row = (y - (STAGE_TOP + 49)) / 24;
+                if row < self.shelf_count {
+                    self.shelf_sel = row;
+                    self.load_selected_shelf(s, back, font);
+                }
+            }
+            return;
+        }
+
+        // 3. Live pixel browser bar & link clicks
+        if self.web.active {
+            if y >= STAGE_TOP && y < STAGE_TOP + BROWSER_BAR_H {
+                match self.web.bar_action(0, stage_w, x) {
+                    Some(BarAction::Back) => {
+                        if self.web.can_back() {
+                            self.web.trail_pos -= 1;
+                            let u = self.web.trail[self.web.trail_pos];
+                            self.web.focus = WebFocus::Page;
+                            self.web_cross(u.as_str(), false, s, back, font);
+                        }
+                    }
+                    Some(BarAction::Forward) => {
+                        if self.web.can_forward() {
+                            self.web.trail_pos += 1;
+                            let u = self.web.trail[self.web.trail_pos];
+                            self.web.focus = WebFocus::Page;
+                            self.web_cross(u.as_str(), false, s, back, font);
+                        }
+                    }
+                    Some(BarAction::Reload) => {
+                        let u = UrlBuf::from(self.web.current_url());
+                        self.web.focus = WebFocus::Page;
+                        self.web_cross(u.as_str(), false, s, back, font);
+                    }
+                    Some(BarAction::UrlBox) => {
+                        self.web.focus = WebFocus::UrlBar;
+                    }
+                    Some(BarAction::Go) => {
+                        let u = self.web.url_input;
+                        self.web.focus = WebFocus::Page;
+                        self.web_cross(u.as_str(), true, s, back, font);
+                    }
+                    None => {}
+                }
+                return;
+            }
+            let page_y = STAGE_TOP + BROWSER_BAR_H + PAGE_PAD_Y;
+            if y >= page_y && y < s.height.saturating_sub(36) {
+                let visible_rows = self.web_visible_rows(s);
+                if let Some(idx) = WebView::hit_link(self.doc, self.web.scroll, PAGE_PAD_X, page_y, x, y, visible_rows) {
+                    let target = self.doc.links[idx];
+                    self.web.focus = WebFocus::Page;
+                    self.web_cross(target.as_str(), true, s, back, font);
+                } else {
+                    self.web.focus = WebFocus::Page;
+                }
+                return;
+            }
+        }
+
+        // 3b. Live Days stage click -> focus calendar and hit-test returning controls
+        if let Some(mut st) = self.days {
+            if y >= STAGE_TOP && y < s.height.saturating_sub(36) && x < stage_w {
+                self.days_focused = true;
+                let ctrls = StageControls::for_stage(
+                    0,
+                    STAGE_TOP,
+                    stage_w,
+                    s.height.saturating_sub(STAGE_TOP + 36),
+                    st.spec.has_returning,
+                );
+                if let Some(hit) = ctrls.hit(x, y) {
+                    let act = match hit {
+                        ControlHit::Today => {
+                            st.return_today();
+                            "click-today"
+                        }
+                        ControlHit::Prev => {
+                            st.step_prev();
+                            "click-prev"
+                        }
+                        ControlHit::Next => {
+                            st.step_next();
+                            "click-next"
+                        }
+                    };
+                    self.days = Some(st);
+                    self.witness_days(act);
+                }
+                return;
+            }
+        }
+
+        // 4. Composed M3 workspace pane click -> switch focus directly to clicked half
+        if self.is_live_workspace() && y >= STAGE_TOP && y < s.height.saturating_sub(36) {
+            self.toggle_focus(x >= stage_w / 2);
+        }
+    }
+
+    fn handle_submit(&mut self, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
+        let mut cmd = SmallText::<160>::new();
+        cmd.set(self.prompt.as_str().trim());
+        self.prompt.clear();
+        let text = cmd.as_str();
+        if text.is_empty() {
+            return;
+        }
+        if let Some(rest) = text.strip_prefix("/ai ") {
+            let rest = rest.trim();
+            if http::parse_ai_endpoint(rest).is_some() {
+                self.ai_addr.set(rest);
+                if self.disk_usable() {
+                    if let Some(ref mut d) = self.disk {
+                        let b = rest.as_bytes();
+                        if store::put_stream(d, "ai.cfg", b.len() as u64, FLAG_CONFIG, |sink| sink.write(b)).is_ok() {
+                            self.disk_health = DiskHealth::Ready;
+                        }
+                    }
+                }
+                self.banner.clear();
+                let _ = write!(self.banner, "ai endpoint set to {}", rest);
+                if self.witness {
+                    let mut line = SmallText::<160>::new();
+                    let _ = write!(line, "mother: ai endpoint {}\r\n", rest);
+                    hands::send(line.as_str());
+                }
+            } else {
+                self.banner.set("invalid /ai address (use /ai host:port)");
+            }
+            return;
+        }
+        if text.eq_ignore_ascii_case("/keep") {
+            self.keep_live(s, back);
+            return;
+        }
+        if text.eq_ignore_ascii_case("/shelf") {
+            self.open_shelf();
+            return;
+        }
+        if text.eq_ignore_ascii_case("/toss") {
+            self.toss_live();
+            return;
+        }
+        if text.eq_ignore_ascii_case("/clear") {
+            self.chat.clear();
+            self.banner.set("ai conversation cleared");
+            return;
+        }
+        if let Some(rest) = text.strip_prefix("/del ") {
+            self.delete_named(rest.trim());
+            return;
+        }
+        if let Some(rest) = text.strip_prefix("/pair ") {
+            let mut parts = rest.split_whitespace();
+            let (Some(left), Some(right)) = (parts.next(), parts.next()) else {
+                self.banner.set("usage: /pair <left_field> <right_field>");
+                return;
+            };
+            let mut ws = SmallText::<512>::new();
+            let _ = write!(
+                ws,
+                "field: {}_{}\n\nthere:   the left half\nthat:    the field {}\nresult:  the left pane\n\nthere:   the right half\nthat:    the field {}\nresult:  the right pane\n",
+                left, right, left, right
+            );
+            let bytes = ws.as_str().as_bytes();
+            self.live_buf[..bytes.len()].copy_from_slice(bytes);
+            self.live_len = bytes.len();
+            self.live_kept = false;
+            self.live_saved_name.clear();
+            self.shelf_mode = false;
+            self.banner.clear();
+            let _ = write!(self.banner, "paired {} + {} in RAM — Tab focus, F2 keep, Esc toss", left, right);
+            self.settle_and_witness(s, back, font);
+            return;
+        }
+        if text.eq_ignore_ascii_case("/web") || text.starts_with("/web ") {
+            let start = text.strip_prefix("/web").unwrap_or("").trim();
+            let url = if start.is_empty() { "http://example.com" } else { start };
+            let mut bf = SmallText::<2048>::new();
+            let _ = write!(
+                bf,
+                "field: browser\n\n\
+there:   above the page, at the left\n\
+that:    hand-holds stepping back and forward through visited pages, and reloading [crossing]\n\
+result:  [trail] — where you have been stays one touch away\n\n\
+there:   above the page, beside [trail]\n\
+that:    an address bar open to the hand, starting at {}\n\
+result:  [address] — the place being asked for\n\n\
+there:   the border — the network door\n\
+that:    an HTTP crossing for [address], carrying back status, final address, content type, and document\n\
+result:  [crossing] — what actually crossed the wire, or why the door stayed closed\n\n\
+there:   outside — the remote host at [address]\n\
+that:    the server answering beyond our machine\n\
+result:  the remote — witnessed from our side of the border, never held\n\n\
+there:   the wide remain of the workspace\n\
+that:    the document of [crossing], laid out as headings, paragraphs, lists, and links, scrollable\n\
+result:  [page] — readable text flowing to the window's width\n\n\
+there:   each link inside [page]\n\
+that:    open to the hand — a tap names its target as [address]\n\
+result:  [follow] — moving across the web by changing the held address\n\n\
+there:   beneath [page]\n\
+that:    an honest report of [crossing] and every page feature this substrate cannot yet hold\n\
+result:  [confession] — broken borders, scripts, styles, and media named plainly\n",
+                url
+            );
+            let bytes = bf.as_str().as_bytes();
+            self.live_buf[..bytes.len()].copy_from_slice(bytes);
+            self.live_len = bytes.len();
+            self.live_kept = false;
+            self.live_saved_name.clear();
+            self.shelf_mode = false;
+            self.settle_and_witness(s, back, font);
+            return;
+        }
+        self.ask_ai(text, s, back, font);
+    }
+
+    fn draw(&self, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
+        let Some(mut surface) = Surface::new(back, s.width, s.height, s.shift) else {
+            return;
+        };
+        let black = surface.rgb(0, 0, 0);
+        let bar_bg = surface.rgb(20, 22, 30);
+        let bar_line = surface.rgb(58, 64, 82);
+        let status_bg = surface.rgb(12, 14, 20);
+        let white = surface.rgb(245, 245, 250);
+        let soft = surface.rgb(170, 176, 192);
+        let dim = surface.rgb(115, 122, 138);
+        let accent = surface.rgb(232, 180, 74); // gold
+        let teal = surface.rgb(79, 209, 197);
+        let sel_bg = surface.rgb(38, 44, 62);
+
+        surface.fill(black);
+
+        // 1. Top mother bar (34 px)
+        surface.rect(0, 0, s.width, BAR_H, bar_bg);
+        surface.rect(0, BAR_H - 1, s.width, 1, bar_line);
+        let prompt_focused = !self.chat.focused && (!self.web.active || self.web.focus == WebFocus::Prompt);
+        let mut pdisplay = SmallText::<180>::new();
+        if prompt_focused {
+            let _ = write!(pdisplay, "ask> {}_", self.prompt.as_str());
+        } else {
+            let _ = write!(pdisplay, "ask> {}", self.prompt.as_str());
+        }
+        let ws_live = self.is_live_workspace();
+        let hints = if self.shelf_mode {
+            "[Enter] [Del] [Esc]"
+        } else if ws_live {
+            "[Tab Focus] [F2 Keep] [F3 Shelf] [F4 Chat]"
+        } else {
+            "[F2 Keep] [F3 Shelf] [F4 Chat]"
+        };
+        let hints_w = hints.len() * 8 + 18;
+        surface.text(
+            10,
+            9,
+            pdisplay.as_str(),
+            if prompt_focused { white } else { soft },
+            s.width.saturating_sub(hints_w + 14),
+            font,
+        );
+        surface.text(s.width.saturating_sub(hints.len() * 8 + 10), 9, hints, dim, hints.len() * 8 + 4, font);
+
+        // 2. Status banner (22 px)
+        surface.rect(0, BAR_H, s.width, STATUS_H, status_bg);
+        if !self.banner.is_empty() {
+            surface.text(10, BAR_H + 3, self.banner.as_str(), accent, s.width - 20, font);
+        } else {
+            let mut info = SmallText::<160>::new();
+            let _ = write!(info, "ai: {}  ·  ", self.ai_addr.as_str());
+            match self.net.as_ref().map(|n| n.lease) {
+                Some(Lease::Held { address, .. }) => {
+                    let _ = write!(info, "lan {}", address.address());
+                }
+                Some(Lease::Asking) => {
+                    let _ = info.write_str("lan dhcp...");
+                }
+                _ => {
+                    let _ = info.write_str("no lan");
+                }
+            }
+            let _ = write!(info, "  ·  shelf: {} field(s)", self.shelf_count);
+            surface.text(10, BAR_H + 3, info.as_str(), dim, s.width - 20, font);
+        }
+
+        // 3. Bottom honesty strip
+        let mut strip_text = SmallText::<1200>::new();
+        let all_held;
+        if self.live_len > 0 && !self.shelf_mode {
+            let m = Machine { disk: self.disk_usable(), ..self.machine };
+            let mut f = field::read(self.live_str(), m);
+            if self.days_date_err {
+                f.refuse_days_date("the clock chip did not offer a valid calendar date");
+            }
+            let _ = field::strip(&f, m, false, &mut strip_text);
+            if f.holds_workspace() {
+                let _ = write!(
+                    strip_text,
+                    "  ·  focus: {} (Tab)",
+                    if self.focus_right { "right half" } else { "left half" }
+                );
+                if !self.child_left.err.is_empty() {
+                    let _ = write!(strip_text, "  ·  left: {}", self.child_left.err.as_str());
+                }
+                if !self.child_right.err.is_empty() {
+                    let _ = write!(strip_text, "  ·  right: {}", self.child_right.err.as_str());
+                }
+            }
+            if self.web.active {
+                self.web.confess_strip(self.doc, &mut strip_text);
+            }
+            let _ = strip_text.write_str(if self.live_kept {
+                "  ·  kept on ide0"
+            } else {
+                "  ·  ephemeral in RAM (F2 keep, Esc toss)"
+            });
+            all_held = f.held() == f.holdable()
+                && f.holdable() > 0
+                && self.child_left.err.is_empty()
+                && self.child_right.err.is_empty();
+        } else {
+            let _ = strip_text.write_str(self.mother_strip.as_str());
+            all_held = true;
+        }
+        let strip_fg = if all_held { soft } else { dim };
+        let strip_top = surface.strip(strip_text.as_str(), strip_fg, status_bg, 6, font);
+        surface.rect(0, strip_top.saturating_sub(1), s.width, 1, bar_line);
+
+        // 4. Live stage (x = 0 .. stage_w, y = STAGE_TOP .. strip_top)
+        let stage_w = self.stage_width(s);
+        let stage_h = strip_top.saturating_sub(STAGE_TOP);
+        if self.shelf_mode {
+            surface.text(32, STAGE_TOP + 20, "TRIOSTOR SHELF ON IDE0", accent, stage_w.saturating_sub(64), font);
+            if self.shelf_count == 0 {
+                surface.text(
+                    32,
+                    STAGE_TOP + 54,
+                    "No saved fields on disk yet. Type a prompt above and press F2 to keep it.",
+                    soft,
+                    stage_w.saturating_sub(64),
+                    font,
+                );
+            } else {
+                let max_rows = (stage_h.saturating_sub(70) / 24).min(self.shelf_count);
+                for i in 0..max_rows {
+                    let y = STAGE_TOP + 52 + i * 24;
+                    if i == self.shelf_sel {
+                        surface.rect(24, y - 3, stage_w.saturating_sub(48), 22, sel_bg);
+                    }
+                    let e = &self.shelf[i];
+                    let mut row = SmallText::<100>::new();
+                    let _ = write!(
+                        row,
+                        "{} {:<26}  {:>6} B   LBA {:<5}  CRC {:#010X}",
+                        if i == self.shelf_sel { ">" } else { " " },
+                        e.name_str(),
+                        e.byte_len,
+                        e.start_lba,
+                        e.crc32
+                    );
+                    surface.text(32, y, row.as_str(), if i == self.shelf_sel { white } else { soft }, stage_w.saturating_sub(64), font);
+                }
+            }
+        } else if self.live_len > 0 {
+            let m = Machine { disk: self.disk_usable(), ..self.machine };
+            let f = field::read(self.live_str(), m);
+            if f.holds_workspace() {
+                let pane_y = STAGE_TOP + 6;
+                let pane_h = stage_h.saturating_sub(12);
+                let mid = stage_w / 2;
+                let lx = 8usize;
+                let lw = mid.saturating_sub(14);
+                let rx = mid + 6;
+                let rw = stage_w.saturating_sub(rx + 8);
+                surface.rect(mid.saturating_sub(1), pane_y, 2, pane_h, bar_line);
+
+                for (is_left, px, pw, slot) in [
+                    (true, lx, lw, &self.child_left),
+                    (false, rx, rw, &self.child_right),
+                ] {
+                    let focused = (is_left && !self.focus_right) || (!is_left && self.focus_right);
+                    let border = if focused { accent } else { bar_line };
+                    // Outer pane border
+                    surface.rect(px, pane_y, pw, if focused { 2 } else { 1 }, border);
+                    surface.rect(px, pane_y + pane_h.saturating_sub(1), pw, 1, border);
+                    surface.rect(px, pane_y, 1, pane_h, border);
+                    surface.rect(px + pw.saturating_sub(1), pane_y, 1, pane_h, border);
+
+                    // Pane header bar (22 px)
+                    let hdr_h = 22usize;
+                    surface.rect(px + 1, pane_y + if focused { 2 } else { 1 }, pw.saturating_sub(2), hdr_h, bar_bg);
+                    let mut hdr = SmallText::<64>::new();
+                    let side_tag = if is_left { "LEFT" } else { "RIGHT" };
+                    let cname = if slot.asked.is_empty() { "empty" } else { slot.asked.as_str() };
+                    let _ = write!(
+                        hdr,
+                        "{}: {}{}",
+                        side_tag,
+                        cname,
+                        if focused { " [FOCUS]" } else { "" }
+                    );
+                    surface.text(
+                        px + 8,
+                        pane_y + 5,
+                        hdr.as_str(),
+                        if focused { accent } else { soft },
+                        pw.saturating_sub(16),
+                        font,
+                    );
+
+                    let body_y = pane_y + hdr_h + 2;
+                    let body_h = pane_h.saturating_sub(hdr_h + 4);
+                    if slot.len > 0 {
+                        let cf = field::read(slot.as_str(), m);
+                        paint_field_in_rect(
+                            &mut surface,
+                            &cf,
+                            px + 2,
+                            body_y,
+                            pw.saturating_sub(4),
+                            body_h,
+                            self.last_clock,
+                            self.awake,
+                            white,
+                            teal,
+                            accent,
+                            font,
+                            true,
+                        );
+                    } else if !slot.err.is_empty() {
+                        surface.text(
+                            px + 14,
+                            body_y + body_h / 2 - 8,
+                            slot.err.as_str(),
+                            accent,
+                            pw.saturating_sub(28),
+                            font,
+                        );
+                    } else {
+                        surface.text(
+                            px + 14,
+                            body_y + body_h / 2 - 8,
+                            "empty half",
+                            dim,
+                            pw.saturating_sub(28),
+                            font,
+                        );
+                    }
+                }
+            } else if let Some(st) = self.days {
+                days::paint(&st, &mut surface, 0, STAGE_TOP, stage_w, stage_h, font, self.days_focused);
+            } else if self.web.active {
+                self.web.paint(&mut surface, self.doc, 0, STAGE_TOP, stage_w, stage_h, font);
+            } else {
+                paint_field_in_rect(
+                    &mut surface,
+                    &f,
+                    0,
+                    STAGE_TOP,
+                    stage_w,
+                    stage_h,
+                    self.last_clock,
+                    self.awake,
+                    white,
+                    teal,
+                    accent,
+                    font,
+                    false,
+                );
+            }
+        } else {
+            // Welcome / Mother inventory stage
+            let y0 = STAGE_TOP + 70;
+            let tx = if self.chat.open { 24 } else { 64 };
+            let tw = stage_w.saturating_sub(tx * 2);
+            surface.text(tx, y0, "TRIO BARE-METAL MOTHER", accent, tw, font);
+            surface.text(tx, y0 + 28, "Zero OS. Zero heap. Fields live in RAM until kept.", soft, tw, font);
+
+            let mut inv = SmallText::<120>::new();
+            let _ = write!(inv, "Screen:  {} x {} x 32 VBE (BIOS font)", s.width, s.height);
+            surface.text(tx, y0 + 76, inv.as_str(), white, tw, font);
+
+            inv.clear();
+            match &self.disk {
+                Some(d) => {
+                    let _ = write!(inv, "Disk:    ide0 {} ({} MiB) — {} field(s)", d.model(), d.sectors / 2048, self.shelf_count);
+                }
+                None => {
+                    let _ = inv.write_str("Disk:    none on ide0 (RAM-only mode)");
+                }
+            }
+            surface.text(tx, y0 + 102, inv.as_str(), white, tw, font);
+
+            inv.clear();
+            let _ = write!(inv, "AI wire: {}", self.ai_addr.as_str());
+            surface.text(tx, y0 + 128, inv.as_str(), teal, tw, font);
+
+            surface.text(tx, y0 + 184, "Type a request or question above and press Enter.", soft, tw, font);
+            surface.text(tx, y0 + 208, "F2 Keep · F3 Shelf · F4 Chat · /web url · /pair a b", dim, tw, font);
+        }
+
+        // 5. Optional right-hand AI conversation dock (F4 toggle)
+        if self.chat.open {
+            surface.rect(stage_w, STAGE_TOP, 2, stage_h, bar_line);
+            self.chat.paint(&mut surface, stage_w + 2, STAGE_TOP, DOCK_W, stage_h, font);
+        }
+
+        if self.pointer_active {
+            pointer::paint_cursor(&mut surface, self.pointer.x, self.pointer.y);
+        }
+        hands::present(s, surface.pixels());
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_field_in_rect(
+    surface: &mut Surface<'_>,
+    f: &field::Field<'_>,
+    rx: usize,
+    ry: usize,
+    rw: usize,
+    rh: usize,
+    last_clock: Option<Time>,
+    awake: u32,
+    white: u32,
+    teal: u32,
+    accent: u32,
+    font: &[u8; 4096],
+    is_half: bool,
+) {
+    let has_shapes = f.intentions().iter().any(|i| i.held() && matches!(i.noun, Some(Noun::Shape(_))));
+    let face = f.holds(|n| matches!(n, Noun::Face { .. }));
+    let timer = f.holds(|n| n == Noun::Timer).is_some();
+
+    if has_shapes {
+        let (ox, oy, side) = pixels::canvas_box_in(rx, ry, rw, rh);
+        surface.paint_field(f, ox, oy, side);
+    } else if face.is_some() || timer {
+        let seconds = matches!(face, Some(Noun::Face { seconds: true }));
+        let cx = rx + rw / 2;
+        let cy = ry + rh / 2;
+        if let Some(t) = last_clock {
+            if face.is_some() {
+                let mut clk = SmallText::<16>::new();
+                let _ = if seconds {
+                    write!(clk, "{:02}:{:02}:{:02}", t.h, t.m, t.s)
+                } else {
+                    write!(clk, "{:02}:{:02}", t.h, t.m)
+                };
+                let y_face = if timer && matches!(f.place_of(|n| n == Noun::Timer), Place::Under(_)) {
+                    cy.saturating_sub(28)
+                } else {
+                    cy
+                };
+                let scale = if is_half { 10 } else { 14 };
+                surface.big_digits(cx, y_face, clk.as_str(), scale, white);
+            }
+            if timer {
+                let mut up = SmallText::<32>::new();
+                let (h, mm, ss) = (awake / 3600, awake / 60 % 60, awake % 60);
+                let _ = if h > 0 {
+                    write!(up, "{}:{:02}:{:02} awake", h, mm, ss)
+                } else {
+                    write!(up, "{}:{:02} awake", mm, ss)
+                };
+                let x = rx + rw.saturating_sub(up.as_str().len() * 8) / 2;
+                surface.text(x, cy + 40, up.as_str(), teal, rw, font);
+            }
+        }
+    } else {
+        let mut msg = SmallText::<120>::new();
+        let name = if f.name.is_empty() { "unnamed field" } else { f.name };
+        let _ = write!(
+            msg,
+            "field \"{}\" settled with {} of {} held",
+            name,
+            f.held(),
+            f.holdable()
+        );
+        surface.text(rx + 14, ry + rh / 2 - 8, msg.as_str(), accent, rw.saturating_sub(28), font);
+    }
+}
+
+pub fn run(
+    mother_field: &field::Field<'_>,
+    machine: Machine,
+    s: &Screen,
+    default_ai: &str,
+    mut net: Option<Net<'_>>,
+    mut disk: Option<Disk>,
+    doc: &mut Doc,
+    web_reply: &mut [u8],
+    witness: bool,
+) -> ! {
+    let disk_health = match disk.as_mut() {
+        None => DiskHealth::None("no drive on primary IDE master (ide0)"),
+        Some(d) => match store::probe(d) {
+            Ok(OpenState::Blank) => DiskHealth::Blank,
+            Ok(OpenState::Existing(_)) => DiskHealth::Ready,
+            Err(e) => DiskHealth::Foreign(e.reason()),
+        },
+    };
+
+    let mut mother_strip = SmallText::<512>::new();
+    let _ = field::strip(mother_field, machine, witness, &mut mother_strip);
+
+    let mut ai_addr = SmallText::<96>::new();
+    ai_addr.set(default_ai);
+
+    // Poll network briefly on boot so DHCP lease prints right away when fast.
+    if let Some(ref mut n) = net {
+        for _ in 0..40 {
+            if let Some(lease) = n.poll() {
+                if witness {
+                    let mut line = SmallText::<160>::new();
+                    let _ = write!(line, "wire: {}\r\n", lease);
+                    hands::send(line.as_str());
+                }
+            }
+            core::hint::spin_loop();
+        }
+    }
+
+    let mut state = State {
+        machine,
+        witness,
+        net,
+        disk,
+        disk_health,
+        ai_addr,
+        prompt: SmallText::new(),
+        banner: SmallText::new(),
+        live_buf: [0; MAX_FIELD_BYTES],
+        live_len: 0,
+        live_kept: false,
+        live_saved_name: SmallText::new(),
+        child_left: ChildSlot::empty(),
+        child_right: ChildSlot::empty(),
+        focus_right: false,
+        web: WebView::new(),
+        doc,
+        web_reply,
+        web_body: (0, 0),
+        web_kind: Kind::Html,
+        web_latin1: false,
+        web_base: UrlBuf::empty(),
+        days: None,
+        days_focused: false,
+        days_date_err: false,
+        chat: ChatLog::new(),
+        pointer: Pointer::new(s.width, s.height),
+        pointer_active: machine.pointer,
+        shelf_mode: false,
+        shelf: [Entry::EMPTY; MAX_ENTRIES],
+        shelf_count: 0,
+        shelf_sel: 0,
+        awake: 0,
+        last_clock: hands::clock(),
+        mother_strip,
+        req_buf: [0; 6144],
+        reply_buf: [0; MAX_REPLY_BYTES],
+        _screen_marker: core::marker::PhantomData,
+    };
+
+    state.refresh_shelf();
+    state.load_ai_cfg();
+
+    if witness {
+        let mut line = SmallText::<512>::new();
+        let _ = write!(
+            line,
+            "\r\ntrio-metal: mother: {}\r\nscreen: {} x {}, 32 bits, at {:#010X}, switched on by the BIOS (VBE)\r\nmother: ready (ai {}, shelf {} fields)\r\n",
+            state.mother_strip.as_str(),
+            s.width,
+            s.height,
+            s.base,
+            state.ai_addr.as_str(),
+            state.shelf_count
+        );
+        hands::send(line.as_str());
+    }
+
+    let font = hands::font(s);
+    let Some(back) = hands::back() else {
+        if witness {
+            hands::send("screen: no room to make a picture\r\n");
+        }
+        loop {
+            core::hint::spin_loop();
+        }
+    };
+
+    state.draw(s, back, font);
+
+    let mut kbd = Keyboard::new();
+    let mut dirty = false;
+
+    loop {
+        if let Some(ref mut n) = state.net {
+            if let Some(lease) = n.poll() {
+                if state.witness {
+                    let mut line = SmallText::<160>::new();
+                    let _ = write!(line, "wire: {}\r\n", lease);
+                    hands::send(line.as_str());
+                }
+                dirty = true;
+            }
+        }
+
+        if let Some(t) = hands::clock() {
+            if Some(t) != state.last_clock {
+                if let Some(l) = state.last_clock {
+                    state.awake += (t.seconds_of_day() + 86_400 - l.seconds_of_day()) % 86_400;
+                }
+                state.last_clock = Some(t);
+                if state.live_len > 0 && !state.shelf_mode {
+                    let f = field::read(state.live_str(), state.machine);
+                    let mut needs_tick = f.holds(|n| matches!(n, Noun::Face { .. } | Noun::Timer)).is_some();
+                    if !needs_tick && state.child_left.len > 0 {
+                        let cf = field::read(state.child_left.as_str(), state.machine);
+                        needs_tick = cf.holds(|n| matches!(n, Noun::Face { .. } | Noun::Timer)).is_some();
+                    }
+                    if !needs_tick && state.child_right.len > 0 {
+                        let cf = field::read(state.child_right.as_str(), state.machine);
+                        needs_tick = cf.holds(|n| matches!(n, Noun::Face { .. } | Noun::Timer)).is_some();
+                    }
+                    if needs_tick {
+                        dirty = true;
+                    }
+                }
+            }
+        }
+
+        while let Some(mb) = hands::poll_mouse_byte() {
+            if let Some(ev) = state.pointer.feed(mb) {
+                if ev.moved {
+                    dirty = true;
+                }
+                if ev.left_pressed {
+                    state.handle_click(ev.x, ev.y, s, back, font);
+                    dirty = true;
+                }
+            }
+        }
+
+        while let Some(sc) = hands::poll_scancode() {
+            let Some(k) = kbd.feed(sc) else { continue };
+            if state.shelf_mode {
+                match k {
+                    Key::Up => {
+                        state.shelf_sel = state.shelf_sel.saturating_sub(1);
+                        dirty = true;
+                    }
+                    Key::Down => {
+                        if state.shelf_sel + 1 < state.shelf_count {
+                            state.shelf_sel += 1;
+                            dirty = true;
+                        }
+                    }
+                    Key::Enter => {
+                        state.load_selected_shelf(s, back, font);
+                        dirty = true;
+                    }
+                    Key::Delete => {
+                        if state.shelf_sel < state.shelf_count {
+                            let mut nm = SmallText::<32>::new();
+                            nm.set(state.shelf[state.shelf_sel].name_str());
+                            state.delete_named(nm.as_str());
+                            dirty = true;
+                        }
+                    }
+                    Key::Escape | Key::F3 => {
+                        state.shelf_mode = false;
+                        dirty = true;
+                    }
+                    _ => {}
+                }
+            } else if state.web.active && state.web.focus == WebFocus::UrlBar {
+                match k {
+                    Key::Char(b) => {
+                        state.web.url_input.push(b);
+                        dirty = true;
+                    }
+                    Key::Backspace => {
+                        state.web.url_input.pop();
+                        dirty = true;
+                    }
+                    Key::Enter => {
+                        let u = state.web.url_input;
+                        state.web.focus = WebFocus::Page;
+                        state.web_cross(u.as_str(), true, s, back, font);
+                        dirty = true;
+                    }
+                    Key::Escape => {
+                        state.web.focus = WebFocus::Page;
+                        dirty = true;
+                    }
+                    Key::F2 => {
+                        state.keep_live(s, back);
+                        dirty = true;
+                    }
+                    Key::F3 => {
+                        state.open_shelf();
+                        dirty = true;
+                    }
+                    Key::F4 => {
+                        state.toggle_chat(s);
+                        dirty = true;
+                    }
+                    _ => {}
+                }
+            } else if state.chat.open && state.chat.focused {
+                let vis_rows = s.height.saturating_sub(STAGE_TOP + DOCK_HDR_H + 56) / GLYPH_H;
+                let total = state.chat.visual_line_count((DOCK_W.saturating_sub(20)) / 8);
+                let max_scroll = total.saturating_sub(vis_rows);
+                match k {
+                    Key::Up => {
+                        state.chat.scroll_up(1, max_scroll);
+                        dirty = true;
+                    }
+                    Key::Down => {
+                        state.chat.scroll_down(1);
+                        dirty = true;
+                    }
+                    Key::PageUp => {
+                        state.chat.scroll_up(vis_rows.saturating_sub(2).max(1), max_scroll);
+                        dirty = true;
+                    }
+                    Key::PageDown => {
+                        state.chat.scroll_down(vis_rows.saturating_sub(2).max(1));
+                        dirty = true;
+                    }
+                    Key::F4 => {
+                        state.toggle_chat(s);
+                        dirty = true;
+                    }
+                    Key::F2 => {
+                        state.keep_live(s, back);
+                        dirty = true;
+                    }
+                    Key::F3 => {
+                        state.open_shelf();
+                        dirty = true;
+                    }
+                    Key::Escape => {
+                        state.chat.focused = false;
+                        dirty = true;
+                    }
+                    Key::Char(b) => {
+                        state.chat.focused = false;
+                        state.prompt.push(b);
+                        dirty = true;
+                    }
+                    Key::Backspace => {
+                        state.chat.focused = false;
+                        state.prompt.pop();
+                        dirty = true;
+                    }
+                    _ => {}
+                }
+            } else if state.web.active && state.web.focus == WebFocus::Page {
+                match k {
+                    Key::CtrlL => {
+                        state.web.focus = WebFocus::UrlBar;
+                        dirty = true;
+                    }
+                    Key::Up => {
+                        let vis = state.web_visible_rows(s);
+                        state.web.scroll_by(-1, state.doc, vis);
+                        dirty = true;
+                    }
+                    Key::Down => {
+                        let vis = state.web_visible_rows(s);
+                        state.web.scroll_by(1, state.doc, vis);
+                        dirty = true;
+                    }
+                    Key::PageUp => {
+                        let vis = state.web_visible_rows(s);
+                        state.web.scroll_by(-(vis.saturating_sub(2) as isize), state.doc, vis);
+                        dirty = true;
+                    }
+                    Key::PageDown => {
+                        let vis = state.web_visible_rows(s);
+                        state.web.scroll_by(vis.saturating_sub(2) as isize, state.doc, vis);
+                        dirty = true;
+                    }
+                    Key::Home => {
+                        state.web.scroll = 0;
+                        dirty = true;
+                    }
+                    Key::Tab => {
+                        if state.doc.link_count > 0 {
+                            state.web.selected_link = (state.web.selected_link + 1) % state.doc.link_count;
+                            let ln = state.doc.link_line[state.web.selected_link] as usize;
+                            let vis = state.web_visible_rows(s);
+                            if ln < state.web.scroll {
+                                state.web.scroll = ln;
+                            } else if ln >= state.web.scroll + vis {
+                                state.web.scroll = ln.saturating_sub(vis.saturating_sub(1));
+                            }
+                            dirty = true;
+                        }
+                    }
+                    Key::BackTab => {
+                        if state.doc.link_count > 0 {
+                            state.web.selected_link = (state.web.selected_link + state.doc.link_count - 1) % state.doc.link_count;
+                            let ln = state.doc.link_line[state.web.selected_link] as usize;
+                            let vis = state.web_visible_rows(s);
+                            if ln < state.web.scroll {
+                                state.web.scroll = ln;
+                            } else if ln >= state.web.scroll + vis {
+                                state.web.scroll = ln.saturating_sub(vis.saturating_sub(1));
+                            }
+                            dirty = true;
+                        }
+                    }
+                    Key::Enter => {
+                        if state.web.selected_link < state.doc.link_count {
+                            let target = state.doc.links[state.web.selected_link];
+                            state.web_cross(target.as_str(), true, s, back, font);
+                            dirty = true;
+                        }
+                    }
+                    Key::AltLeft => {
+                        if state.web.can_back() {
+                            state.web.trail_pos -= 1;
+                            let u = state.web.trail[state.web.trail_pos];
+                            state.web_cross(u.as_str(), false, s, back, font);
+                            dirty = true;
+                        }
+                    }
+                    Key::AltRight => {
+                        if state.web.can_forward() {
+                            state.web.trail_pos += 1;
+                            let u = state.web.trail[state.web.trail_pos];
+                            state.web_cross(u.as_str(), false, s, back, font);
+                            dirty = true;
+                        }
+                    }
+                    Key::F5 => {
+                        let u = UrlBuf::from(state.web.current_url());
+                        state.web_cross(u.as_str(), false, s, back, font);
+                        dirty = true;
+                    }
+                    Key::Char(b) => {
+                        state.web.focus = WebFocus::Prompt;
+                        state.prompt.push(b);
+                        dirty = true;
+                    }
+                    Key::Backspace => {
+                        state.web.focus = WebFocus::Prompt;
+                        state.prompt.pop();
+                        dirty = true;
+                    }
+                    Key::F2 => {
+                        state.keep_live(s, back);
+                        dirty = true;
+                    }
+                    Key::F3 => {
+                        state.open_shelf();
+                        dirty = true;
+                    }
+                    Key::F4 => {
+                        state.toggle_chat(s);
+                        dirty = true;
+                    }
+                    Key::Escape => {
+                        if !state.prompt.is_empty() {
+                            state.prompt.clear();
+                        } else {
+                            state.toss_live();
+                        }
+                        dirty = true;
+                    }
+                    _ => {}
+                }
+            } else if state.days.is_some() && state.days_focused {
+                match k {
+                    Key::Left | Key::PageUp => {
+                        if let Some(ref mut st) = state.days {
+                            if st.step_prev() {
+                                state.witness_days("key-prev");
+                                dirty = true;
+                            }
+                        }
+                    }
+                    Key::Right | Key::PageDown => {
+                        if let Some(ref mut st) = state.days {
+                            if st.step_next() {
+                                state.witness_days("key-next");
+                                dirty = true;
+                            }
+                        }
+                    }
+                    Key::Home => {
+                        if let Some(ref mut st) = state.days {
+                            if st.return_today() {
+                                state.witness_days("key-today");
+                                dirty = true;
+                            }
+                        }
+                    }
+                    Key::Char(b) => {
+                        state.days_focused = false;
+                        state.prompt.push(b);
+                        dirty = true;
+                    }
+                    Key::Backspace => {
+                        state.days_focused = false;
+                        state.prompt.pop();
+                        dirty = true;
+                    }
+                    Key::Enter => {
+                        if !state.prompt.is_empty() {
+                            state.days_focused = false;
+                            state.handle_submit(s, back, font);
+                            dirty = true;
+                        }
+                    }
+                    Key::F2 => {
+                        state.keep_live(s, back);
+                        dirty = true;
+                    }
+                    Key::F3 => {
+                        state.open_shelf();
+                        dirty = true;
+                    }
+                    Key::F4 => {
+                        state.toggle_chat(s);
+                        dirty = true;
+                    }
+                    Key::Escape => {
+                        if !state.prompt.is_empty() {
+                            state.prompt.clear();
+                        } else {
+                            state.toss_live();
+                        }
+                        dirty = true;
+                    }
+                    _ => {}
+                }
+            } else {
+                match k {
+                    Key::F4 => {
+                        state.toggle_chat(s);
+                        dirty = true;
+                    }
+                    Key::CtrlL => {
+                        if state.web.active {
+                            state.web.focus = WebFocus::UrlBar;
+                            dirty = true;
+                        }
+                    }
+                    Key::Char(b) => {
+                        state.prompt.push(b);
+                        dirty = true;
+                    }
+                    Key::Backspace => {
+                        state.prompt.pop();
+                        dirty = true;
+                    }
+                    Key::Enter => {
+                        state.handle_submit(s, back, font);
+                        dirty = true;
+                    }
+                    Key::F2 => {
+                        state.keep_live(s, back);
+                        dirty = true;
+                    }
+                    Key::F3 => {
+                        state.open_shelf();
+                        dirty = true;
+                    }
+                    Key::Tab | Key::BackTab => {
+                        if state.is_live_workspace() {
+                            state.toggle_focus(!state.focus_right);
+                            dirty = true;
+                        }
+                    }
+                    Key::Escape => {
+                        if !state.prompt.is_empty() {
+                            state.prompt.clear();
+                        } else {
+                            state.toss_live();
+                        }
+                        dirty = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        if dirty {
+            state.draw(s, back, font);
+            dirty = false;
+        }
+        core::hint::spin_loop();
+    }
+}

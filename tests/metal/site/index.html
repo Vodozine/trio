@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="is">
+<head>
+<meta charset="utf-8">
+<title>Trio LAN test &mdash; heima</title>
+<style>body { font-family: serif; } .secret { display: none; }</style>
+<link rel="stylesheet" href="/site.css">
+<script>document.title = "SCRIPT_SECRET";</script>
+</head>
+<body>
+<nav><a href="page2.html">Page two</a> | <a href="sub">Into sub (a redirect)</a> | <a href="https://example.com/">Example over HTTPS</a> | <a href="mailto:nobody@example.com">mail</a></nav>
+<h1>Trio crosses the LAN</h1>
+<p>This page crossed a real wire: an Intel e1000, a DHCP lease, DNS, TCP, and HTTP/1.1, with no operating system underneath. Þórður á Eyri, Önundarfjörður &amp; Flateyri.</p>
+<div class="secret" style="display:none">HIDDEN_SECRET must never be shown</div>
+<div hidden>ALSO_HIDDEN_SECRET</div>
+<h2>What this page holds</h2>
+<ul>
+  <li>Headings, paragraphs and lists, flowing to 80 columns.</li>
+  <li>Links you can reach with <b>Tab</b> and follow with <b>Enter</b>.</li>
+  <li>A nested list:
+    <ul><li>one</li><li>two</li></ul>
+  </li>
+</ul>
+<p><img src="logo.png" alt="the Trio logo"> an image, named but not shown.</p>
+<form action="/search"><input type="text" name="q"><input type="submit" value="Search"></form>
+<p>Long text wraps: Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>
+<script src="/app.js"></script>
+</body>
+</html>

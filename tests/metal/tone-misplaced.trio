@@ -1,0 +1,9 @@
+field: tone-misplaced
+
+there:   the image, inside Mother
+that:    one short WAV, 48 kHz, 16-bit, stereo
+result:  [tone] — held in the image
+
+there:   pixels
+that:    [tone], once, from its first sample to its last
+result:  [heard] — wrong place, must be refused

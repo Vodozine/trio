@@ -1,7 +1,9 @@
 """Builds trio-metal and wraps it two ways, into artifacts/metal/:
-  trio-metal.iso  a CD image that starts the BIOS way (El Torito, no emulation); the whole
-                  image is loaded at 0x7C00, so wake.s finds its mark and reads nothing.
+  trio-metal.iso  a CD image that starts the BIOS way (El Torito, no emulation); the low
+                  part is loaded at 0x7C00, wake.s finds its mark and reads the high part.
   trio-metal.img  a raw disk image: the BIOS loads the first sector, wake.s reads the rest.
+The high part (all of Rust) runs at 1 MB; wake.s lifts it there 32 KB at a time, so the
+image is no longer held under the old 0x70000 real-mode ceiling.
 Usage: python make-image.py [field.trio]   (default: tests/metal/clock-and-timer.trio)
 Nothing here touches anything outside this repository's artifacts folder."""
 import os, struct, subprocess, sys
@@ -24,6 +26,23 @@ subprocess.run([str(objcopy), "-O", "binary", str(here / "target/x86_64-unknown-
 image = flat.read_bytes()
 image += b"\0" * (-len(image) % 512)
 assert image[510:512] == b"\x55\xaa" and image[512:516] == b"MTAL", "the image is not laid out as wake.s expects"
+
+# The stamp right after the mark (stamp_pixels in wake.s): 1 when the field stands on the
+# canvas, so wake asks the BIOS for pixels. Every other field boots in text, as before.
+field_text = Path(env.get("TRIO_FIELD", here.parent / "tests" / "metal" / "clock-and-timer.trio")).read_text(encoding="utf-8")
+canvas = any(line.split(":", 1)[1].strip().startswith("the canvas")
+             for line in field_text.splitlines() if line.strip().startswith("there:"))
+assert image[516] == 0, "the stamp byte after the mark is not where wake.s keeps it"
+image = bytearray(image)
+image[516] = 1 if canvas else 0
+# The high part: where it starts in the file and how many 32 KB pieces wake.s reads.
+high_offset, high_chunks = struct.unpack_from("<II", image, 521)
+assert high_offset % 2048 == 0 and high_offset >= 1024, "the high part is not 2048-aligned in the image"
+assert high_chunks > 0, "the image has no high part"
+need = high_offset + high_chunks * 32768
+assert len(image) <= need, "the high part is longer than its stamped pieces"
+image += b"\0" * (need - len(image))   # whole pieces, so no read runs off the end
+image = bytes(image)
 (out / "trio-metal.img").write_bytes(image)
 
 # ---- the CD: ISO 9660 with an El Torito boot catalog ----
@@ -35,6 +54,9 @@ def dirrec(extent, size, ident):
     return r
 
 PVD, BOOTREC, TERM, PATH_L, PATH_M, ROOT, CATALOG, BOOT = 16, 17, 18, 19, 20, 21, 22, 23
+image = bytearray(image)
+struct.pack_into("<I", image, 517, BOOT)   # stamp_cd_lba: where the boot image starts on the CD
+image = bytes(image)
 boot_sectors = (len(image) + S - 1) // S
 total = BOOT + boot_sectors
 iso = bytearray(total * S)
@@ -75,12 +97,12 @@ entry = bytearray(32)
 entry[0] = 0x88                                    # bootable
 entry[1] = 0                                       # no emulation
 entry[2:4] = struct.pack("<H", 0)                  # load at the default, 0x7C0:0
-entry[6:8] = struct.pack("<H", len(image) // 512)  # the whole image, in 512-byte sectors
+entry[6:8] = struct.pack("<H", high_offset // 512)  # the low part only; wake.s reads the high part
 entry[8:12] = struct.pack("<I", BOOT)
 put(CATALOG, bytes(validation) + bytes(entry))
 put(BOOT, image)
 
 (out / "trio-metal.iso").write_bytes(iso)
 field = env.get("TRIO_FIELD", "tests/metal/clock-and-timer.trio")
-print(f"field: {field}")
-print(f"image: {len(image)} bytes, {len(image)//512} sectors; iso: {len(iso)} bytes; out: {out}")
+print(f"field: {field}" + ("  (stands on the canvas: stamped for pixels)" if canvas else ""))
+print(f"image: {len(image)} bytes (low {high_offset} B, high {high_chunks} x 32 KB at 1 MB); iso: {len(iso)} bytes; out: {out}")

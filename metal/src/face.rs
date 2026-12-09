@@ -3,6 +3,7 @@
 //! columns wide so the digits stand square on an 80 x 25 screen.
 
 use crate::hands::{self, COLS, ROWS};
+use crate::pixels::{cp437, CUT};
 
 const GLYPHS: [[u8; 5]; 10] = [
     [0b111, 0b101, 0b101, 0b101, 0b111], // 0
@@ -71,21 +72,11 @@ pub fn strip(text: &str, colour: u8) -> usize {
     for r in top..ROWS {
         hands::clear_row(r, colour);
     }
-    for (i, c) in text.chars().take(rows * COLS).enumerate() {
+    let cells = rows * COLS;
+    // Cut only with a sign: when the strip is longer than the screen, its last cells say so.
+    let keep = if n > cells { cells - CUT.chars().count() } else { n };
+    for (i, c) in text.chars().take(keep).chain(CUT.chars().take(if n > cells { cells } else { 0 })).enumerate() {
         hands::put(i % COLS, top + i / COLS, cp437(c), colour);
     }
     top
-}
-
-/// The screen's character set has no dashes or curly quotes; the nearest it has.
-fn cp437(c: char) -> u8 {
-    match c {
-        ' '..='~' => c as u8,
-        '·' => 0xFA,
-        '—' | '–' => b'-',
-        '“' | '”' => b'"',
-        '‘' | '’' => b'\'',
-        '×' => b'x',
-        _ => b'?',
-    }
 }
