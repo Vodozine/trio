@@ -954,7 +954,7 @@ namespace Trio
                 {
                     unheld.Add(it);
                     string w = cut != null && cut.Prose != null ? cut.Prose.Why(it)
-                             : (browser != null ? browser.Why(it) : "not in " + species.Name + " vocabulary");
+                             : (browser != null ? browser.Why(it) : species is WindowSpecies ? ((WindowSpecies)species).Why(it) : "not in " + species.Name + " vocabulary");
                     if (w != null)
                     {
                         reasons[it] = w;

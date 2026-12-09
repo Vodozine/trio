@@ -73,6 +73,7 @@ namespace Trio
 
         public static ISpecies Read(List<Intention> field, string sourcePath)
         {
+            if (field.Exists(WindowSpec.Claims) || field.Exists(FrameSpec.Claims)) return new WindowSpecies(field);
             if (CutSpecies.IsCut(field)) return new CutSpecies(field, sourcePath);
             if (BrowserSpecies.IsBrowser(field)) return new BrowserSpecies(field);
             foreach (var s in All) if (s.Claims(field)) return s;
@@ -224,6 +225,8 @@ namespace Trio
         public string Strip = ""; public int Unheld;   // the honesty strip, for --check
         public SpeciesForm(List<Intention> field, ISpecies species)
         {
+            var windowSpecies=species as WindowSpecies;
+            if(windowSpecies!=null) windowSpecies.Prepare();
             Text = "Trio — " + FieldParser.NameOf(field);
             try
             {
@@ -269,7 +272,7 @@ namespace Trio
                 foreach (var it in unheld)
                 {
                     string w = cut != null && cut.Prose != null ? cut.Prose.Why(it)
-                             : (browser != null ? browser.Why(it) : null);
+                             : (browser != null ? browser.Why(it) : windowSpecies!=null ? windowSpecies.Why(it) : null);
                     names.Add("“" + it.ShortName() + "”" + (w != null ? " (" + w + ")" : ""));
                     if (w != null && w.StartsWith("no noun begins with")) anyNoNoun = true;
                 }

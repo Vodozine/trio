@@ -1,7 +1,16 @@
 # The harbour — paper map
 
-Status: **paper only.** Nothing here is built. Decided with the user on
-2026-12-08; this page writes those decisions down and drafts the first ship.
+Status: the rules and persistent docking workflow below remain the design.
+Built-in sound is proved, and the first development FFmpeg frame adapter now
+delivers real video pixels over HTTP to Windows and metal. This does not install
+or dock a dependency. Implementation and proof: [frame hands](HARBOUR-FRAME-HANDS.md).
+The design was decided with the user on 2026-12-08.
+
+On 2026-12-09 the user chose native modules built for Trio as the direction
+for a locally held execution environment. This extends the original external-only
+rule 5 below; external HTTP ships remain valid. The native loader/runtime is
+not yet built. Proposed first contract and proof:
+[native environment agreement](HARBOUR-NATIVE-AGREEMENT.md).
 
 ## Why a harbour
 

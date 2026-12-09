@@ -1,0 +1,13 @@
+field: video-editor
+
+there: the canvas, from 2,2 to 24,70
+that: a window titled "Video files", saying "No video reader yet"
+result: [files-window]
+
+there: the canvas, from 26,2 to 98,70
+that: a window titled "Preview", saying "Play / Stop unavailable until video is held"
+result: [preview-window]
+
+there: the canvas, from 2,72 to 98,98
+that: a window titled "Timeline", saying "No clips yet"
+result: [timeline-window]

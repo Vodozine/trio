@@ -1,0 +1,17 @@
+field: video-editor-frame
+
+there: the canvas, from 2,2 to 24,70
+that: a window titled "Video files", saying "File selection next"
+result: [files-window]
+
+there: the canvas, from 26,2 to 98,70
+that: a window titled "Preview", saying ""
+result: [preview-window]
+
+there: the canvas, from 2,72 to 98,98
+that: a window titled "Timeline", saying "Still frame - Play / Stop next"
+result: [timeline-window]
+
+there: inside [preview-window]
+that: a video frame from http://10.0.2.2:8790/frame?clip=sample&at_ms=0
+result: [preview-frame]

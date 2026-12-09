@@ -28,6 +28,8 @@ mod store;
 mod tls;
 mod tls12;
 mod web;
+mod window;
+mod frame;
 #[cfg(native_proof)]
 mod ship;
 #[cfg(native_proof)]
@@ -111,7 +113,7 @@ pub extern "C" fn kmain() -> ! {
     // The wire, disk, and sound card are only asked for when the field asks for them.
     let probe_f = field::read(FIELD, machine);
     let mut wire = Err("this field asks for no network");
-    if probe_f.has_browser() || probe_f.has_mother() {
+    if probe_f.has_browser() || probe_f.has_mother() || probe_f.intentions().iter().any(|i| matches!(i.noun,Some(Noun::Frame {..}))) {
         wire = if hands::calibrate() { hands::wire() } else { Err("no clock to time the wire by") };
         machine.network = wire.is_ok();
     }
@@ -190,7 +192,8 @@ pub extern "C" fn kmain() -> ! {
     }
     let mut f = field::read(FIELD, machine);
 
-    if let (Some(default_ai), Some(Ok(s))) = (f.holds_mother(), &screen) {
+    let frame_boot=f.intentions().iter().any(|i| matches!(i.noun,Some(Noun::Frame {..})));
+    if let (Some(default_ai), Some(Ok(s))) = (f.holds_mother().or(if frame_boot {Some("10.0.2.2:8787")} else {None}), &screen) {
         let mut store = net::Store::new();
         let mut doc = html::Doc::new();
         let mut web_reply = [0u8; 256 * 1024];
@@ -208,7 +211,7 @@ pub extern "C" fn kmain() -> ! {
                 "mouse: no PS/2 AUX pointer\r\n"
             });
         }
-        mother::run(&f, machine, s, default_ai, net, disk.ok(), &mut doc, &mut web_reply, witness);
+        mother::run(&f, machine, s, default_ai, net, disk.ok(), &mut doc, &mut web_reply, witness,if frame_boot {Some(FIELD)} else {None});
     }
 
     if let Some(Ok(s)) = screen {
@@ -400,6 +403,7 @@ fn canvas(
             let strip_top = surface.strip(said.as_str(), ink, ground, 8, font);
             let (ox, oy, side) = pixels::canvas_box(s.width, strip_top);
             surface.paint_field(f, ox, oy, side);
+            window::paint(&mut surface, f, (0, 0, s.width, strip_top), font);
             hands::present(s, surface.pixels());
             if witness {
                 let shapes = f.intentions().iter().filter(|i| i.held() && matches!(i.noun, Some(Noun::Shape(_)))).count();

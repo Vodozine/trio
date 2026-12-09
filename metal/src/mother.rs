@@ -222,6 +222,8 @@ struct State<'n, 's, 'w> {
     doc: &'w mut Doc,
     web_reply: &'w mut [u8],
     web_body: (usize, usize),
+    frame_body: (usize, usize),
+    frame_error: Option<&'static str>,
     web_kind: Kind,
     web_latin1: bool,
     web_base: UrlBuf,
@@ -311,6 +313,8 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
     }
 
     fn web_cross(&mut self, url: &str, push: bool, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
+        self.frame_body=(0,0);
+        self.frame_error=Some("frame receive storage now belongs to a browser crossing");
         self.banner.clear();
         let _ = write!(self.banner, "fetching {}...", url);
         self.draw(s, back, font);
@@ -639,6 +643,10 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             return;
         };
         let cf = field::read(src, m);
+        if cf.intentions().iter().any(|i| matches!(i.noun,Some(Noun::Frame {..}))) {
+            slot.err.set("child frame needs its own receive storage; open it as the live field");
+            return;
+        }
         if cf.has_workspace() || cf.has_mother() {
             slot.err.set("nested composition not held (one level only)");
             if witness {
@@ -703,6 +711,8 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
     }
 
     fn settle_and_witness(&mut self, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
+        self.frame_body=(0,0);
+        self.frame_error=Some("frame has not crossed the border");
         self.child_left.clear();
         self.child_right.clear();
         self.focus_right = false;
@@ -727,6 +737,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         let mut start_url = UrlBuf::empty();
         let mut next_days: Option<DaysState> = None;
         let mut next_date_err = false;
+        let mut frame_url=UrlBuf::empty();
         {
             let defs = field::read(self.definitions.as_str(), m);
             let values = bindings::settle(&defs, self.last_clock.map(|t| [t.h, t.m, t.s]));
@@ -742,14 +753,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                     next_date_err = true;
                 }
             }
-            let mut strip = SmallText::<1024>::new();
-            let _ = field::strip(&f, m, self.witness, &mut strip);
-            if self.witness {
-                let mut line = SmallText::<1200>::new();
-                let name = if f.name.is_empty() { "unnamed" } else { f.name };
-                let _ = write!(line, "mother: settled \"{}\": {}\r\n", name, strip.as_str());
-                hands::send(line.as_str());
-            }
+            if let Some(Noun::Frame {url})=f.holds(|n| matches!(n,Noun::Frame {..})) {frame_url.set(url);}
             if f.holds_workspace() {
                 is_ws = true;
                 if let Some(ln) = f.child_on(true) {
@@ -787,6 +791,52 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             self.web.active = true;
             self.web.focus = WebFocus::Page;
             self.web_cross(start_url.as_str(), true, s, back, font);
+        }
+        if !frame_url.as_str().is_empty() {self.frame_cross(frame_url.as_str());}
+        if self.witness {
+            let defs=field::read(self.definitions.as_str(),m);
+            let values=bindings::settle(&defs,self.last_clock.map(|t| [t.h,t.m,t.s]));
+            let scope=Scope {field:&defs,settled:&values};
+            let mut f=field::read_in(self.live_str(),m,if defs.count>0 {Some(&scope)} else {None});
+            if self.days_date_err {f.refuse_days_date("the clock chip did not offer a valid calendar date");}
+            crate::frame::apply(&mut f,self.frame_error);
+            let mut strip=SmallText::<1024>::new();
+            let _=field::strip(&f,m,self.witness,&mut strip);
+            let mut line=SmallText::<1200>::new();
+            let _=write!(line,"mother: settled \"{}\": {}\r\n",if f.name.is_empty() {"unnamed"} else {f.name},strip.as_str());
+            hands::send(line.as_str());
+        }
+    }
+
+    fn frame_cross(&mut self,url:&str) {
+        // The browser and frame are mutually exclusive in this receive-buffer prototype.
+        self.frame_body=(0,0);
+        self.frame_error=Some("frame ship is unavailable");
+        let result=(|| -> Result<(usize,usize), &'static str> {
+            let u=http::parse(url).map_err(|_| "invalid frame URL")?;
+            if u.https {return Err("frame gangway requires plain HTTP");}
+            let net=self.net.as_mut().ok_or("frame needs a network")?;
+            let start=hands::millis();
+            while net.lease==Lease::Asking && hands::millis().saturating_sub(start)<12_000 {net.poll();core::hint::spin_loop();}
+            let mut req=SmallText::<512>::new();
+            write!(req,"GET {}{} HTTP/1.1\r\nHost: {}:{}\r\nAccept: image/bmp\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",if u.path.starts_with('?') {"/"} else {""},u.path,u.host,u.port).map_err(|_| "frame request exceeds budget")?;
+            let got=net.fetch(u.host,u.port,req.as_str().as_bytes(),self.web_reply).map_err(|e| e.why())?;
+            let body=crate::frame::body(&self.web_reply[..got.len],got.cut)?;
+            let bmp=crate::frame::decode(&self.web_reply[body.0..body.1])?;
+            if self.witness {
+                let mut line=SmallText::<256>::new();
+                let _=write!(line,"frame: received {}x{} BMP, {} bytes, CRC32 {:#010X}, {} ms\r\n",bmp.width,bmp.height,body.1-body.0,crate::png::crc32(bmp.bytes),got.ms);
+                hands::send(line.as_str());
+            }
+            Ok(body)
+        })();
+        match result {
+            Ok(body)=>{self.frame_body=body;self.frame_error=None;self.banner.set("Video frame received over HTTP - still frame only");}
+            Err(reason)=>{
+                self.frame_error=Some(reason);
+                self.banner.clear();let _=write!(self.banner,"Frame border closed: {}",reason);
+                if self.witness {hands::send("frame: refused: ");hands::send(reason);hands::send("\r\n");}
+            }
         }
     }
 
@@ -1091,6 +1141,8 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
     }
 
     fn toss_live(&mut self) {
+        self.frame_body=(0,0);
+        self.frame_error=Some("frame has not crossed the border");
         if self.live_len == 0 {
             return;
         }
@@ -1614,6 +1666,7 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
         if self.live_len > 0 && !self.shelf_mode {
             let m = Machine { disk: self.disk_usable(), ..self.machine };
             let mut f = field::read_in(self.live_str(), m, shared);
+            crate::frame::apply(&mut f,self.frame_error);
             let mut children_held = true;
             if self.days_date_err {
                 f.refuse_days_date("the clock chip did not offer a valid calendar date");
@@ -1703,7 +1756,8 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
             }
         } else if self.live_len > 0 {
             let m = Machine { disk: self.disk_usable(), ..self.machine };
-            let f = field::read_in(self.live_str(), m, shared);
+            let mut f = field::read_in(self.live_str(), m, shared);
+            crate::frame::apply(&mut f,self.frame_error);
             if f.holds_workspace() {
                 let pane_y = STAGE_TOP + 6;
                 let pane_h = stage_h.saturating_sub(12);
@@ -1809,6 +1863,7 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
                     false,
                     shared,
                 );
+                crate::frame::paint(&mut surface,&f,&self.web_reply[self.frame_body.0..self.frame_body.1],(0,STAGE_TOP,stage_w,stage_h),self.frame_error,font);
             }
         } else {
             // Welcome / Mother inventory stage
@@ -1872,6 +1927,7 @@ fn paint_field_in_rect(
     shared: Option<&Scope<'_>>,
 ) {
     let has_bindings = f.intentions().iter().any(|it| matches!(it.noun, Some(Noun::Binding(_))));
+    let has_windows = f.intentions().iter().any(|it| it.held() && matches!(it.noun, Some(Noun::Window(_))));
     let has_shapes = f.intentions().iter().any(|i| i.held() && matches!(i.noun, Some(Noun::Shape(_))));
     let face = f.holds(|n| matches!(n, Noun::Face { .. }));
     let timer = f.holds(|n| n == Noun::Timer).is_some();
@@ -1911,7 +1967,7 @@ fn paint_field_in_rect(
                 surface.text(x, cy + 40, up.as_str(), teal, rw, font);
             }
         }
-    } else if !has_bindings {
+    } else if !has_bindings && !has_windows {
         let mut msg = SmallText::<120>::new();
         let name = if f.name.is_empty() { "unnamed field" } else { f.name };
         let _ = write!(
@@ -1923,6 +1979,7 @@ fn paint_field_in_rect(
         );
         surface.text(rx + 14, ry + rh / 2 - 8, msg.as_str(), accent, rw.saturating_sub(28), font);
     }
+    crate::window::paint(surface, f, (rx, ry, rw, rh), font);
     // Text is projected after existing shapes, so a canvas background cannot erase it.
     if has_bindings {
         let time = last_clock.map(|t| [t.h, t.m, t.s]);
@@ -1956,6 +2013,7 @@ pub fn run(
     doc: &mut Doc,
     web_reply: &mut [u8],
     witness: bool,
+    initial_source: Option<&str>,
 ) -> ! {
     let disk_health = match disk.as_mut() {
         None => DiskHealth::None("no drive on primary IDE master (ide0)"),
@@ -2007,6 +2065,8 @@ pub fn run(
         doc,
         web_reply,
         web_body: (0, 0),
+        frame_body: (0,0),
+        frame_error: Some("frame has not crossed the border"),
         web_kind: Kind::Html,
         web_latin1: false,
         web_base: UrlBuf::empty(),
@@ -2056,6 +2116,13 @@ pub fn run(
         }
     };
 
+    if let Some(source)=initial_source {
+        if source.len()<=MAX_FIELD_BYTES {
+            state.live_buf[..source.len()].copy_from_slice(source.as_bytes());
+            state.live_len=source.len();
+            state.settle_and_witness(s,back,font);
+        } else {state.banner.set("initial frame field exceeds source receive budget");}
+    }
     state.draw(s, back, font);
 
     let mut kbd = Keyboard::new();

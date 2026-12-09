@@ -17,6 +17,8 @@ pub mod sound;
 pub mod store;
 pub mod tls12;
 pub mod web;
+pub mod window;
+pub mod frame;
 pub mod ship;
 
 #[cfg(test)]

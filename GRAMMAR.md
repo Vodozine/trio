@@ -702,3 +702,35 @@ persisted across boots. This extends numeric/text composition only. Parameters,
 independent mutable instances and growing storage remain unimplemented. Existing
 reader and buffer capacities are prototype resource budgets, not language laws.
 Exact installation, semantics and limits: `docs/MOTHER-SHARED-DEFINITIONS.md`.
+
+## Field notes: shared window layout (9 December 2026)
+
+Windows and metal both read `a window titled "Title", saying "Message"` at
+`the canvas, from x1,y1 to x2,y2`. Coordinates are whole percentages 0..100,
+with positive width and height. Quoted titles and messages contain printable
+ASCII; titles must not be empty. Each intention paints a bordered pane with a
+title and a clipped single-line message. Later panes paint over earlier panes.
+Invalid geometry and unread words are refused. No media behavior is implied.
+
+`fields/video-editor.trio` supplies the first editor's three-pane arrangement.
+This first step supplies layout only. The later frame slice below adds real
+video pixels; file selection, timeline state and Play/Stop remain open.
+The same layout field can be loaded into Mother after
+boot. It is not yet a parameterized definition installed in Mother's shared
+numeric/text scope. Details and proof: `docs/VIDEO-EDITOR-FIRST.md`.
+
+## Field notes: real HTTP video frame (9 December 2026)
+
+Both Windows and metal read `a video frame from http://host/frame?clip=sample&at_ms=0`
+at `inside [window-name]`. The target must be one held window. The ship's decoded
+24-bit BMP crosses the existing network border and appears in the pane's body,
+fitted with its aspect ratio preserved. The heavy video codec runs beside Mother.
+Status/type/length/pixel validation must succeed before runtime delivery is held.
+Failures clear old pixels and name the refusal; parsing alone is not delivery.
+
+The current receiver accepts one frame within a 76,800-pixel / 230,454-byte
+resource budget, with an exact-length identity HTTP reply. Redirects, compressed
+HTTP, chunking and concurrent browser/child-frame storage are not implemented.
+The adapter emits at most 320 by 180 pixels. These are implementation budgets.
+This is still-frame delivery, not Play/Stop transport. Full contract and evidence:
+`docs/HARBOUR-FRAME-HANDS.md`; example: `fields/video-editor-frame.trio`.

@@ -93,6 +93,8 @@ pub fn ink(name: &str) -> Option<Rgb> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Noun<'a> {
+    Frame { url: &'a str },
+    Window(crate::window::Window<'a>),
     Binding(crate::bindings::Binding<'a>),
     Face { seconds: bool },
     Timer,
@@ -118,6 +120,8 @@ pub enum Noun<'a> {
 impl<'a> Noun<'a> {
     fn name(self) -> &'static str {
         match self {
+            Noun::Frame { .. } => "video frame",
+            Noun::Window(_) => "window",
             Noun::Binding(_) => "bound value or text",
             Noun::Face { .. } => "face",
             Noun::Timer => "timer",
@@ -169,7 +173,7 @@ impl<'a> Noun<'a> {
     }
 
     pub fn is_picture(self) -> bool {
-        matches!(self, Noun::Store | Noun::Shape(_))
+        matches!(self, Noun::Store | Noun::Shape(_) | Noun::Window(_))
     }
 
     pub fn is_mother(self) -> bool {
@@ -182,6 +186,8 @@ impl<'a> Noun<'a> {
 
     fn place_why(self) -> &'static str {
         match self {
+            Noun::Frame { .. } => "a video frame stands inside [a window]",
+            Noun::Window(_) => "a window needs canvas bounds",
             Noun::Binding(_) => "values stand at the clock or the field itself; text stands at pixels, at x,y, size 1..8",
             Noun::Face { .. } => "the time of day is shown only on pixels, at the middle or under a shown result",
             Noun::Timer => "the seconds awake are shown only on pixels, at the middle or under a shown result",
@@ -239,6 +245,8 @@ pub enum RefWhy {
 
 #[derive(Clone, Copy)]
 pub enum Why<'a> {
+    Frame(&'static str),
+    Window(&'static str),
     Binding(&'static str),
     NoNoun(&'a str),
     Unread(Noun<'a>, &'a str, bool),
@@ -255,6 +263,8 @@ pub enum Why<'a> {
 impl fmt::Display for Why<'_> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match *self {
+            Why::Frame(reason) => write!(f, "video frame: {}", reason),
+            Why::Window(reason) => write!(f, "window: {}", reason),
             Why::Binding(reason) => write!(f, "binding: {}", reason),
             Why::NoNoun(p) => write!(f, "no noun begins with “{}”", p),
             Why::Unread(n, p, twice) => write!(f, "{}: unread — {}{}", n.name(), p, if twice { " (said twice)" } else { "" }),
@@ -538,6 +548,32 @@ fn key<'a>(line: &'a str, k: &str) -> Option<&'a str> {
 
 /// One intention against the known nouns: its head, its pieces, its place, the machine.
 fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
+    if crate::frame::claims(it.that.trim()) {
+        match crate::frame::parse(it.that) {
+            Ok(url) => {
+                let noun=Noun::Frame {url};
+                it.noun=Some(noun);
+                if let Some(target)=bracket_after(it.there.trim(),"inside [") { it.place=Place::Inside(target); }
+                else {it.why=Some(Why::Place(noun));return;}
+                if !m.canvas {it.why=Some(Why::NotOffered(noun,"a pixel canvas"));}
+                else if !m.network {it.why=Some(Why::NotOffered(noun,"a network"));}
+            }
+            Err(reason)=>it.why=Some(Why::Frame(reason)),
+        }
+        return;
+    }
+    if crate::window::claims(it.that) {
+        match crate::window::parse(it.there, it.that) {
+            Ok(w) => {
+                let noun = Noun::Window(w);
+                it.noun = Some(noun);
+                it.place = Place::Canvas;
+                if !m.canvas { it.why = Some(Why::NotOffered(noun, "a pixel canvas")); }
+            }
+            Err(reason) => it.why = Some(Why::Window(reason)),
+        }
+        return;
+    }
     match crate::bindings::parse(it.that.trim()) {
         Ok(Some(b)) => {
             it.noun = Some(Noun::Binding(b));
@@ -626,6 +662,7 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
     }
 
     match noun {
+        Noun::Frame {..} => {},
         Noun::Binding(_) => {}
         Noun::Face { .. } | Noun::Timer => {
             if !m.pixels {
@@ -656,7 +693,7 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
                 it.why = Some(Why::NotOffered(noun, "a disk"));
             }
         }
-        Noun::Shape(_) => {
+        Noun::Shape(_) | Noun::Window(_) => {
             if !m.canvas {
                 it.why = Some(Why::NotOffered(noun, "pixels"));
             }
@@ -992,6 +1029,8 @@ fn days_noun<'a>(p: &[&'a str], it: &mut Intention<'a>) -> Option<Noun<'a>> {
 fn place_for<'a>(noun: Noun<'a>, there: &'a str) -> Option<Place<'a>> {
     let t = there.trim();
     match noun {
+        Noun::Frame {..} => bracket_after(there.trim(),"inside [").map(Place::Inside),
+        Noun::Window(_) => Some(Place::Canvas),
         Noun::Binding(b) => crate::bindings::place(b, there),
         Noun::Face { .. } | Noun::Timer => {
             if same(t, "pixels") || same(t, "pixels, at the middle") {
@@ -1548,6 +1587,7 @@ fn cascade(f: &mut Field<'_>) {
                 continue;
             }
             let (x, expect_kind, is_material) = match (it.place, it.noun) {
+                (Place::Inside(x), Some(Noun::Frame {..})) => (x,5u8,false),
                 (Place::Under(x), _) => (x, 0u8, false),
                 (Place::Beside(x), _) => (x, 1u8, false),
                 (Place::Inside(x), _) => (x, 2u8, false),
@@ -1584,6 +1624,7 @@ fn cascade(f: &mut Field<'_>) {
                     (2, Some(Noun::Page)) => true,
                     (3, Some(Noun::DaysHeading)) => true,
                     (4, Some(Noun::Tone)) => true,
+                    (5, Some(Noun::Window(_))) => true,
                     _ => false,
                 }
             } else {
@@ -1610,6 +1651,14 @@ fn cascade(f: &mut Field<'_>) {
                 });
                 changed = true;
             }
+        }
+    }
+    let frames=f.intentions().iter().filter(|i| !i.outside && matches!(i.noun,Some(Noun::Frame {..}))).count();
+    let incompatible=f.has_browser() || f.has_workspace();
+    for it in &mut f.all[..f.count] {
+        if it.held() && matches!(it.noun,Some(Noun::Frame {..})) {
+            if frames>1 {it.why=Some(Why::Frame("prototype has receive room for one frame at a time"));}
+            else if incompatible {it.why=Some(Why::Frame("frame and browser or child composition need separate receive storage"));}
         }
     }
     // At most one child field on the left half and one on the right half; duplicates refused honestly.
@@ -1775,7 +1824,9 @@ pub fn strip(f: &Field<'_>, m: Machine, witness: bool, out: &mut impl Room) -> f
         && !f.has_sound()
         && f.count > 0
         && f.held() == f.count;
-    if has_bindings {
+    if f.intentions().iter().any(|i| matches!(i.noun,Some(Noun::Frame {..}))) {
+        write!(out,"  ·  frame delivery uses pixels and the plain HTTP network border; no video codec runs here")?;
+    } else if has_bindings {
         write!(out, "  ·  bounded values and text bindings; results name definitions, arbitrary result prose is not checked")?;
     } else if clock_only {
         write!(out, "  ·  of all the machine offers, this field uses pixels and a clock — nothing more")?;
