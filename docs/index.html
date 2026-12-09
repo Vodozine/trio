@@ -406,7 +406,7 @@ Results:    <span class="ok">59 proven</span>, 183 unverified, <span class="ok">
     <div class="machine">
       <div class="lbl">THE MACHINE — places it offers</div>
       <div class="ports">
-        <div class="port">pixels</div><div class="port">keys</div><div class="port">clock</div><div class="port">network</div><div class="port off">disk ?</div>
+        <div class="port">pixels</div><div class="port">keys</div><div class="port">clock</div><div class="port">network</div><div class="port">disk</div>
       </div>
       <div class="fields">
         <div class="fld">browser<small>6/6 held</small></div>
@@ -415,7 +415,7 @@ Results:    <span class="ok">59 proven</span>, 183 unverified, <span class="ok">
         <div class="fld">tape<small>12/12 held</small></div>
       </div>
       <div class="braceline">brace — the orbit around trio · its own clock · [unkept] · autosave on time's edges</div>
-      <div class="strip">all fields open · <span class="no">[shelf] not held — a disk at slot 4, but no bare-metal field speaks its tongue yet</span></div>
+      <div class="strip">all fields open · kept fields on <code>ide0</code> · fields the model writes stay in RAM until kept</div>
     </div>
 
     <div class="os-compare">
@@ -487,6 +487,42 @@ Results:    <span class="ok">59 proven</span>, 183 unverified, <span class="ok">
           <li><b>Windows was overclaiming.</b> Its calendar adds &ldquo;no store held &mdash; notes live only this session&rdquo; whenever a month is held, even when the field never asked for notes. The bare-metal reader doesn't, so the second substrate caught a confession the first one shouldn't make.</li>
           <li><b>One modifier does two jobs.</b> &ldquo;Hand-holds stepping the months&rdquo; is read as a description of <code>returning</code>, so asking only for a way back to today quietly adds month arrows too. Both hosts match for now; it's a clean case to tighten.</li>
         </ul>
+      </div>
+    </div>
+
+    <div style="text-align:center;margin-top:110px">
+      <div class="num">IT LISTENS</div>
+      <h2 style="font-size:clamp(34px,5vw,58px)">No operating system.<br><span style="background:linear-gradient(100deg,var(--there),var(--that));-webkit-background-clip:text;background-clip:text;color:transparent">An AI on the wire.</span></h2>
+      <p class="big" style="max-width:820px;margin:18px auto 0">Boot a bare PC with nothing on it but <code>metal/</code>. Type a plain-English request into one line at the top. The machine posts it over its own Ethernet driver to a language model on the local network, and the model answers in <b>Trio text</b>. The bare machine reads that text, settles it as a live field in RAM, and the strip confesses what held. No kernel, no processes, no heap &mdash; and no machine code from the AI, ever.</p>
+    </div>
+
+    <div class="boot">
+      <figure>
+        <img src="img/metal-mother-sailboat.png" alt="Bare-metal Mother on Proxmox VM 108 at 800x600: the ask line at the top, a banner reading settled in RAM (628 B in 4988 ms), a sailboat picture field drawn on the stage, and the strip reading 7 of 7 intentions held, this field uses pixels, nothing more">
+        <figcaption>Proxmox VM 108 &middot; no OS &middot; a local model wrote this sailboat as a 628-byte field; bare metal settled it in RAM, 7 of 7 held</figcaption>
+      </figure>
+      <div>
+        <h3>Mother: the AI harness.</h3>
+        <p>The AI is <b>not inside</b> the machine &mdash; it runs on another box on the LAN (a local Qwen&nbsp;4&nbsp;35B under <code>llama.cpp</code>). What's new is the other end: a computer with no operating system that can ask, read the answer, and refuse what it can't hold.</p>
+        <ul class="hands">
+          <li><b>ask</b> one prompt line; bare metal speaks <code>POST /v1/chat/completions</code> itself over Intel <code>e1000</code> + DHCP/DNS/TCP &mdash; no host bridge</li>
+          <li><b>settle</b> the reply is Trio text, read into a fixed 8&nbsp;KB buffer and drawn on 800&times;600 VBE pixels</li>
+          <li><b>confess</b> anything the model invents that the machine doesn't hold is refused by name on the strip, not drawn or run</li>
+          <li><b>keep</b> fields live only in RAM until <code>F2</code> writes them to the disk (<code>TRIOSTOR</code> on <code>ide0</code>); <code>Esc</code> tosses them, so the disk stays clean</li>
+          <li><b>shelf</b> <code>F3</code> lists kept fields; a reboot reloads them from disk</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="boot" style="margin-top:64px">
+      <figure>
+        <img src="img/metal-mother-chat.png" alt="Bare-metal Mother with the pixel browser showing the 1991 CERN World Wide Web page on the left and the AI chat dock on the right, where the model recalls that the first request was a video editor and explains the machine cannot hold one yet">
+        <figcaption>Live on VM 108 &middot; the 1991 CERN page, fetched by bare metal, beside the chat dock &middot; commit <code>7bd8c83</code> on the <a href="https://github.com/Vodozine/trio/tree/browser-substrate" style="color:inherit"><code>browser-substrate</code></a> branch</figcaption>
+      </figure>
+      <div>
+        <h3>It talks back honestly.</h3>
+        <p>Ask for something the machine can't hold &mdash; a video editor &mdash; and the model doesn't fake it with rectangles. Its plain-English answer opens a chat dock (<b>F4</b>) naming what's missing: no timeline, no video decoding, no playback. Ask for a browser and a real <b>6 of 6</b> browser field settles beside the chat, fetches <code>info.cern.ch</code>, and follows links by PS/2 mouse click. Ask &ldquo;what did I ask first?&rdquo; and the earlier turns go back over the wire, so it remembers.</p>
+        <p style="margin-top:14px">Proved live on Proxmox VM 108 against the real LAN model: creation and keeping 10/10, two-field workspaces 10/10, browser + chat 7/7. Zero heap, zero new <code>unsafe</code> &mdash; every hardware line still sits in <code>hands.rs</code>. See <code>docs/METAL-MOTHER-HANDS.md</code> and <code>docs/METAL-MOTHER-CHAT.md</code> on the branch.</p>
       </div>
     </div>
   </div>
@@ -609,7 +645,7 @@ wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
       <div class="step" style="--c:var(--there)"><div class="tag">STEP 2 · THE SDK</div><h3>Split the reader; publish the spec</h3><p>Pull the grammar reader (already about 290 platform-free lines in <code>Words.cs</code>) out of the substrate. Turn the 85 checks into a portable conformance suite; the bare-metal reader is the first to need it. <b>Any reader that passes it is Trio, whatever it's written in.</b> A kit for adding a noun (its words, its place, its refusals) completes the SDK.</p></div>
       <div class="step" style="--c:var(--that)"><div class="tag">STEP 3</div><h3>A third substrate (web / cross-platform)</h3><p>Run the same fields in an ordinary web browser or WebGPU host so Mac, Linux and phones join Windows and bare metal. Start as confession only (<code>--check</code>) and draw later. This tests portability across a third host and settles the reader's long-term language.</p></div>
       <div class="step" style="--c:var(--that)"><div class="tag">STEP 3½</div><h3>Compile against a machine profile</h3><p><code>--check</code> is already a compiler's front half. The back half turns a field into native code for a given machine, and the confession <i>is</i> the build report: "12 of 12 held on pixels + keys + clock: built." A compiled Trio program can't pretend.</p></div>
-      <div class="step" style="--c:var(--result)"><div class="tag">STEP 4</div><h3>Bare metal: just open fields</h3><p>Keys and Intel <code>e1000</code> networking now run on bare metal. Next hands on the same image: TLS 1.3 (<code>RDRAND</code> + pure-Rust handshake) for HTTPS, interrupts so the machine rests between events, a pixel framebuffer for images, and disk + real USB hardware. Every unwritten driver remains a confession, never a crash.</p></div>
+      <div class="step" style="--c:var(--result)"><div class="tag">STEP 4</div><h3>Bare metal: just open fields</h3><p>Keys, Intel <code>e1000</code> networking, an 800&times;600 pixel framebuffer, a PS/2 mouse and an IDE disk now run on bare metal, and on top of them <b>Mother</b>: a field shelf you fill by asking a LAN model (on <a href="https://github.com/Vodozine/trio/tree/browser-substrate" style="color:inherit"><code>browser-substrate</code></a>). Next on the same image: interrupts so the machine rests between events, merging to <code>master</code>, and real USB hardware. Every unwritten driver remains a confession, never a crash.</p></div>
     </div>
   </div>
 </section>
@@ -830,6 +866,7 @@ wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
     <div class="limits">
       <div><b>Most results are not yet proven by the runtime.</b><code>--check</code> now proves results itself: pictures pixel by pixel and the glow against its own equation, sand conserved, the browser against a loopback server, brace's autosave in a scratch folder. But that's 59 of 242 results. Cut proves 2 of 39, tape 1 of 12, and the calendar, games and labs none yet; they still rely on separate harnesses or nothing. Proofs read a closed list of phrases per species, and they don't wait a real minute or cross to a real remote; the evidence lines say so.</div>
       <div><b>Bare-metal browsing is HTTP-only and text-only so far.</b>The bare-metal substrate proves PS/2 keys, PCI Intel <code>e1000</code>, DHCP/DNS/TCP, HTTP/1.1, and 80-column HTML in QEMU and on a live bare x86-64 VM with zero OS and zero heap. But HTTPS stays honestly closed as <code>[no-tls]</code> until TLS 1.3 is added, gzip is refused as <code>[unheld-encoding]</code>, pixels/images wait for a framebuffer, and the bare-metal reader is still a second copy rather than shared code.</div>
+      <div><b>The AI isn't on the bare machine.</b>Mother asks a model running on another computer on the local network, over plain HTTP. There's no encryption on that hop, so it belongs on a trusted LAN only. A field is capped at 8&nbsp;KB, chat turns at 768 bytes, and only the last 4 turns go back to the model. The model can only write Trio text, and the bare reader holds a small set of nouns (pictures, clocks, workspaces, the browser), so most requests end in an honest refusal, not an app.</div>
       <div><b>The bare machine still polls.</b>With no interrupts yet, both the clock and the bare-metal browser poll hardware (RTC/RDTSC, PS/2, e1000 rings) and keep one CPU core busy. Interrupts and sleep between events are still ahead.</div>
       <div><b>The bare-metal browser lives on a branch, and the web is huge.</b>The Windows Network Border and HTML-free Flow surface are on <code>master</code>, with raster image loading underway and not yet committed. The bare-metal HTTP browser is on the <a href="https://github.com/Vodozine/trio/tree/browser-substrate" style="color:inherit"><code>browser-substrate</code></a> branch, not yet merged to <code>master</code>. JavaScript, full CSS layout, forms, and SVG/WebP remain honestly unheld and named on every page's confession bar.</div>
       <div><b>Total-token savings aren't proven on short sessions yet.</b>Experiment 1 (7 scored runs across 3 paired models: Opus, Grok, and local Qwen 4 35b) shows Trio consistently cuts output tokens by 41–57%, shrinks programs 7–10×, and prevents clipped layouts on weaker models &mdash; but fresh input is higher because every cold Trio chat reads <code>SPEC.md</code> and <code>GRAMMAR.md</code> once. Proving total-token savings takes longer multi-step sessions (or a smaller/cached grammar) where that fixed upfront read pays back.</div>
