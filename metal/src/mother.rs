@@ -7,6 +7,7 @@ use core::fmt::{self, Write};
 
 use crate::browser::{Key, Keyboard};
 use crate::chat::{self, ChatLog, ReplyKind, Role, DOCK_HDR_H, DOCK_W};
+use crate::days::{self, ControlHit, DaysSpec, DaysState, StageControls};
 use crate::field::{self, Machine, Noun, Place, Room};
 use crate::hands::{self, Disk, Screen, Time};
 use crate::html::{self, Doc};
@@ -28,10 +29,10 @@ const TRIO_SYSTEM_PROMPT: &str = "\
 You run inside Trio Bare-Metal Mother (800x600 pixels, zero OS, zero heap, plain HTTP only).\n\
 You have TWO honest modes:\n\
 1) When the user asks for something this bare machine ACTUALLY holds — a picture (canvas shapes), \
-a live clock, composing two saved fields side by side, or a plain http:// web browser — output ONLY \
+a live clock, a live monthly calendar (Days), composing two saved fields side by side, or a plain http:// web browser — output ONLY \
 raw Trio field text starting with 'field: <one_word_name>' (no markdown, no fences, no prose).\n\
 2) When the user asks a question, chats, OR asks for something bare metal does NOT hold yet \
-(video editor, timeline, audio/DAW, 3D game, HTTPS/TLS, spreadsheet, file manager) — NEVER fake it \
+(video editor, timeline, audio/DAW, 3D game, spreadsheet, file manager, calendar notes, week view, mini-month, calendar palettes, Google Calendar sync) — NEVER fake it \
 as colored rectangles! Reply in 2 to 4 short plain-English sentences (no markdown) stating honestly \
 what is not held yet and what can be built instead.\n\n\
 Picture format (mode 1):\n\
@@ -89,7 +90,24 @@ that:    open to the hand — a tap names its target as [address]\n\
 result:  [follow] — moving across the web by changing the held address\n\n\
 there:   beneath [page]\n\
 that:    an honest report of [crossing] and every page feature this substrate cannot yet hold\n\
-result:  [confession] — broken borders, scripts, styles, and media named plainly";
+result:  [confession] — broken borders, scripts, styles, and media named plainly\n\n\
+For a calendar or month view request, NEVER draw shapes — output ONLY this real Days calendar field (runs offline from the clock chip once settled; omit 'Sunday first' for Monday-first default):\n\
+field: calendar\n\n\
+there:   above the month, at the left\n\
+that:    a hand-hold returning to today, and hand-holds stepping the months\n\
+result:  the returning — today never far\n\n\
+there:   beside the returning\n\
+that:    the month's name, large\n\
+result:  [heading] — where you stand in time\n\n\
+there:   inside [heading], after the name\n\
+that:    the year, glowing\n\
+result:  [year] — which year this is\n\n\
+there:   inside [heading], beneath the name\n\
+that:    today, written plainly\n\
+result:  [today-line] — the date you are standing on\n\n\
+there:   the wide remain of the workspace\n\
+that:    the month, weeks as rows, Sunday first, days ruled by faint lines, today wearing its badge\n\
+result:  the month — every day of it in one look";
 
 struct SmallText<const N: usize> {
     bytes: [u8; N],
@@ -201,6 +219,9 @@ struct State<'n, 's, 'w> {
     web_kind: Kind,
     web_latin1: bool,
     web_base: UrlBuf,
+    days: Option<DaysState>,
+    days_focused: bool,
+    days_date_err: bool,
     chat: ChatLog,
     pointer: Pointer,
     pointer_active: bool,
@@ -650,6 +671,31 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         field::read(self.live_str(), m).holds_workspace()
     }
 
+    fn witness_days(&self, action: &str) {
+        if !self.witness {
+            return;
+        }
+        if let Some(st) = self.days {
+            let mut line = SmallText::<160>::new();
+            let _ = write!(
+                line,
+                "mother: days {} -> {}-{:02} (today={}-{:02}-{:02} sun={} badge={} year={} today_line={} ret={})\r\n",
+                action,
+                st.view_year,
+                st.view_month,
+                st.today.year,
+                st.today.month,
+                st.today.day,
+                st.spec.sunday_first as u8,
+                st.spec.show_today_badge as u8,
+                st.spec.has_year as u8,
+                st.spec.has_today_line as u8,
+                st.spec.has_returning as u8,
+            );
+            hands::send(line.as_str());
+        }
+    }
+
     fn settle_and_witness(&mut self, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
         self.child_left.clear();
         self.child_right.clear();
@@ -658,6 +704,9 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         self.web_body = (0, 0);
         self.doc.lines = 0;
         self.doc.link_count = 0;
+        self.days = None;
+        self.days_focused = false;
+        self.days_date_err = false;
         if self.live_len == 0 {
             return;
         }
@@ -670,8 +719,19 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         let mut is_ws = false;
         let mut is_browser = false;
         let mut start_url = UrlBuf::empty();
+        let mut next_days: Option<DaysState> = None;
+        let mut next_date_err = false;
         {
-            let f = field::read(self.live_str(), m);
+            let mut f = field::read(self.live_str(), m);
+            if f.holds_days() {
+                if let Some(today) = hands::date() {
+                    let spec = DaysSpec::from_field(&f);
+                    next_days = Some(DaysState::open(spec, today));
+                } else {
+                    f.refuse_days_date("the clock chip did not offer a valid calendar date");
+                    next_date_err = true;
+                }
+            }
             let mut strip = SmallText::<1024>::new();
             let _ = field::strip(&f, m, self.witness, &mut strip);
             if self.witness {
@@ -699,6 +759,12 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                     start_url.set("http://example.com");
                 }
             }
+        }
+        self.days = next_days;
+        self.days_focused = next_days.is_some();
+        self.days_date_err = next_date_err;
+        if self.days.is_some() {
+            self.witness_days("open");
         }
         if is_ws {
             if !left_name.is_empty() {
@@ -1033,6 +1099,9 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         self.web_body = (0, 0);
         self.doc.lines = 0;
         self.doc.link_count = 0;
+        self.days = None;
+        self.days_focused = false;
+        self.days_date_err = false;
         self.banner.clear();
         let _ = write!(self.banner, "tossed \"{}\" from RAM (disk untouched)", old_name.as_str());
         if self.witness {
@@ -1045,6 +1114,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
     fn open_shelf(&mut self) {
         self.refresh_shelf();
         self.shelf_mode = true;
+        self.days_focused = false;
         self.banner.clear();
         let _ = write!(self.banner, "shelf on ide0: {} saved field(s) — Enter open, Del toss, Esc back", self.shelf_count);
         if self.witness {
@@ -1188,6 +1258,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                     self.toggle_focus(!self.focus_right);
                 } else {
                     self.chat.focused = false;
+                    self.days_focused = false;
                     if self.web.active {
                         self.web.focus = WebFocus::Prompt;
                     }
@@ -1204,6 +1275,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 self.toggle_chat(s);
             } else {
                 self.chat.focused = true;
+                self.days_focused = false;
             }
             return;
         }
@@ -1267,6 +1339,39 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                     self.web_cross(target.as_str(), true, s, back, font);
                 } else {
                     self.web.focus = WebFocus::Page;
+                }
+                return;
+            }
+        }
+
+        // 3b. Live Days stage click -> focus calendar and hit-test returning controls
+        if let Some(mut st) = self.days {
+            if y >= STAGE_TOP && y < s.height.saturating_sub(36) && x < stage_w {
+                self.days_focused = true;
+                let ctrls = StageControls::for_stage(
+                    0,
+                    STAGE_TOP,
+                    stage_w,
+                    s.height.saturating_sub(STAGE_TOP + 36),
+                    st.spec.has_returning,
+                );
+                if let Some(hit) = ctrls.hit(x, y) {
+                    let act = match hit {
+                        ControlHit::Today => {
+                            st.return_today();
+                            "click-today"
+                        }
+                        ControlHit::Prev => {
+                            st.step_prev();
+                            "click-prev"
+                        }
+                        ControlHit::Next => {
+                            st.step_next();
+                            "click-next"
+                        }
+                    };
+                    self.days = Some(st);
+                    self.witness_days(act);
                 }
                 return;
             }
@@ -1469,7 +1574,10 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
         let all_held;
         if self.live_len > 0 && !self.shelf_mode {
             let m = Machine { disk: self.disk_usable(), ..self.machine };
-            let f = field::read(self.live_str(), m);
+            let mut f = field::read(self.live_str(), m);
+            if self.days_date_err {
+                f.refuse_days_date("the clock chip did not offer a valid calendar date");
+            }
             let _ = field::strip(&f, m, false, &mut strip_text);
             if f.holds_workspace() {
                 let _ = write!(
@@ -1625,6 +1733,8 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
                         );
                     }
                 }
+            } else if let Some(st) = self.days {
+                days::paint(&st, &mut surface, 0, STAGE_TOP, stage_w, stage_h, font, self.days_focused);
             } else if self.web.active {
                 self.web.paint(&mut surface, self.doc, 0, STAGE_TOP, stage_w, stage_h, font);
             } else {
@@ -1820,6 +1930,9 @@ pub fn run(
         web_kind: Kind::Html,
         web_latin1: false,
         web_base: UrlBuf::empty(),
+        days: None,
+        days_focused: false,
+        days_date_err: false,
         chat: ChatLog::new(),
         pointer: Pointer::new(s.width, s.height),
         pointer_active: machine.pointer,
@@ -2124,6 +2237,71 @@ pub fn run(
                         state.web.focus = WebFocus::Prompt;
                         state.prompt.pop();
                         dirty = true;
+                    }
+                    Key::F2 => {
+                        state.keep_live(s, back);
+                        dirty = true;
+                    }
+                    Key::F3 => {
+                        state.open_shelf();
+                        dirty = true;
+                    }
+                    Key::F4 => {
+                        state.toggle_chat(s);
+                        dirty = true;
+                    }
+                    Key::Escape => {
+                        if !state.prompt.is_empty() {
+                            state.prompt.clear();
+                        } else {
+                            state.toss_live();
+                        }
+                        dirty = true;
+                    }
+                    _ => {}
+                }
+            } else if state.days.is_some() && state.days_focused {
+                match k {
+                    Key::Left | Key::PageUp => {
+                        if let Some(ref mut st) = state.days {
+                            if st.step_prev() {
+                                state.witness_days("key-prev");
+                                dirty = true;
+                            }
+                        }
+                    }
+                    Key::Right | Key::PageDown => {
+                        if let Some(ref mut st) = state.days {
+                            if st.step_next() {
+                                state.witness_days("key-next");
+                                dirty = true;
+                            }
+                        }
+                    }
+                    Key::Home => {
+                        if let Some(ref mut st) = state.days {
+                            if st.return_today() {
+                                state.witness_days("key-today");
+                                dirty = true;
+                            }
+                        }
+                    }
+                    Key::Char(b) => {
+                        state.days_focused = false;
+                        state.prompt.push(b);
+                        dirty = true;
+                    }
+                    Key::Backspace => {
+                        state.days_focused = false;
+                        state.prompt.pop();
+                        dirty = true;
+                    }
+                    Key::Enter => {
+                        if !state.prompt.is_empty() {
+                            state.days_focused = false;
+                            state.handle_submit(s, back, font);
+                            dirty = true;
+                        }
                     }
                     Key::F2 => {
                         state.keep_live(s, back);

@@ -9,6 +9,7 @@
 
 mod browser;
 mod chat;
+mod days;
 mod face;
 mod field;
 mod hands;

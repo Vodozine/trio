@@ -8,8 +8,8 @@
 //!   port  0x3F8..    — the serial line (witness; for us, not for the field)
 //!   memory 0xB8000   — the screen's text cells (paint), and the BIOS's note of the screen mode at 0x449
 //!   ports 0xCF8/0xCFC — PCI configuration space (bus): find the Intel e1000 or AC'97 and let it reach memory
-//!   AC'97 BAR0/BAR1 + BDL — the sound card's mixer/bus-master I/O ports and static BDL/PCM DMA read (sound)
 //!   e1000 BAR0 + rings — the network card's registers and the fixed rings it reads and writes (wire)
+//!   AC'97 BAR0/BAR1 + BDL — the sound card's mixer/bus-master I/O ports and static BDL/PCM DMA read (sound)
 //!   stamp_pixels     — the one byte make-image.py set in the image: does the field ask for the canvas
 //!   memory 0x70000..0x71204 + the framebuffer — the BIOS's letters and pixel mode, kept there
 //!                      by wake.s, and the screen's own pixels (pixels)
@@ -129,27 +129,23 @@ fn from_bcd(v: u8) -> Option<u8> {
 }
 
 /// Converts a UTC civil date + time (year >= 1970) to seconds since 1970-01-01T00:00:00Z.
-/// Pure integer Howard Hinnant algorithm; returns None for out-of-range fields.
+/// Strictly validates the calendar date (month length and leap years) before converting.
 pub fn civil_to_unix(year: i32, month: u8, day: u8, h: u8, m: u8, s: u8) -> Option<u64> {
-    if year < 1970 || !(1..=12).contains(&month) || !(1..=31).contains(&day) || h > 23 || m > 59 || s > 59 {
+    if year < 1970 || h > 23 || m > 59 || s > 59 {
         return None;
     }
-    let y = year - if month <= 2 { 1 } else { 0 };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = (y - era * 400) as u32;
-    let mp = if month > 2 { month - 3 } else { month + 9 } as u32;
-    let doy = (153 * mp + 2) / 5 + (day as u32) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = (era as i64) * 146_097 + (doe as i64) - 719_468;
+    let d = crate::days::Date::new(year, month, day)?;
+    let days = d.to_days();
     if days < 0 {
         return None;
     }
     Some((days as u64) * 86_400 + (h as u64) * 3600 + (m as u64) * 60 + (s as u64))
 }
 
-/// The UTC wall clock in Unix seconds from the CMOS RTC (for X.509 certificate validity),
-/// or None when no sensible clock answers. Read twice until both readings agree.
-pub fn unix_time() -> Option<u64> {
+/// Reads the UTC civil date and time together from the CMOS RTC.
+/// Read twice until both readings agree; returns None if the chip never settles or reports
+/// an impossible calendar date (never normalizes an invalid date).
+fn read_rtc_parts() -> Option<(crate::days::Date, Time)> {
     for _ in 0..16 {
         if !settled() {
             return None;
@@ -186,12 +182,32 @@ pub fn unix_time() -> Option<u64> {
             } else {
                 (day, month, year)
             };
-            let century = if bcd { from_bcd(cent).filter(|&c| (19..=21).contains(&c)).unwrap_or(20) } else if (19..=21).contains(&cent) { cent } else { 20 };
+            let century = if bcd {
+                from_bcd(cent).filter(|&c| (19..=21).contains(&c)).unwrap_or(20)
+            } else if (19..=21).contains(&cent) {
+                cent
+            } else {
+                20
+            };
             let full_year = (century as i32) * 100 + (year as i32);
-            return civil_to_unix(full_year, month, day, t.h, t.m, t.s);
+            let date = crate::days::Date::new(full_year, month, day)?;
+            return Some((date, t));
         }
     }
     None
+}
+
+/// The UTC civil date from the CMOS RTC, strictly validated against Gregorian month lengths
+/// and leap years. Returns None when no sensible clock answers or the date is impossible.
+pub fn date() -> Option<crate::days::Date> {
+    read_rtc_parts().map(|(d, _)| d)
+}
+
+/// The UTC wall clock in Unix seconds from the CMOS RTC (for X.509 certificate validity),
+/// or None when no sensible clock answers. Read twice until both readings agree.
+pub fn unix_time() -> Option<u64> {
+    let (d, t) = read_rtc_parts()?;
+    civil_to_unix(d.year, d.month, d.day, t.h, t.m, t.s)
 }
 
 // ---- keys & pointer: the PS/2 i8042 controller (polled, no IRQ, unified demux) ----

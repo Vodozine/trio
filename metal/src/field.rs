@@ -105,6 +105,11 @@ pub enum Noun<'a> {
     Shape(Shape),
     Mother { ai: &'a str },
     ChildField { name: &'a str },
+    DaysMonth { sunday_first: bool, today_badge: bool },
+    DaysHeading,
+    DaysYear,
+    DaysTodayLine,
+    DaysReturning,
     Tone,
     Heard { material: &'a str },
 }
@@ -129,6 +134,11 @@ impl<'a> Noun<'a> {
             },
             Noun::Mother { .. } => "the mother",
             Noun::ChildField { .. } => "child field",
+            Noun::DaysMonth { .. } => "month",
+            Noun::DaysHeading => "heading",
+            Noun::DaysYear => "year",
+            Noun::DaysTodayLine => "today-line",
+            Noun::DaysReturning => "returning",
             Noun::Tone => "tone",
             Noun::Heard { .. } => "heard",
         }
@@ -136,6 +146,17 @@ impl<'a> Noun<'a> {
 
     pub fn is_sound(self) -> bool {
         matches!(self, Noun::Tone | Noun::Heard { .. })
+    }
+
+    pub fn is_days(self) -> bool {
+        matches!(
+            self,
+            Noun::DaysMonth { .. }
+                | Noun::DaysHeading
+                | Noun::DaysYear
+                | Noun::DaysTodayLine
+                | Noun::DaysReturning
+        )
     }
 
     pub fn is_browser(self) -> bool {
@@ -171,6 +192,11 @@ impl<'a> Noun<'a> {
             Noun::Shape(_) => "explicit above ordering is not held by this bare substrate",
             Noun::Mother { .. } => "the mother stands on the canvas",
             Noun::ChildField { .. } => "a child field stands on the left half or the right half",
+            Noun::DaysMonth { .. } => "the month needs a place in there",
+            Noun::DaysHeading => "the heading needs a place in there",
+            Noun::DaysYear => "the year stands inside [a heading], after the name",
+            Noun::DaysTodayLine => "today's line stands inside [a heading], beneath the name",
+            Noun::DaysReturning => "the returning controls need a place in there",
             Noun::Tone => "a built-in tone stands only in the image, inside Mother",
             Noun::Heard { .. } => "a tone plays only on sound out",
         }
@@ -190,6 +216,9 @@ pub enum Place<'a> {
     Canvas,
     LeftHalf,
     RightHalf,
+    DaysStage,
+    InsideHeadingAfter(&'a str),
+    InsideHeadingBeneath(&'a str),
     Image,
     SoundOut,
 }
@@ -212,6 +241,7 @@ pub enum Why<'a> {
     Ref(Noun<'a>, RefWhy, &'a str),
     MaterialRef(Noun<'a>, RefWhy, &'a str),
     StoreRefused(&'static str),
+    DaysRefused(Noun<'a>, &'static str),
     SoundRefused(Noun<'a>, &'static str),
     TooLong,
 }
@@ -238,6 +268,7 @@ impl fmt::Display for Why<'_> {
                 RefWhy::NotHeld => write!(f, "{}: its material [{}] is not held", n.name(), x),
             },
             Why::StoreRefused(reason) => write!(f, "the store: {}", reason),
+            Why::DaysRefused(n, reason) => write!(f, "{}: {}", n.name(), reason),
             Why::SoundRefused(n, reason) => write!(f, "{}: {}", n.name(), reason),
             Why::TooLong => write!(f, "more than this hand can read at once"),
         }
@@ -352,6 +383,16 @@ impl<'a> Field<'a> {
             .iter()
             .any(|i| i.held() && i.noun.map_or(false, Noun::is_workspace))
     }
+    pub fn has_days(&self) -> bool {
+        self.intentions()
+            .iter()
+            .any(|i| i.noun.map_or(false, Noun::is_days))
+    }
+    pub fn holds_days(&self) -> bool {
+        self.intentions()
+            .iter()
+            .any(|i| i.held() && i.noun.map_or(false, Noun::is_days))
+    }
     pub fn has_sound(&self) -> bool {
         self.intentions()
             .iter()
@@ -378,6 +419,18 @@ impl<'a> Field<'a> {
             if it.held() {
                 if let Some(n @ Noun::Heard { .. }) = it.noun {
                     it.why = Some(Why::SoundRefused(n, reason));
+                }
+            }
+        }
+    }
+    /// Marks every held Days intention unheld when the RTC failed to offer a valid civil date.
+    pub fn refuse_days_date(&mut self, reason: &'static str) {
+        for it in &mut self.all[..self.count] {
+            if it.held() {
+                if let Some(n) = it.noun {
+                    if n.is_days() {
+                        it.why = Some(Why::DaysRefused(n, reason));
+                    }
                 }
             }
         }
@@ -520,6 +573,8 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
             Noun::Timer
         } else if let Some(n) = browser_noun(p, it) {
             n
+        } else if let Some(n) = days_noun(p, it) {
+            n
         } else if let Some(n) = sound_noun(p, it) {
             n
         } else {
@@ -586,6 +641,22 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
                 it.why = Some(Why::NotOffered(noun, "pixels"));
             } else if !m.disk {
                 it.why = Some(Why::NotOffered(noun, "a disk"));
+            }
+        }
+        Noun::DaysMonth { .. } | Noun::DaysHeading | Noun::DaysYear | Noun::DaysTodayLine => {
+            if !m.canvas {
+                it.why = Some(Why::NotOffered(noun, "pixels"));
+            } else if !m.clock {
+                it.why = Some(Why::NotOffered(noun, "a clock"));
+            }
+        }
+        Noun::DaysReturning => {
+            if !m.canvas {
+                it.why = Some(Why::NotOffered(noun, "pixels"));
+            } else if !m.clock {
+                it.why = Some(Why::NotOffered(noun, "a clock"));
+            } else if !m.keys && !m.pointer {
+                it.why = Some(Why::NotOffered(noun, "keys or a pointer"));
             }
         }
         Noun::Tone => {}
@@ -754,6 +825,138 @@ fn browser_noun<'a>(p: &[&'a str], it: &mut Intention<'a>) -> Option<Noun<'a>> {
     None
 }
 
+/// Days nouns (Slice 1), matching substrate/Days.cs on Windows.
+/// Whole heads and owned modifiers only; duplicate modifiers are refused with `(said twice)`.
+fn days_noun<'a>(p: &[&'a str], it: &mut Intention<'a>) -> Option<Noun<'a>> {
+    if same(p[0], "the month") {
+        let mut sunday_first = false;
+        let mut today_badge = false;
+        let mut seen_weeks = false;
+        let mut seen_sunday = false;
+        let mut seen_faint = false;
+        let mut seen_today = false;
+        let stub = Noun::DaysMonth { sunday_first: false, today_badge: false };
+        for piece in &p[1..] {
+            if same(piece, "weeks as rows") {
+                if seen_weeks {
+                    it.noun = Some(stub);
+                    it.why = Some(Why::Unread(stub, piece, true));
+                    return None;
+                }
+                seen_weeks = true;
+            } else if same(piece, "sunday first") {
+                if seen_sunday {
+                    it.noun = Some(stub);
+                    it.why = Some(Why::Unread(stub, piece, true));
+                    return None;
+                }
+                seen_sunday = true;
+                sunday_first = true;
+            } else if same(piece, "days ruled by faint lines") {
+                if seen_faint {
+                    it.noun = Some(stub);
+                    it.why = Some(Why::Unread(stub, piece, true));
+                    return None;
+                }
+                seen_faint = true;
+            } else if same(piece, "today wearing its badge") {
+                if seen_today {
+                    it.noun = Some(stub);
+                    it.why = Some(Why::Unread(stub, piece, true));
+                    return None;
+                }
+                seen_today = true;
+                today_badge = true;
+            } else {
+                it.noun = Some(stub);
+                it.why = Some(Why::Unread(stub, piece, false));
+                return None;
+            }
+        }
+        return Some(Noun::DaysMonth { sunday_first, today_badge });
+    }
+
+    let head_plain = same_apos(p[0], "the month's name");
+    let head_large = same_apos(p[0], "the month's name large");
+    if head_plain || head_large {
+        let mut seen_large = head_large;
+        for piece in &p[1..] {
+            if same(piece, "large") {
+                if seen_large {
+                    it.noun = Some(Noun::DaysHeading);
+                    it.why = Some(Why::Unread(Noun::DaysHeading, piece, true));
+                    return None;
+                }
+                seen_large = true;
+            } else {
+                it.noun = Some(Noun::DaysHeading);
+                it.why = Some(Why::Unread(Noun::DaysHeading, piece, false));
+                return None;
+            }
+        }
+        return Some(Noun::DaysHeading);
+    }
+
+    if same(p[0], "the year") {
+        let mut seen_glowing = false;
+        for piece in &p[1..] {
+            if same(piece, "glowing") {
+                if seen_glowing {
+                    it.noun = Some(Noun::DaysYear);
+                    it.why = Some(Why::Unread(Noun::DaysYear, piece, true));
+                    return None;
+                }
+                seen_glowing = true;
+            } else {
+                it.noun = Some(Noun::DaysYear);
+                it.why = Some(Why::Unread(Noun::DaysYear, piece, false));
+                return None;
+            }
+        }
+        return Some(Noun::DaysYear);
+    }
+
+    if same(p[0], "today") {
+        let mut seen_plainly = false;
+        for piece in &p[1..] {
+            if same(piece, "written plainly") {
+                if seen_plainly {
+                    it.noun = Some(Noun::DaysTodayLine);
+                    it.why = Some(Why::Unread(Noun::DaysTodayLine, piece, true));
+                    return None;
+                }
+                seen_plainly = true;
+            } else {
+                it.noun = Some(Noun::DaysTodayLine);
+                it.why = Some(Why::Unread(Noun::DaysTodayLine, piece, false));
+                return None;
+            }
+        }
+        return Some(Noun::DaysTodayLine);
+    }
+
+    if same(p[0], "a hand-hold returning to today") {
+        let mut seen_step = false;
+        for piece in &p[1..] {
+            if same(piece, "hand-holds stepping the months") {
+                if seen_step {
+                    it.noun = Some(Noun::DaysReturning);
+                    it.why = Some(Why::Unread(Noun::DaysReturning, piece, true));
+                    return None;
+                }
+                seen_step = true;
+            } else {
+                it.noun = Some(Noun::DaysReturning);
+                it.why = Some(Why::Unread(Noun::DaysReturning, piece, false));
+                return None;
+            }
+        }
+        return Some(Noun::DaysReturning);
+    }
+
+    None
+}
+
 fn place_for<'a>(noun: Noun<'a>, there: &'a str) -> Option<Place<'a>> {
     let t = there.trim();
     match noun {
@@ -817,6 +1020,15 @@ fn place_for<'a>(noun: Noun<'a>, there: &'a str) -> Option<Place<'a>> {
                 None
             }
         }
+        Noun::DaysMonth { .. } | Noun::DaysHeading | Noun::DaysReturning => {
+            if t.is_empty() {
+                None
+            } else {
+                Some(Place::DaysStage)
+            }
+        }
+        Noun::DaysYear => inside_heading_place(t, "after the name").map(Place::InsideHeadingAfter),
+        Noun::DaysTodayLine => inside_heading_place(t, "beneath the name").map(Place::InsideHeadingBeneath),
         Noun::Tone => {
             if same(t, "the image, inside mother") {
                 Some(Place::Image)
@@ -833,6 +1045,24 @@ fn place_for<'a>(noun: Noun<'a>, there: &'a str) -> Option<Place<'a>> {
         }
     }
 }
+
+/// Parses `inside [<anchor>], <position>` with strict `[A-Za-z0-9_-]+` anchor name.
+fn inside_heading_place<'a>(t: &'a str, position: &str) -> Option<&'a str> {
+    let rest = strip_prefix_ci(t, "inside [")?;
+    let end = rest.find(']')?;
+    let name = &rest[..end];
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        return None;
+    }
+    let after = rest[end + 1..].trim_start().strip_prefix(',')?.trim();
+    if same(after, position) {
+        Some(name)
+    } else {
+        None
+    }
+}
+
+// ---- workspace child clause: the field <name> ----
 
 fn child_field_noun<'a>(clause: &'a str, it: &mut Intention<'a>) -> Option<Noun<'a>> {
     let s = clause.trim().trim_end_matches('.').trim();
@@ -1289,6 +1519,7 @@ fn cascade(f: &mut Field<'_>) {
                 (Place::Beside(x), _) => (x, 1u8, false),
                 (Place::Inside(x), _) => (x, 2u8, false),
                 (Place::Beneath(x), _) => (x, 2u8, false),
+                (Place::InsideHeadingAfter(x), _) | (Place::InsideHeadingBeneath(x), _) => (x, 3u8, false),
                 (_, Some(Noun::Heard { material })) => (material, 4u8, true),
                 (
                     Place::Middle
@@ -1298,6 +1529,7 @@ fn cascade(f: &mut Field<'_>) {
                     | Place::Canvas
                     | Place::LeftHalf
                     | Place::RightHalf
+                    | Place::DaysStage
                     | Place::Image
                     | Place::SoundOut,
                     _,
@@ -1316,6 +1548,7 @@ fn cascade(f: &mut Field<'_>) {
                     (0, Some(Noun::Face { .. }) | Some(Noun::Timer)) => true,
                     (1, Some(Noun::Trail)) => true,
                     (2, Some(Noun::Page)) => true,
+                    (3, Some(Noun::DaysHeading)) => true,
                     (4, Some(Noun::Tone)) => true,
                     _ => false,
                 }
@@ -1439,6 +1672,29 @@ fn same(a: &str, b: &str) -> bool {
     }
 }
 
+/// Equal like `same`, also treating typographic apostrophe `’` (U+2019) as ASCII `'`.
+fn same_apos(a: &str, b: &str) -> bool {
+    let mut x = a.split_whitespace();
+    let mut y = b.split_whitespace();
+    loop {
+        match (x.next(), y.next()) {
+            (None, None) => return true,
+            (Some(p), Some(q)) => {
+                let mut pc = p.chars().map(|c| if c == '’' { '\'' } else { c.to_ascii_lowercase() });
+                let mut qc = q.chars().map(|c| if c == '’' { '\'' } else { c.to_ascii_lowercase() });
+                loop {
+                    match (pc.next(), qc.next()) {
+                        (None, None) => break,
+                        (Some(ca), Some(cb)) if ca == cb => continue,
+                        _ => return false,
+                    }
+                }
+            }
+            _ => return false,
+        }
+    }
+}
+
 fn starts_with_ci(s: &str, lead: &str) -> bool {
     s.len() >= lead.len() && s.is_char_boundary(lead.len()) && s[..lead.len()].eq_ignore_ascii_case(lead)
 }
@@ -1480,6 +1736,7 @@ pub fn strip(f: &Field<'_>, m: Machine, witness: bool, out: &mut impl Room) -> f
         && !f.has_picture()
         && !f.has_mother()
         && !f.has_workspace()
+        && !f.has_days()
         && !f.has_sound()
         && f.count > 0
         && f.held() == f.count;
@@ -1494,6 +1751,24 @@ pub fn strip(f: &Field<'_>, m: Machine, witness: bool, out: &mut impl Room) -> f
                 "  ·  machine offers: {}",
                 if m.sound { "sound out" } else { "no sound out" }
             )?;
+        }
+    } else if f.has_days() {
+        write!(out, "  ·  machine offers: ")?;
+        let mut any = false;
+        for (ok, label) in [(m.canvas, "pixels"), (m.clock, "a clock"), (m.keys, "keys"), (m.pointer, "a pointer")] {
+            if ok {
+                if any {
+                    write!(out, ", ")?;
+                }
+                write!(out, "{}", label)?;
+                any = true;
+            }
+        }
+        if !any {
+            write!(out, "nothing")?;
+        }
+        if f.holds_days() {
+            write!(out, "  ·  the calendar date is the clock chip's own (UTC); it knows no time zone")?;
         }
     } else if f.has_workspace() {
         if f.count > 0 && f.held() == f.count {
