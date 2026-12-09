@@ -126,6 +126,7 @@ namespace Trio
         public static bool Timing(byte[] clip, out long durationMs, out long frameUs)
         {
             durationMs = frameUs = 0;
+            if (clip != null && clip.Length >= 8 && clip[4] == 'f' && clip[5] == 't' && clip[6] == 'y' && clip[7] == 'p') return Mp4Timing(clip, out durationMs, out frameUs);
             if (clip == null || clip.Length < 12 || clip[0] != 'R' || clip[1] != 'I' || clip[2] != 'F' || clip[3] != 'F' || clip[8] != 'A' || clip[9] != 'V' || clip[10] != 'I' || clip[11] != ' ') return false;
             long i = 12;
             while (i + 8 <= clip.Length)
@@ -141,6 +142,48 @@ namespace Trio
                     durationMs = frames * us / 1000; frameUs = us; return true;
                 }
                 i += 8 + size + (size & 1);
+            }
+            return false;
+        }
+
+        static long Be32(byte[] b, long at) { return at < 0 || at + 4 > b.Length ? -1 : ((long)b[at] << 24) | ((long)b[at + 1] << 16) | ((long)b[at + 2] << 8) | b[at + 3]; }
+
+        // The box `kind` directly inside b[at..to): its payload's start and end, or false.
+        static bool Box(byte[] b, long at, long to, string kind, out long start, out long end)
+        {
+            start = end = 0; to = Math.Min(to, b.Length);
+            while (at + 8 <= to)
+            {
+                long s32 = Be32(b, at), hdr = 8, size = s32;
+                if (s32 == 1) { if (at + 16 > to) return false; hdr = 16; size = (Be32(b, at + 8) << 32) | Be32(b, at + 12); }
+                else if (s32 == 0) size = to - at;
+                if (size < hdr || size > to - at) return false;
+                if (System.Text.Encoding.ASCII.GetString(b, (int)at + 4, 4) == kind) { start = at + hdr; end = at + size; return true; }
+                at += size;
+            }
+            return false;
+        }
+
+        // MP4: the first video track's frame count and frame length (its first
+        // time-to-sample entry), read from the index (moov); the same numbers the ship reads.
+        static bool Mp4Timing(byte[] clip, out long durationMs, out long frameUs)
+        {
+            durationMs = frameUs = 0;
+            long ms, me, ts, te, ds, de, hs, he, hd, hde, ns, ne, bs, be, ss, se;
+            if (!Box(clip, 0, clip.Length, "moov", out ms, out me)) return false;
+            for (long at = ms; Box(clip, at, me, "trak", out ts, out te); at = te)
+            {
+                if (!Box(clip, ts, te, "mdia", out ds, out de) || !Box(clip, ds, de, "hdlr", out hs, out he)) continue;
+                if (hs + 12 > clip.Length || System.Text.Encoding.ASCII.GetString(clip, (int)hs + 8, 4) != "vide") continue;
+                if (!Box(clip, ds, de, "mdhd", out hd, out hde) || !Box(clip, ds, de, "minf", out ns, out ne) || !Box(clip, ns, ne, "stbl", out bs, out be) || !Box(clip, bs, be, "stts", out ss, out se)) return false;
+                long scale = clip[hd] == 1 ? Be32(clip, hd + 20) : Be32(clip, hd + 12);
+                long entries = Be32(clip, ss + 4), frames = 0;
+                for (long i = 0; i < Math.Min(entries, 1 << 20); i++) { long n = Be32(clip, ss + 8 + 8 * i); if (n < 0) return false; frames += n; }
+                long delta = Be32(clip, ss + 12);
+                if (scale <= 0 || delta <= 0 || frames == 0) return false;
+                long us = delta * 1000000 / scale;
+                if (us == 0) return false;
+                durationMs = frames * us / 1000; frameUs = us; return true;
             }
             return false;
         }

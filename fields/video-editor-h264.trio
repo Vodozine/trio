@@ -1,0 +1,45 @@
+field: video-editor-h264
+
+there: the canvas, from 2,2 to 24,70
+that: a window titled "Video files", saying ""
+result: [files-window]
+
+there: the canvas, from 26,2 to 98,70
+that: a window titled "Preview", saying ""
+result: [preview-window]
+
+there: the canvas, from 2,72 to 98,98
+that: a window titled "Timeline", saying ""
+result: [timeline-window]
+
+there: the store
+that: a clip "sample.mp4"
+result: [first]
+
+there: the store
+that: a clip "screen.mp4"
+result: [second]
+
+there: inside [files-window], from 2,4 to 98,98
+that: a list of [first], [second], the pointer choosing one
+result: [chosen]
+
+there: inside [timeline-window], from 2,10 to 14,90
+that: a button "Play" playing [playhead]
+result: [play]
+
+there: inside [timeline-window], from 16,10 to 28,90
+that: a button "Stop" stopping [playhead]
+result: [stop]
+
+there: inside [timeline-window], from 30,10 to 98,90
+that: a playhead over [chosen], the space key playing and stopping it
+result: [playhead]
+
+there: inside [mother.h264-room]
+that: [harbour.h264] reading [chosen] at [playhead]
+result: [frame]
+
+there: inside [preview-window]
+that: [frame]
+result: [shown-frame]

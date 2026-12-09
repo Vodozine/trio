@@ -142,9 +142,10 @@ pub fn playhead<'a>(there: &'a str, that: &'a str) -> Result<Playhead<'a>, &'sta
     Ok(Playhead { clip, space, window, bounds })
 }
 
-/// Duration and frame interval read from an AVI's main header (`avih`), the same numbers the
-/// decoder ship walks. None if the bytes carry no plain RIFF AVI header.
+/// Duration and frame interval read from an AVI's main header (`avih`) or an MP4's index,
+/// the same numbers the decoder ships walk. None if the bytes carry no plain RIFF AVI header.
 pub fn clip_timing(clip: &[u8]) -> Option<(u64, u64)> {
+    if clip.get(4..8) == Some(&b"ftyp"[..]) { return mp4_timing(clip); }
     if clip.len() < 12 || &clip[..4] != b"RIFF" || &clip[8..12] != b"AVI " { return None; }
     let mut i = 12;
     while i + 8 <= clip.len() {
@@ -159,6 +160,56 @@ pub fn clip_timing(clip: &[u8]) -> Option<(u64, u64)> {
             return Some((frames * us / 1000, us));
         }
         i = i.checked_add(8 + size + (size & 1))?;
+    }
+    None
+}
+
+/// The box `kind` directly inside `b[at..to]`: its payload's start and end.
+fn mp4_box(b: &[u8], mut at: usize, to: usize, kind: &[u8; 4]) -> Option<(usize, usize)> {
+    let to = to.min(b.len());
+    while at + 8 <= to {
+        let s32 = u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?) as usize;
+        let (hdr, size) = match s32 {
+            1 => (16, u64::from_be_bytes(b.get(at + 8..at + 16)?.try_into().ok()?) as usize),
+            0 => (8, to - at),
+            n => (8, n),
+        };
+        if size < hdr || size > to - at { return None; }
+        if b.get(at + 4..at + 8)? == &kind[..] { return Some((at + hdr, at + size)); }
+        at += size;
+    }
+    None
+}
+
+fn be32(b: &[u8], at: usize) -> Option<u64> {
+    Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?) as u64)
+}
+
+/// MP4: the first video track's frame count and frame length (its first time-to-sample
+/// entry), read from the index (`moov`).
+fn mp4_timing(clip: &[u8]) -> Option<(u64, u64)> {
+    let (ms, me) = mp4_box(clip, 0, clip.len(), b"moov")?;
+    let mut at = ms;
+    while let Some((ts, te)) = mp4_box(clip, at, me, b"trak") {
+        at = te;
+        let Some((ds, de)) = mp4_box(clip, ts, te, b"mdia") else { continue };
+        let Some((hs, _)) = mp4_box(clip, ds, de, b"hdlr") else { continue };
+        if clip.get(hs + 8..hs + 12) != Some(&b"vide"[..]) { continue; }
+        let (hd, _) = mp4_box(clip, ds, de, b"mdhd")?;
+        let scale = if clip.get(hd) == Some(&1) { be32(clip, hd + 20)? } else { be32(clip, hd + 12)? };
+        let (ns, ne) = mp4_box(clip, ds, de, b"minf")?;
+        let (bs, be) = mp4_box(clip, ns, ne, b"stbl")?;
+        let (ss, _) = mp4_box(clip, bs, be, b"stts")?;
+        let entries = be32(clip, ss + 4)?;
+        let mut frames = 0u64;
+        for i in 0..entries.min(1 << 20) as usize {
+            frames += be32(clip, ss + 8 + 8 * i)?;
+        }
+        let delta = be32(clip, ss + 12)?;
+        if scale == 0 || delta == 0 || frames == 0 { return None; }
+        let us = delta * 1_000_000 / scale;
+        if us == 0 { return None; }
+        return Some((frames * us / 1000, us));
     }
     None
 }
@@ -366,5 +417,12 @@ mod tests {
         let st = State { playing: false, position_ms: 0, duration_ms: 1000, frame_us: 200_000 };
         assert_eq!((st.frame_ms(0), st.frame_ms(199), st.frame_ms(200), st.frame_ms(999)), (0, 0, 200, 800));
         assert_eq!(st.last_ms(), 800);
+    }
+
+    #[test]
+    fn clip_timing_reads_the_mp4_index() {
+        let clip = include_bytes!("../../tests/native/clip/screen.mp4");
+        assert_eq!(clip_timing(clip), Some((15300, 100_000)));
+        assert_eq!(clip_timing(&clip[..40]), None);
     }
 }

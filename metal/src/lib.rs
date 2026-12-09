@@ -1755,5 +1755,23 @@ that: a list of [second], the pointer choosing one
 result: [again]
 ";
         assert!(why_of(&two, "chosen").contains("one list per field"));
+        // One ship reads every member: clips of one kind.
+        assert!(why_of(&FILES.replace("a clip \"screen.avi\"", "a clip \"screen.mp4\""), "chosen").contains("a list holds clips of one kind"));
+    }
+
+    const H264: &str = include_str!("../../fields/video-editor-h264.trio");
+
+    #[test]
+    fn h264_field_names_its_ship_and_room() {
+        let m = machine(true);
+        let f = field::read(H264, m);
+        assert_eq!(f.held(), 11, "{}", strip(&f, m));
+        assert_eq!(crate::transport::member_file(&f, "first"), Some("sample.mp4"));
+        assert_eq!(crate::transport::member_file(&f, "second"), Some("screen.mp4"));
+        assert!(why_of(&H264.replace("a clip \"sample.mp4\"", "a clip \"sample.avi\""), "chosen").contains("a list holds clips of one kind"));
+        let room = include_str!("../../fields/h264-room.trio");
+        let at = room.find("that: ").unwrap() + 6;
+        let line = room[at..].lines().next().unwrap();
+        assert_eq!(crate::harbour::environment("the harbour", line), Ok(262144));
     }
 }

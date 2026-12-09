@@ -15,12 +15,14 @@ use core::ptr::{addr_of_mut, read_volatile, write_volatile};
 /// image (.bss). link.ld asserts the image ends below the stack, so this is real RAM
 /// that overlaps nothing else of hers.
 const CODE: (usize, usize) = (0, 64 * 1024);
-const SCRATCH: (usize, usize) = (64 * 1024, 128 * 1024);
-const RECORD: (usize, usize) = (192 * 1024, 4096);
-const INPUT: (usize, usize) = (196 * 1024, 256 * 1024);
+// Working memory up to 256 KB: the H.264 ship holds a clip's index, one coded frame
+// and the decoded picture's planes there.
+const SCRATCH: (usize, usize) = (64 * 1024, 256 * 1024);
+const RECORD: (usize, usize) = (320 * 1024, 4096);
+const INPUT: (usize, usize) = (324 * 1024, 256 * 1024);
 // Output room for one still frame (a canonical 320x240 24-bit BMP, frame::MAX_BYTES).
-const OUTPUT: (usize, usize) = (452 * 1024, 232 * 1024);
-const ARENA_BYTES: usize = 684 * 1024;
+const OUTPUT: (usize, usize) = (580 * 1024, 232 * 1024);
+const ARENA_BYTES: usize = 812 * 1024;
 const _: () = assert!(OUTPUT.1 >= crate::frame::MAX_BYTES);
 const _: () = assert!(OUTPUT.0 + OUTPUT.1 <= ARENA_BYTES);
 

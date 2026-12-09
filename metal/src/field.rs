@@ -1785,7 +1785,20 @@ fn cascade(f: &mut Field<'_>) {
                             else { None };
                         if let Some(w) = w { bad = Some((w, member)); break; }
                     }
-                    if let Some((w, member)) = bad { f.all[i].why = Some(Why::MaterialRef(noun, w, member)); changed = true; }
+                    if let Some((w, member)) = bad { f.all[i].why = Some(Why::MaterialRef(noun, w, member)); changed = true; continue; }
+                    // One ship reads every member: a list holds clips of one kind (one file ending).
+                    let mut kind: Option<&str> = None;
+                    let mut mixed = false;
+                    for member in l.names() {
+                        for j in 0..f.count {
+                            if !f.all[j].name().eq_ignore_ascii_case(member) { continue; }
+                            if let Some(Noun::Clip { file }) = f.all[j].noun {
+                                let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+                                match kind { None => kind = Some(ext), Some(k) => if !k.eq_ignore_ascii_case(ext) { mixed = true; } }
+                            }
+                        }
+                    }
+                    if mixed { f.all[i].why = Some(Why::Window("a list holds clips of one kind")); changed = true; }
                     continue;
                 }
                 Noun::Ship(crate::harbour::Ship { input: crate::harbour::Input::Named { playhead: Some(p), .. }, .. }) => (p, |n| matches!(n, Some(Noun::Playhead(_)))),

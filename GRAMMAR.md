@@ -909,3 +909,24 @@ every frame byte-identical to the Windows frame). The second clip, `tests/native
 screen.avi`, is the user's 15.3 s screen recording at 320x180, 10 frames a second;
 `screen.crc` beside it lists the CRC32 of each frame the ship decodes.
 
+
+## Field notes: H.264 clips (9 December 2026)
+
+Decided with the user: key frames first, MP4 clips, and the ship is named in the field.
+No new words: `fields/video-editor-h264.trio` is the files field with `.mp4` clips and
+`[harbour.h264] reading [chosen] at [playhead]` inside `[mother.h264-room]`
+(`fields/h264-room.trio`: 262144 bytes of working memory; the H.264 ship in the 64 KB
+MJPEG room is refused before entry, "insufficient scratch grant"). One new refusal:
+**a list holds clips of one kind** (one file ending), because one ship reads every member.
+Both hosts read an MP4's frame timing from its index (`moov`: `mdhd` timescale, `stts`).
+
+The ship (`harbour-native/h264/`, 36.8 KB, no panic paths) holds CAVLC I slices
+(I4x4, I16x16, I_PCM), any number of slices, deblocking, 4:2:0 8-bit up to 320x240,
+from an MP4 whose index comes before its media. Refused by name: P/B frames
+(0x80000027), CABAC (0x8000002A), index after media (0x80000022), over 320x240
+(0x80000029). Proofs: `tests/H264Tests.cs` (45 checks: every frame of six encodings
+byte-identical to ffmpeg's decode), `tests/H264FieldTests.cs` (18), and
+`metal/prove-h264.py` (17: all 152 played frames of `screen.mp4` byte-identical to the
+Windows frames, median ship run 47 ms). Metal's working-memory region is now 256 KB.
+Next step, not started: P frames (needs a ship that keeps its reference picture between
+frames, ship format version 2).

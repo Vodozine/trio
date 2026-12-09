@@ -78,6 +78,9 @@ namespace Trio
                     string why=Material(member,"a clip",n=>deck.IsClip(n));
                     if(why!=null) {controls[listIt]=why;break;}
                 }
+            // One ship reads every member: a list holds clips of one kind (one file ending).
+            if(listIt!=null && controls[listIt]==null && System.Linq.Enumerable.Count(System.Linq.Enumerable.Distinct(System.Linq.Enumerable.Select(list.Members,n=>System.IO.Path.GetExtension(deck.FileOf(n)??"").ToLowerInvariant())))>1)
+                controls[listIt]="a list holds clips of one kind";
             deck.Resolve=n=>ListHeld && n==ListName ? list.Members[Chosen] : n;
             foreach(var s in deck.Slots)
                 if(s.Spec!=null && s.Spec.ReadsName!=null && IsList(s.Spec.ReadsName) && !ListHeld) deck.Refuse(s,"its material ["+s.Spec.ReadsName+"] is not held");
