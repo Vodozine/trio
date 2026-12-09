@@ -8,19 +8,11 @@ executes; a substrate holds the field continuously true. See `SPEC.md`.
 **For engineers:** https://vodozine.github.io/trio/ (source: `docs/index.html`).
 
 Trio runs on two substrates: the Windows one below, and `metal/`, which boots a
-bare PC with no operating system. On `master`, `metal/` holds the clock and
-timer in `tests/metal/` (see `docs/METAL-HANDS.md`; build with
-`python metal/make-image.py`). The same natural-prose browser field
-(`fields/browser.trio`, 6 of 6 local intentions held + `the remote` witnessed
-outside) runs on both Windows (reusable Network Border + HTML-free Flow UI
-Surface, on `master` since `7468e0e`, with raster image loading underway) and
-bare metal (`7466ce5` on the
-[`browser-substrate`](https://github.com/Vodozine/trio/tree/browser-substrate)
-branch, not yet merged: 4 GB paging, polled
-PS/2 keys, PCI scan + Intel `e1000`, `smoltcp` DHCP/DNS/TCP, HTTP/1.1, and
-80-column HTML; zero OS, zero heap, all `unsafe` confined to `hands.rs` and
-`wake.s`; verified in QEMU 13/13 and on a live diskless x86-64 VM 11/11, with
-HTTPS honestly closed as `[no-tls]` until TLS 1.3 is added).
+bare PC with **no operating system** — no kernel, no processes, no heap. On bare
+metal it browses the web over HTTPS, keeps fields on its own disk, and asks a
+language model on the local network for new fields in plain English. The model
+answers in Trio text, never machine code, and anything it invents that the
+machine can't hold is refused by name. See [Bare metal](#bare-metal-no-operating-system) below.
 
 **How trio was made.** Designed by Vodozine, co-authored with AI.
 
@@ -35,8 +27,8 @@ clean up existing species, or build a new substrate.
 - **Starter tasks:** browse [`good first issue`](https://github.com/Vodozine/trio/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
   (including no-code field writing and runtime proofs) and
   [`help wanted`](https://github.com/Vodozine/trio/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
-  (a third substrate such as Linux/Raspberry Pi/web, TLS 1.3 on bare metal, and
-  migrating the remaining keyword-chain species).
+  (a third substrate such as Linux/Raspberry Pi/web, interrupts and real USB
+  hardware on bare metal, and migrating the remaining keyword-chain species).
 - **Questions and design talk:** open a thread in
   [GitHub Discussions](https://github.com/Vodozine/trio/discussions).
 
@@ -70,6 +62,41 @@ Trio.exe --help              (CLI usage)
 
 Conformance suite (`tests/days/run.ps1`): **85 of 85** checks pass.
 Runtime proof suite (`tests/proof/run.ps1`): **28 of 28** checks pass.
+
+## Bare metal: no operating system
+
+`metal/` is a second substrate in `no_std` Rust plus a little assembly. It boots
+a bare x86-64 PC from its own boot sector. Every `unsafe` line lives in
+`metal/src/hands.rs` and `wake.s`; everything above the hands is safe Rust, and
+there is no heap. What it holds today, each proved in QEMU and most of it live
+on a Proxmox VM:
+
+- **Hands:** 800×600 VBE pixels, PS/2 keyboard and mouse, the CMOS clock, an
+  IDE disk (`TRIOSTOR`), Intel `e1000` networking, and a tone out.
+- **The web:** DHCP, DNS, TCP and HTTP/1.1 via `smoltcp`; HTTPS over TLS 1.3,
+  falling back to TLS 1.2 only when 1.3 is refused, with ECDSA and RSA chains
+  checked against 170 roots. Pages lay out as wrapped text with clickable
+  links. gzip is refused as `[unheld-encoding]`.
+- **Mother, the AI harness:** a one-line prompt. Bare metal sends the request
+  to an OpenAI-compatible model on the LAN (we use a local Qwen 4 35B under
+  `llama.cpp`), reads back Trio text, and settles it as a live field in RAM.
+  `F2` keeps it on disk, `Esc` tosses it, `F3` lists kept fields, `F4` opens a
+  chat dock where the model answers in plain English and admits what the
+  machine can't hold. Proved live: creation and keeping 10/10, two-field
+  workspaces 10/10, browser + chat 7/7.
+- **Days:** the calendar's month grid, lifted word for word from
+  `fields/calendar.trio`, holds 5 of 5 on both substrates (QEMU 10/10).
+
+**Honest limits.** The model is not on the bare machine; it runs on another
+computer, and the hop to it is plain HTTP, so keep it on a trusted LAN. Fields
+are capped at 8 KB. The machine still polls instead of sleeping on interrupts,
+and the bare-metal reader is a second copy of the Windows one, not shared code.
+
+Build an image with `python metal/make-image.py fields/mother.trio` (stable Rust
+with `rustup target add x86_64-unknown-none`, plus Python). Maps for each hand: `docs/METAL-HANDS.md`,
+`docs/METAL-BROWSER-HANDS.md`, `docs/METAL-MOTHER-HANDS.md`,
+`docs/METAL-MOTHER-CHAT.md`, `docs/METAL-DAYS-HANDS.md`,
+`docs/METAL-SOUND-HANDS.md`.
 
 ## Runtime proofs and the harvester
 

@@ -458,7 +458,7 @@ Results:    <span class="ok">59 proven</span>, 183 unverified, <span class="ok">
           <li><b>keys</b> polled PS/2 keyboard (<code>0x64</code>/<code>0x60</code>) &mdash; type URLs, <code>Tab</code> links, <code>Enter</code>, scroll, back/forward, reload</li>
           <li><b>bus + wire</b> PCI scan (<code>0xCF8</code>/<code>0xCFC</code>) + polled Intel <code>e1000</code> (<code>82540EM</code>) with static DMA rings in <code>.bss</code></li>
           <li><b>cross</b> pure safe <code>no_std</code> Rust: <code>smoltcp</code> DHCPv4, ARP, DNS, TCP + HTTP/1.1 redirects/chunked + 80-col HTML flow</li>
-          <li><b>honesty</b> all <code>unsafe</code> stays in <code>hands.rs</code> and <code>wake.s</code>; HTTPS confesses <code>[no-tls]</code> until TLS 1.3 is added, gzip confesses <code>[unheld-encoding]</code></li>
+          <li><b>honesty</b> all <code>unsafe</code> stays in <code>hands.rs</code> and <code>wake.s</code>; HTTPS confessed <code>[no-tls]</code> at this commit (TLS 1.3 and 1.2 landed later, in <code>943dc99</code> and <code>f2fe646</code>), gzip confesses <code>[unheld-encoding]</code></li>
         </ul>
         <p style="margin-top:14px">Verified end-to-end in QEMU (13/13 browser checks, 6/6 network regression checks) and on a live diskless x86-64 VM (11/11 checks across <code>example.com</code>, <code>info.cern.ch</code> link follow and back, and an HTTP redirect with honest gzip confession). See <code>docs/METAL-BROWSER-HANDS.md</code>.</p>
       </div>
@@ -606,7 +606,7 @@ Results:    <span class="ok">59 proven</span>, 183 unverified, <span class="ok">
     </div>
 
     <div class="term" style="margin-top:34px">
-      <div class="bar"><i></i><i></i><i></i><span>bare-metal serial witness · diskless x86-64 VM, no OS</span></div>
+      <div class="bar"><i></i><i></i><i></i><span>bare-metal serial witness · diskless x86-64 VM, no OS · commit 7466ce5, before TLS</span></div>
       <pre class="static">trio-metal: browser: <span class="ok">6 of 6 intentions held</span>  ·  <span class="why">outside, not ours to hold: “the remote”</span>
   ·  machine offers: pixels, keys, a clock, a network
 wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
