@@ -248,7 +248,7 @@
     </div>
 
     <div class="why-points">
-      <div><b>Fewer tokens.</b>The whole state of a program is one short strip. The AI doesn't re-read code to learn where it stands; it reads which intentions hold and why the others don't.</div>
+      <div><b>One strip says where you stand.</b>The whole state of a program is one short strip. The AI doesn't re-read code to learn where it stands; it reads which intentions hold and why the others don't.</div>
       <div><b>No building ahead.</b>Nothing is added until a confession asks for it. On bare metal, the strip said <i>&ldquo;this field uses pixels and a clock &mdash; nothing more&rdquo;</i>, and that sentence was the whole spec.</div>
       <div><b>The human keeps oversight.</b>The field, the confession and the fix are all readable prose. You can judge what the AI is doing without reading its code.</div>
     </div>
@@ -691,9 +691,9 @@ wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
 
     <div class="stats">
       <div class="stat"><div class="v" style="color:var(--held)">4 / 4</div><div class="l">Trio scored runs passed all 6 steps (<code>Sol</code>, <code>Opus</code>, local <code>Qwen 4 35b</code>, <code>Grok</code>), render-checked at every step</div></div>
-      <div class="stat"><div class="v" style="color:var(--there)">−41–57%</div><div class="l">fewer output tokens in Trio vs C# across all 3 paired models (<code>Opus</code> −41%, <code>Grok</code> −52%, <code>Qwen</code> −57%)</div></div>
-      <div class="stat"><div class="v" style="color:var(--that)">13 vs 94–127</div><div class="l">final lines written across all 6 steps (<code>.trio</code> field vs C# WinForms)</div></div>
       <div class="stat"><div class="v" style="color:var(--result)">1 / 6</div><div class="l">local <code>Qwen 4 35b</code> in C# (clipped/off-centre labels S1–S4 and wrong Step 6), vs <b>6 / 6</b> in Trio</div></div>
+      <div class="stat"><div class="v" style="color:var(--that)">13 vs 94–127</div><div class="l">final lines written across all 6 steps (<code>.trio</code> field vs C# WinForms)</div></div>
+      <div class="stat"><div class="v" style="color:var(--there)">−41–57%</div><div class="l">output tokens, Trio vs C# (<code>Opus</code> −41%, <code>Grok</code> −52%, <code>Qwen</code> −57%); fresh input was higher in Trio on all 3 pairs</div></div>
     </div>
 
     <div class="tbl-wrap">
@@ -782,9 +782,9 @@ wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
     </div>
 
     <ul class="ticks" style="margin-top:28px">
-      <li><b>Consistent signal across all 3 paired models &mdash; output down, upfront input up:</b> Trio cut output tokens by <b>41–57%</b> on every paired model (<code>Opus −41%</code>, <code>Grok −52%</code>, <code>Qwen −57%</code>), shrank the final program 7–10× (<code>13</code> lines vs <code>94–127</code>), and trimmed active time ~15% on Opus and Qwen (Grok was slightly faster in C#: <code>113.3s</code> vs <code>127.1s</code>). Yet fresh input was higher in Trio on all 3 pairs because every cold Trio chat reads <code>SPEC.md</code> and <code>GRAMMAR.md</code> upfront (~36 KB). On a short 6-step task, that one-time read outweighs the output saving; testing longer sessions is what settles total-token payback.</li>
       <li><b>Geography keeps weaker models honest:</b> Local <code>Qwen 4 35b</code> compiled WinForms C# cleanly four times with zero compiler errors, yet shipped <code>100×23</code> labels clipped to <code>"Uptim"</code> and off-centre left &mdash; then claimed in Step 6 that the window was centred and readable. In Trio, the substrate places intentions by geography, so every model produced the exact same clean layout and scored 6/6.</li>
       <li><b>Render every step:</b> Reading C# source missed Qwen's layout bug until we drew the actual window. Every step is now captured on screen, any clipped or misplaced window fails that step, and Step 6 must match the render.</li>
+      <li><b>Measured across all 3 paired models &mdash; output down, upfront input up:</b> Output tokens in Trio were lower by <b>41–57%</b> on every paired model (<code>Opus −41%</code>, <code>Grok −52%</code>, <code>Qwen −57%</code>), final programs were 7–10× shorter (<code>13</code> lines vs <code>94–127</code>), and active time was ~15% lower on Opus and Qwen (Grok was slightly faster in C#: <code>113.3s</code> vs <code>127.1s</code>). Yet fresh input was higher in Trio on all 3 pairs because every cold Trio chat reads <code>SPEC.md</code> and <code>GRAMMAR.md</code> upfront (~36 KB). On a short 6-step task, that one-time read outweighs the output saving; testing longer sessions is what settles total-token payback.</li>
       <li><b>* Compare fresh input within a model only:</b> Agent harness context dominates fresh input (Grok carries ~385k context per turn; Sol 2.2M fresh across the session), so cross-provider input totals reflect harness setup rather than the language. On Grok C#, a pause before Turn 5 also expired the prompt cache (~98k fresh on T5 alone), so unpaused Grok C# fresh input would be lower still (~120k).</li>
     </ul>
 
@@ -901,7 +901,7 @@ wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
       <div><b>The AI isn't on the bare machine.</b>Mother asks a model running on another computer on the local network, over plain HTTP. There's no encryption on that hop, so it belongs on a trusted LAN only. A field is capped at 8&nbsp;KB, chat turns at 768 bytes, and only the last 4 turns go back to the model. The model can only write Trio text, and the bare reader holds a small set of nouns (pictures, clocks, workspaces, the browser), so most requests end in an honest refusal, not an app.</div>
       <div><b>The bare machine still polls.</b>With no interrupts yet, both the clock and the bare-metal browser poll hardware (RTC/RDTSC, PS/2, e1000 rings) and keep one CPU core busy. Interrupts and sleep between events are still ahead.</div>
       <div><b>The web is huge.</b>Both browsers, Windows and bare metal, are on <code>master</code>. JavaScript, full CSS layout, forms, and SVG/WebP remain honestly unheld and named on every page's confession bar.</div>
-      <div><b>Total-token savings aren't proven on short sessions yet.</b>Experiment 1 (7 scored runs across 3 paired models: Opus, Grok, and local Qwen 4 35b) shows Trio consistently cuts output tokens by 41–57%, shrinks programs 7–10×, and prevents clipped layouts on weaker models &mdash; but fresh input is higher because every cold Trio chat reads <code>SPEC.md</code> and <code>GRAMMAR.md</code> once. Proving total-token savings takes longer multi-step sessions (or a smaller/cached grammar) where that fixed upfront read pays back.</div>
+      <div><b>Total token use is not settled.</b>In Experiment 1 (7 scored runs across 3 paired models: Opus, Grok, and local Qwen 4 35b), output tokens were 41–57% lower in Trio and programs 7–10× shorter, but fresh input was higher because every cold Trio chat reads <code>SPEC.md</code> and <code>GRAMMAR.md</code> once. On this short 6-step task that upfront read outweighed the output difference; longer sessions would show how the totals compare.</div>
       <div><b>The AI still writes the judge.</b>Until the SDK separates them, the same AI writes the fields and the substrate that confesses about them. A noun that claims &ldquo;held&rdquo; when it isn't would make the loop lie. The conformance checks guard this, but they are AI-written too, so a human spot-checks.</div>
       <div><b>New kinds of app cost primitives.</b>The first field in a new domain usually needs new C# or Rust nouns. The bet is amortisation: the icon cost five nouns, the cat one, and the next picture zero.</div>
       <div><b>A closed grammar, not natural language.</b>That's deliberate, for determinism and refusal by name, but you're writing in a dialect, and unknown phrasing is unheld rather than guessed.</div>
