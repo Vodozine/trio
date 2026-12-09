@@ -12,6 +12,7 @@ pub mod png;
 pub mod pointer;
 pub mod rsa;
 pub mod store;
+pub mod tls12;
 pub mod web;
 
 #[cfg(test)]
@@ -839,5 +840,184 @@ mod rsa_tests {
         assert!(Key { n: &even, e: &[1, 0, 1] }.size().is_none());
         let ok = [0xFFu8; 256];
         assert_eq!(Key { n: &ok, e: &[1, 0, 1] }.size(), Some(256));
+    }
+}
+
+#[cfg(test)]
+mod tls12_tests {
+    use super::tls12::{
+        self, AeadState, AuthKind, Tls12Error, Tls12Verifier, DOWNGRADE_TLS12, DOWNGRADE_TLS13,
+    };
+
+    fn hex(s: &str) -> Vec<u8> {
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    }
+
+    #[test]
+    fn tls12_prf_sha256_and_sha384_match_python_reference() {
+        let secret: Vec<u8> = (1u8..=32).collect();
+        let seed: Vec<u8> = (0xA0u8..=0xDF).collect();
+
+        let mut p256 = [0u8; 48];
+        tls12::prf_sha256(&secret, b"master secret", &seed[..32], &seed[32..], &mut p256);
+        assert_eq!(
+            p256.as_slice(),
+            hex("77a6ee87ac26a6a8af37fbf961d6322751a43356953bb24b221dfbedf00d65efc6dc40260c44355e99a1be83afe7f75a")
+        );
+
+        let mut p384 = [0u8; 48];
+        tls12::prf_sha384(&secret, b"extended master secret", &seed, &[], &mut p384);
+        assert_eq!(
+            p384.as_slice(),
+            hex("a9d6b5aa1b4288ca01ce1b57049dcca50fc5f5ca2b902886b95b8caef166fcd24f4f36ab74f2fb8209a9a3a15d4ef6fe")
+        );
+
+        let mut kb256 = [0u8; 40];
+        tls12::prf_sha256(&p256, b"key expansion", &seed, &[], &mut kb256);
+        assert_eq!(
+            kb256.as_slice(),
+            hex("0e3a771676abe6886b237762c0cce8eb5e4504113501eed6a9ce054d036129e216a774e7f5fbd60c")
+        );
+
+        let mut kb384 = [0u8; 72];
+        tls12::prf_sha384(&p384, b"key expansion", &seed, &[], &mut kb384);
+        assert_eq!(
+            kb384.as_slice(),
+            hex("36a3bdeb8bfb2c952e605eef32574dc0052edfb54eab2c93e2271a4a2d9d8931e5502dca14190bd07887d75d9725442137281e6936f0e0f5650a1573d5eaacc7c89a7bcd719651e7")
+        );
+    }
+
+    #[test]
+    fn tls12_aead_128_and_256_roundtrip_and_tamper_rejection() {
+        let k128 = [0x11u8; 16];
+        let k256 = [0x22u8; 32];
+        let iv = [0xA1, 0xB2, 0xC3, 0xD4];
+        let msg = b"GET / HTTP/1.1\r\nHost: visir.is\r\n\r\n";
+
+        for state in [AeadState::new_128(&k128, iv), AeadState::new_256(&k256, iv)] {
+            let mut rec = [0u8; 128];
+            let n = state.seal_record(7, 23, msg, &mut rec).expect("seal");
+            assert_eq!(n, 5 + 8 + msg.len() + 16);
+            assert_eq!(&rec[0..3], &[23, 0x03, 0x03]);
+
+            // Valid open succeeds
+            let mut payload = rec[5..n].to_vec();
+            let plain = state.open_in_place(7, 23, &mut payload).expect("open");
+            assert_eq!(plain, msg);
+
+            // Wrong sequence number fails AAD
+            let mut bad_seq = rec[5..n].to_vec();
+            assert!(state.open_in_place(8, 23, &mut bad_seq).is_none());
+
+            // Wrong content type fails AAD
+            let mut bad_ct = rec[5..n].to_vec();
+            assert!(state.open_in_place(7, 22, &mut bad_ct).is_none());
+
+            // Flipped ciphertext bit fails GCM tag
+            let mut flipped = rec[5..n].to_vec();
+            flipped[10] ^= 0x01;
+            assert!(state.open_in_place(7, 23, &mut flipped).is_none());
+        }
+    }
+
+    #[test]
+    fn tls12_downgrade_sentinel_detected() {
+        let mut r = [0x55u8; 32];
+        assert!(!tls12::has_downgrade_sentinel(&r));
+        r[24..32].copy_from_slice(&DOWNGRADE_TLS13);
+        assert!(tls12::has_downgrade_sentinel(&r));
+        r[24..32].copy_from_slice(&DOWNGRADE_TLS12);
+        assert!(tls12::has_downgrade_sentinel(&r));
+    }
+
+    struct MemPipe {
+        rx: Vec<u8>,
+        rx_pos: usize,
+        tx: Vec<u8>,
+    }
+
+    impl embedded_io::ErrorType for MemPipe {
+        type Error = embedded_io::ErrorKind;
+    }
+
+    impl embedded_io::Read for MemPipe {
+        fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error> {
+            let rem = self.rx.len() - self.rx_pos;
+            if rem == 0 {
+                return Ok(0);
+            }
+            let take = rem.min(buf.len());
+            buf[..take].copy_from_slice(&self.rx[self.rx_pos..self.rx_pos + take]);
+            self.rx_pos += take;
+            Ok(take)
+        }
+    }
+
+    impl embedded_io::Write for MemPipe {
+        fn write(&mut self, buf: &[u8]) -> Result<usize, Self::Error> {
+            self.tx.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> Result<(), Self::Error> {
+            Ok(())
+        }
+    }
+
+    struct FakeRng(u64);
+    impl rand_core::RngCore for FakeRng {
+        fn next_u32(&mut self) -> u32 {
+            self.next_u64() as u32
+        }
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            self.0
+        }
+        fn fill_bytes(&mut self, dest: &mut [u8]) {
+            for b in dest.iter_mut() {
+                *b = (self.next_u64() >> 24) as u8;
+            }
+        }
+        fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand_core::Error> {
+            self.fill_bytes(dest);
+            Ok(())
+        }
+    }
+    impl rand_core::CryptoRng for FakeRng {}
+
+    struct NoopVerifier;
+    impl Tls12Verifier for NoopVerifier {
+        type Error = &'static str;
+        fn verify_cert_chain(&mut self, _certs: &[&[u8]]) -> Result<(), Self::Error> {
+            Ok(())
+        }
+        fn verify_ske(&mut self, _a: AuthKind, _s: u16, _p: &[u8], _sig: &[u8]) -> Result<(), Self::Error> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn tls12_exchange_refuses_downgraded_server_hello() {
+        // ServerHello (version 0x0303, random ending in DOWNGRD\x01, cipher 0xC02F, comp 0)
+        let mut sh = Vec::new();
+        sh.extend_from_slice(&[0x03, 0x03]);
+        sh.extend_from_slice(&[0x11u8; 24]);
+        sh.extend_from_slice(&DOWNGRADE_TLS13);
+        sh.push(0); // session_id_len
+        sh.extend_from_slice(&[0xC0, 0x2F, 0x00]); // cipher + comp
+        let mut rec = vec![22u8, 0x03, 0x03];
+        let hs_len = 4 + sh.len();
+        rec.extend_from_slice(&(hs_len as u16).to_be_bytes());
+        rec.push(2); // ServerHello
+        rec.extend_from_slice(&[0, ((sh.len() >> 8) & 0xFF) as u8, (sh.len() & 0xFF) as u8]);
+        rec.extend_from_slice(&sh);
+
+        let pipe = MemPipe { rx: rec, rx_pos: 0, tx: Vec::new() };
+        let mut rng = FakeRng(0xCAFE_BABE);
+        let mut ver = NoopVerifier;
+        let mut out = [0u8; 256];
+        let mut rx = [0u8; 4096];
+        let mut tx = [0u8; 1024];
+        let r = tls12::exchange(pipe, &mut rng, &mut ver, "example.com", b"GET / HTTP/1.1\r\n\r\n", &mut out, &mut rx, &mut tx);
+        assert_eq!(r, Err(Tls12Error::Downgrade));
     }
 }

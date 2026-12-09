@@ -146,6 +146,8 @@ pub struct Got {
     pub cut: bool,
     pub ms: u64,
     pub addr: Ipv4Address,
+    /// True when the crossing fell back from TLS 1.3 to TLS 1.2 (Stage 3c).
+    pub tls12: bool,
 }
 
 /// The network, once the wire is up: one interface, DHCP, DNS and one TCP socket, polled.
@@ -249,7 +251,8 @@ impl<'s> Net<'s> {
         if tls {
             self.connect(addr, port)?;
             let pipe = Pipe { card: &mut self.card, iface: &mut self.iface, sockets: &mut self.sockets, tcp: self.tcp };
-            let r = tls::exchange(pipe, host, request, out, &mut self.tls_rx[..], &mut self.tls_tx[..]);
+            let mut r = tls::exchange(pipe, host, request, out, &mut self.tls_rx[..], &mut self.tls_tx[..]);
+            let mut used_tls12 = false;
             {
                 let s = self.sockets.get_mut::<tcp::Socket>(self.tcp);
                 if r.is_err() {
@@ -261,8 +264,27 @@ impl<'s> Net<'s> {
             for _ in 0..20 {
                 self.iface.poll(now(), &mut self.card, &mut self.sockets);
             }
+            // Stage 3c: fall back to TLS 1.2 on a fresh TCP connection ONLY when TLS 1.3
+            // rejected the handshake itself (never on cert, signature, entropy, clock, or I/O faults).
+            if r == Err(TlsFault::Handshake) {
+                self.connect(addr, port)?;
+                let pipe = Pipe { card: &mut self.card, iface: &mut self.iface, sockets: &mut self.sockets, tcp: self.tcp };
+                r = tls::exchange_tls12(pipe, host, request, out, &mut self.tls_rx[..], &mut self.tls_tx[..]);
+                used_tls12 = r.is_ok();
+                {
+                    let s = self.sockets.get_mut::<tcp::Socket>(self.tcp);
+                    if r.is_err() {
+                        s.abort();
+                    } else {
+                        s.close();
+                    }
+                }
+                for _ in 0..20 {
+                    self.iface.poll(now(), &mut self.card, &mut self.sockets);
+                }
+            }
             let (len, cut) = r.map_err(Closed::Tls)?;
-            return Ok(Got { len, cut, ms: hands::millis().saturating_sub(start), addr });
+            return Ok(Got { len, cut, ms: hands::millis().saturating_sub(start), addr, tls12: used_tls12 });
         }
         self.connect_start(addr, port)?;
 
@@ -321,7 +343,7 @@ impl<'s> Net<'s> {
         for _ in 0..20 {
             self.iface.poll(now(), &mut self.card, &mut self.sockets);
         }
-        Ok(Got { len, cut, ms: hands::millis().saturating_sub(start), addr })
+        Ok(Got { len, cut, ms: hands::millis().saturating_sub(start), addr, tls12: false })
     }
 
     /// Aborts whatever the socket held and starts a new connection from a fresh local port.

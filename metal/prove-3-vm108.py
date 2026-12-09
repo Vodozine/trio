@@ -2,8 +2,9 @@
 Stops VM 108, sets cpu=host (so RDRAND reaches the guest) and the Stage 3 ISO, cold-starts it,
 reads COM1 through Proxmox's termproxy, and types with Proxmox's sendkey (real PS/2 keys).
 Checks: boot https://example.com, https://en.wikipedia.org/, https://mbl.is/ (crosses or closes
-by name), plain http://info.cern.ch still crosses, and (Stage 3b) island.is and landsbankinn.is
-over RSA chains. VM 108 is stopped at the end, whatever happens.
+by name), plain http://info.cern.ch still crosses, (Stage 3b) island.is and landsbankinn.is
+over RSA chains, and (Stage 3c) https://visir.is/ via TLS 1.2 fallback. VM 108 is stopped at
+the end, whatever happens.
 Usage (from the trio repo root): python ../trio-browser/metal/prove-3-vm108.py"""
 import ssl, sys, threading, time, urllib.parse
 from pathlib import Path
@@ -134,7 +135,7 @@ try:
     go("info.cern.ch")
     check("VM 108: plain http://info.cern.ch still crosses", wait_for("nav[go 4/4]: http://info.cern.ch -> HTTP 200", 40, pos))
 
-    # Stage 3b: chains that are RSA end to end.
+    # Stage 3b: chains that are RSA end to end (still TLS 1.3).
     for n, site in ((5, "https://island.is/"), (6, "https://landsbankinn.is/")):
         pos = len(text())
         go(site)
@@ -142,7 +143,19 @@ try:
         time.sleep(1)
         rl = line_for(f"nav[go {n}/{n}]", pos)
         print(f"   {site}:", rl[:180])
-        check(f"VM 108: {site} crosses over an RSA chain (Stage 3b)", "-> HTTP 200" in rl)
+        check(f"VM 108: {site} crosses over an RSA chain in TLS 1.3 (Stage 3b)", "-> HTTP 200" in rl and "| TLS 1.2" not in rl)
+
+    # Stage 3c: TLS 1.2 fallback (visir.is has no TLS 1.3).
+    pos = len(text())
+    go("https://visir.is/")
+    wait_for("nav[go 7/7]: ", 90, pos)
+    time.sleep(1)
+    vl = line_for("nav[go 7/7]", pos)
+    print("   https://visir.is/:", vl[:200])
+    check(
+        "VM 108: https://visir.is/ crosses HTTP 200 via TLS 1.2 fallback (Stage 3c)",
+        "-> HTTP 200" in vl and "www.visir.is" in vl and "| TLS 1.2" in vl,
+    )
 finally:
     stop.set()
     call("POST", VM + "/status/stop")

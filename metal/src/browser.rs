@@ -257,6 +257,7 @@ enum Outcome {
         redirects: u8,
         kind: Kind,
         addr: [u8; 4],
+        tls12: bool,
     },
     Closed { tag: &'static str, why: &'static str },
 }
@@ -608,7 +609,7 @@ fn confess(out: &mut LineBuf, outcome: &Outcome, doc: &Doc, full: bool) {
     let _ = match *outcome {
         Outcome::Waiting => write!(out, " [confession] the border waits for the wire"),
         Outcome::Closed { tag, why } => write!(out, " [confession] border closed [{}]: {}", tag, why),
-        Outcome::Open { status, ctype, ctype_len, encoding, encoding_len, bytes, ms, cut, redirects, kind, addr } => {
+        Outcome::Open { status, ctype, ctype_len, encoding, encoding_len, bytes, ms, cut, redirects, kind, addr, tls12 } => {
             let ctype = core::str::from_utf8(&ctype[..ctype_len]).unwrap_or("");
             let short = ctype.split(';').next().unwrap_or("");
             let enc = core::str::from_utf8(&encoding[..encoding_len]).unwrap_or("");
@@ -618,6 +619,9 @@ fn confess(out: &mut LineBuf, outcome: &Outcome, doc: &Doc, full: bool) {
                 let _ = write!(out, " | {}", if full { ctype } else { short });
             }
             let _ = write!(out, " | {} B | {} ms", bytes, ms);
+            if tls12 {
+                let _ = write!(out, " | TLS 1.2");
+            }
             if redirects > 0 {
                 let _ = write!(out, " | {} redirect{}", redirects, if redirects == 1 { "" } else { "s" });
             }
@@ -792,6 +796,7 @@ fn cross(shell: &mut Shell, net: &mut Result<Net, &'static str>, doc: &mut Doc, 
             redirects,
             kind: r.kind,
             addr: got.addr.octets(),
+            tls12: got.tls12,
         };
     };
 

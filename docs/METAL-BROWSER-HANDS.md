@@ -197,6 +197,88 @@ tested so it never burns a host core idle.
    island.is and landsbankinn.is. Image 559 KB (fits only because of L1). Root source note:
    the table merges the Windows root store with the Mozilla bundles on this PC, so it may
    trust a few roots Mozilla alone would not.
-5. **Stage 4 (optional, later) — Pixel framebuffer & images**
-   Only after Stage 3 is solid: move from 80×25 text mode to a VBE/UEFI linear framebuffer
-   with a bitmap font and `no_std` PNG/JPEG decoder so bare metal can paint held pictures.
+4d. **Stage 3c — TLS 1.2 fallback (paper map, 2026-12-08)**
+   *Why:* sites such as `visir.is` offer TLS 1.2 only (answering a TLS 1.3-only ClientHello
+   with a fatal `protocol_version` alert `0x02 0x46` before any certificate is sent).
+   *No new hands, zero new crates:* reuses `RDRAND`, CMOS RTC, `roots.rs` (170 roots),
+   `rsa.rs`, and crates already in `Cargo.lock` (`p256` `ecdh`, `aes-gcm`, `hmac`, `sha2`).
+   *Pieces:*
+   | piece | where | what |
+   |---|---|---|
+   | `tls12.rs` (new, pure) | lib + kernel | Zero-heap TLS 1.2 client (`ECDHE-ECDSA/RSA` + `AES-128-GCM-SHA256` / `AES-256-GCM-SHA384`, `secp256r1`, RFC 7627 Extended Master Secret, RFC 5746 renegotiation_info, RFC 8446 §4.1.3 downgrade sentinel check, AEAD record layer over `rx_buf`/`tx_buf`) |
+   | `tls.rs` | kernel | Shares `verify_der_chain` + `RootsVerifier` between TLS 1.3 and TLS 1.2 (`Tls12Verifier`), verifies `ServerKeyExchange` (ECDSA P-256/P-384, RSA-PSS, RSA PKCS#1 v1.5) matched to the cipher's auth kind, adds `TlsFault::Downgrade` (`[tls-downgrade]`) |
+   | `net.rs` + `browser.rs` | kernel | Always tries TLS 1.3 first; retries TLS 1.2 on a fresh TCP connection only on `TlsFault::Handshake` (never on cert/signature/entropy/clock/IO faults); confesses `TLS 1.2` in the strip and witness when fallback succeeded |
+   *Limits, confessed:* P-256 ECDHE + AES-GCM only (no CBC, no static RSA key transport, no
+   DHE, no SHA-1, no client certs, no renegotiation). Anything outside those closes
+   `[tls-handshake]`. A TLS 1.3 server downgraded onto TLS 1.2 closes `[tls-downgrade]`.
+   *Proof:* host `cargo test` (RFC 5246 PRF SHA-256/384 vectors, AES-128/256-GCM record seal
+   and tamper rejection, RFC 8446 downgrade sentinel, loopback handshake); QEMU `prove-3c.py`
+   (`visir.is` -> `www.visir.is` HTTP 200 confessing `TLS 1.2`, untrusted TLS 1.2 server
+   closes `[tls-untrusted]`, wrong-name TLS 1.2 server closes `[tls-cert-name]`, MITM
+   downgrade server closes `[tls-downgrade]`, `example.com` and `island.is` stay TLS 1.3);
+   existing regressions (`prove-3`, `prove-3b`, `prove-2a`, `prove-2b`, `prove-l1`, `prove-b1`).
+   **Status 2026-12-08 — built and proved in QEMU.** Host `cargo test` 31/31 (4 new TLS 1.2
+   tests: PRF-SHA256/384 against Python reference vectors, AES-128/256-GCM seal/open +
+   seq/type/bit-flip tamper rejection, RFC 8446 downgrade sentinel detection, and
+   `exchange()` refusing a downgraded `ServerHello`). `prove-3c.py` 11/11: `https://visir.is/`
+   fell back to TLS 1.2, redirected to `https://www.visir.is/`, returned HTTP 200 (425 KB,
+   853 lines, 400 links, confessed `| TLS 1.2`); `example.com` and `island.is` stayed TLS 1.3;
+   untrusted TLS 1.2 RSA server closed `[tls-untrusted]`, wrong-host closed `[tls-cert-name]`,
+   and MITM downgrade server closed `[tls-downgrade]`, all with 0 decrypted requests.
+   Regressions: `prove-3` 12/12, `prove-3b` 11/11, `prove-2a` 6/6, `prove-2b` 13/13.
+   Image 591 KB (ISO 639 KB, +32 KB over Stage 3b, zero new crates, zero `unsafe`). Not yet
+   run on Proxmox VM 108.
+5. **Stage 4 — Pixels + pictures (paper map, 2026-12-08)**
+
+   **What already exists.** Mother already browses on pixels: VBE 800 × 600 × 32 from wake
+   (`stamp_pixels`), the back buffer `hands::back()` (1024 × 768 max), `pixels::Surface` with
+   the BIOS 8 × 16 font, and `web.rs` painting the bar, the 78-column `html::Doc` cells, links
+   and scrollbar. So the screen hand is built; Stage 4 adds two things: the standalone
+   browser field on that canvas, and pictures inside the page.
+
+   **What real pages serve** (survey 2026-12-08, first 12 `<img>` per site, Accept
+   png/jpeg/gif): PNG 18, JPEG 18 (12 baseline, 6 progressive), WebP 14 (ruv.is, vedur.is
+   send WebP even when Accept leaves it out), SVG 28 (logos, icons), GIF 2. So PNG + JPEG
+   (both kinds) + GIF reach about half of real pictures; WebP and SVG are confessed.
+
+   **4a — The browser field on the canvas.** `make-image.py` stamps pixels for a browser
+   field too. `browser::run` paints through `web.rs` on the canvas when wake got a pixel mode,
+   and stays in 80 × 25 text when it did not (pictures then confessed `[no-pixels]`). Same
+   keys as now; no mouse in the standalone field (Mother keeps its pointer). Zero new `unsafe`.
+
+   **4b — Pictures as blocks in the page.** `html.rs` records each visible `<img>` (resolved
+   src, alt, width/height hints) as a `Picture { line, url, alt, w, h }` and reserves blank
+   rows for it in the cell grid (hint height ÷ 16, or 6 rows when there is no hint; capped at
+   the viewport). Block pictures only: an inline icon gets its own rows too. `[img: alt]`
+   stays as the text-mode fallback. At most 16 pictures per page.
+
+   **4c — Fetching.** After the page paints, each picture crosses the border in order of
+   position (`net.cross`, http or https, Accept `image/png,image/jpeg,image/gif`), at most
+   1 MB per picture into its own buffer, the page repainting as each one lands. A key press
+   stops the fetching. Witness line per picture: `pic[i/n]: <url> -> held WxH | <fault>`.
+
+   **4d — Decoding.** PNG (all colour types, 8/16-bit, Adam7), JPEG (baseline and
+   progressive, 4:4:4/4:2:2/4:2:0, greyscale), GIF (first frame). Decoded pixels are
+   scaled down (never up) with a box filter to fit 624 px wide (78 columns) and the
+   reserved rows, and kept as 32-bit pixels for painting. Limits: source at most
+   4096 × 4096 and 64 megapixels of decode memory per page.
+
+   **Memory — the one new hand.** Pictures need ~70 MB, past the 12 MB `.bss` ceiling.
+   `hands::memory_mb()` reads RAM above 16 MB from CMOS `0x34/0x35` (QEMU and SeaBIOS fill
+   it; a machine that leaves it 0 gets pictures confessed `[no-memory]`). A picture arena
+   from 32 MB up, sized from that answer (VM 108 8 GB, QEMU proofs 512 MB), is given out
+   once by `hands.rs`, the same pattern as `hands::back()`. Open choice: zero heap with our
+   own decoders, or a bump allocator over that arena (reset per picture) so the fuzzed
+   `zune-jpeg` / `zune-png` crates can be used. See the decision card.
+
+   **What is confessed.** `[pic-unheld-type]` WebP, SVG, AVIF, anything else; `[pic-too-large]`
+   over 1 MB or 4096 px; `[pic-bad]` a decode that fails (never a guess); `[pic-crossing]`
+   the border closed (its own tag in the witness). The confession strip counts
+   `N of M pictures held`. Nothing unheld is drawn except a framed `[img: alt]` box.
+
+   **Proof.** `cargo test`: PNG/JPEG/GIF vectors decode to known pixel checksums (made by
+   Python/Pillow), corrupt files fail, scaling never upscales. `prove-4.py` in QEMU: a local
+   page with one PNG, one baseline JPEG, one progressive JPEG, one GIF, one WebP, one SVG,
+   one 404, one corrupt PNG → 4 held, 4 confessed by tag, screendump pixels at each held
+   picture's position match the source's average colour; regressions (2A, 2B, 3, 3b, L1, B1).
+   Then VM 108 live: wikipedia.org/wiki/Iceland and bbc.co.uk/news show held pictures.

@@ -23,6 +23,7 @@ mod roots;
 mod rsa;
 mod store;
 mod tls;
+mod tls12;
 mod web;
 
 use core::fmt::{self, Write};

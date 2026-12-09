@@ -19,11 +19,12 @@ use sha2::{Digest, Sha256, Sha384};
 use crate::hands;
 use crate::roots::{self, ROOTS};
 use crate::rsa;
+use crate::tls12::{self, AuthKind, Tls12Error, Tls12Verifier};
 
 pub const TLS_RX: usize = 16_640;
 pub const TLS_TX: usize = 4_096;
 
-/// Why a TLS 1.3 crossing could not complete, in honest terms.
+/// Why a TLS crossing could not complete, in honest terms.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TlsFault {
     NoEntropy,
@@ -33,6 +34,7 @@ pub enum TlsFault {
     CertRsa,
     CertUntrusted,
     BadSignature,
+    Downgrade,
     Handshake,
     Io,
 }
@@ -47,6 +49,7 @@ impl TlsFault {
             TlsFault::CertRsa => "tls-rsa-unheld",
             TlsFault::CertUntrusted => "tls-untrusted",
             TlsFault::BadSignature => "tls-bad-signature",
+            TlsFault::Downgrade => "tls-downgrade",
             TlsFault::Handshake => "tls-handshake",
             TlsFault::Io => "tls-io",
         }
@@ -60,7 +63,8 @@ impl TlsFault {
             TlsFault::CertRsa => "the chain uses an RSA form this substrate does not hold (over 4096 bits, or a PSS-signed certificate)",
             TlsFault::CertUntrusted => "the chain does not reach a root this substrate trusts",
             TlsFault::BadSignature => "the server could not prove it holds the certificate's key",
-            TlsFault::Handshake => "the TLS 1.3 handshake did not complete",
+            TlsFault::Downgrade => "the server signalled a TLS 1.3 downgrade on a TLS 1.2 handshake",
+            TlsFault::Handshake => "the TLS handshake did not complete",
             TlsFault::Io => "the connection broke inside the TLS crossing",
         }
     }
@@ -599,53 +603,45 @@ impl RootsVerifier {
         self.fault = Some(f);
         TlsError::InvalidCertificate
     }
-}
 
-impl TlsVerifier<Aes128GcmSha256> for RootsVerifier {
-    fn set_hostname_verification(&mut self, hostname: &str) -> Result<(), TlsError> {
+    fn set_host(&mut self, hostname: &str) -> bool {
         let b = hostname.as_bytes();
         if b.len() > self.host.len() {
-            return Err(TlsError::InsufficientSpace);
+            return false;
         }
         self.host[..b.len()].copy_from_slice(b);
         self.host_len = b.len();
-        Ok(())
+        true
     }
 
-    fn verify_certificate(
-        &mut self,
-        transcript: &Sha256,
-        cert: CertificateRef,
-    ) -> Result<(), TlsError> {
+    /// Shared X.509 chain verification for both TLS 1.3 and TLS 1.2.
+    fn verify_der_chain(&mut self, ders: &[&[u8]]) -> Result<(), TlsFault> {
         let mut parsed: [Option<ParsedCert<'_>>; 16] = [const { None }; 16];
         let mut count = 0usize;
         let host = self.host_str();
 
-        for (idx, entry) in cert.entries.iter().enumerate() {
+        for (idx, &der) in ders.iter().enumerate() {
             if idx >= parsed.len() {
                 break;
             }
-            let CertificateEntryRef::X509(der) = entry else {
-                return Err(self.fail(TlsFault::CertUntrusted));
-            };
             let p = match parse_cert(der, if idx == 0 { Some(host) } else { None }) {
                 Some(p) => p,
-                None => return Err(self.fail(TlsFault::CertUntrusted)),
+                None => return Err(TlsFault::CertUntrusted),
             };
             parsed[count] = Some(p);
             count += 1;
         }
         if count == 0 {
-            return Err(self.fail(TlsFault::CertUntrusted));
+            return Err(TlsFault::CertUntrusted);
         }
 
         let leaf = parsed[0].as_ref().unwrap();
         // 1. Leaf hostname check (SAN if present, else CN)
         let name_ok = if leaf.san_present { leaf.san_matched } else { leaf.cn_matched };
         if !name_ok {
-            return Err(self.fail(TlsFault::CertName));
+            return Err(TlsFault::CertName);
         }
-        // 2. Save leaf public key for CertificateVerify
+        // 2. Save leaf public key for CertificateVerify (TLS 1.3) or ServerKeyExchange (TLS 1.2)
         match leaf.key {
             KeyKind::P256(k) => {
                 self.leaf_key[..65].copy_from_slice(k);
@@ -658,11 +654,10 @@ impl TlsVerifier<Aes128GcmSha256> for RootsVerifier {
                 self.leaf_kind = LeafKind::P384;
             }
             KeyKind::Rsa(k) => {
-                // size() held when parsed: n (with at most one leading zero) fits, e <= 8 bytes.
                 let n = strip_zeros(k.n);
                 let e = strip_zeros(k.e);
                 if n.len() > rsa::MAX_BYTES || e.len() > 8 {
-                    return Err(self.fail(TlsFault::CertRsa));
+                    return Err(TlsFault::CertRsa);
                 }
                 self.leaf_key[..n.len()].copy_from_slice(n);
                 self.leaf_key_len = n.len();
@@ -670,23 +665,22 @@ impl TlsVerifier<Aes128GcmSha256> for RootsVerifier {
                 self.leaf_e_len = e.len();
                 self.leaf_kind = LeafKind::Rsa;
             }
-            KeyKind::RsaUnheld => return Err(self.fail(TlsFault::CertRsa)),
-            KeyKind::Other => return Err(self.fail(TlsFault::CertUntrusted)),
+            KeyKind::RsaUnheld => return Err(TlsFault::CertRsa),
+            KeyKind::Other => return Err(TlsFault::CertUntrusted),
         }
 
-        // 3. Walk leaf -> intermediate -> trusted ECC root (stopping as soon as a root verifies!)
+        // 3. Walk leaf -> intermediate -> trusted root (stopping as soon as a root verifies!)
         let mut cur_idx = 0usize;
         let mut saw_rsa = false;
         let mut trusted = false;
         for _depth in 0..8 {
             let cur = parsed[cur_idx].as_ref().unwrap();
             if self.now < cur.not_before || self.now > cur.not_after {
-                return Err(self.fail(TlsFault::CertExpired));
+                return Err(TlsFault::CertExpired);
             }
             if cur.sig_alg == SigAlg::RsaUnheld {
                 saw_rsa = true;
             }
-            // Check trusted ECC roots first: if cur is directly issued by a trusted root, we're done!
             for root in ROOTS {
                 if root.subject == cur.issuer
                     && verify_sig(root_key(root), cur.sig_alg, cur.tbs, cur.sig)
@@ -698,7 +692,6 @@ impl TlsVerifier<Aes128GcmSha256> for RootsVerifier {
             if trusted {
                 break;
             }
-            // Otherwise find an intermediate CA in the server-provided chain that signs `cur`
             let mut next_idx = None;
             for j in 1..count {
                 if j == cur_idx {
@@ -720,13 +713,99 @@ impl TlsVerifier<Aes128GcmSha256> for RootsVerifier {
         }
 
         if !trusted {
-            return Err(self.fail(if saw_rsa {
-                TlsFault::CertRsa
-            } else {
-                TlsFault::CertUntrusted
-            }));
+            return Err(if saw_rsa { TlsFault::CertRsa } else { TlsFault::CertUntrusted });
         }
+        Ok(())
+    }
+}
 
+impl Tls12Verifier for RootsVerifier {
+    type Error = TlsFault;
+
+    fn verify_cert_chain(&mut self, certs: &[&[u8]]) -> Result<(), TlsFault> {
+        self.verify_der_chain(certs)
+    }
+
+    fn verify_ske(
+        &mut self,
+        auth: AuthKind,
+        sig_scheme: u16,
+        signed_params: &[u8],
+        sig: &[u8],
+    ) -> Result<(), TlsFault> {
+        let ok = match (auth, self.leaf_kind, sig_scheme) {
+            (AuthKind::Ecdsa, LeafKind::P256 | LeafKind::P384, 0x0403 | 0x0503) => {
+                let key = if self.leaf_kind == LeafKind::P384 {
+                    KeyKind::P384(&self.leaf_key[..self.leaf_key_len])
+                } else {
+                    KeyKind::P256(&self.leaf_key[..self.leaf_key_len])
+                };
+                let sig_alg = if sig_scheme == 0x0503 {
+                    SigAlg::EcdsaSha384
+                } else {
+                    SigAlg::EcdsaSha256
+                };
+                verify_ecdsa_der(key, sig_alg, signed_params, sig)
+            }
+            (AuthKind::Rsa, LeafKind::Rsa, 0x0804 | 0x0805 | 0x0806) => {
+                let hash = match sig_scheme {
+                    0x0804 => rsa::Hash::Sha256,
+                    0x0805 => rsa::Hash::Sha384,
+                    _ => rsa::Hash::Sha512,
+                };
+                let key = rsa::Key {
+                    n: &self.leaf_key[..self.leaf_key_len],
+                    e: &self.leaf_e[..self.leaf_e_len],
+                };
+                rsa::pss_verify(key, hash, signed_params, sig)
+            }
+            (AuthKind::Rsa, LeafKind::Rsa, 0x0401 | 0x0501 | 0x0601) => {
+                let hash = match sig_scheme {
+                    0x0401 => rsa::Hash::Sha256,
+                    0x0501 => rsa::Hash::Sha384,
+                    _ => rsa::Hash::Sha512,
+                };
+                let key = rsa::Key {
+                    n: &self.leaf_key[..self.leaf_key_len],
+                    e: &self.leaf_e[..self.leaf_e_len],
+                };
+                rsa::pkcs1_verify(key, hash, signed_params, sig)
+            }
+            _ => false,
+        };
+        if ok { Ok(()) } else { Err(TlsFault::BadSignature) }
+    }
+}
+
+impl TlsVerifier<Aes128GcmSha256> for RootsVerifier {
+    fn set_hostname_verification(&mut self, hostname: &str) -> Result<(), TlsError> {
+        if self.set_host(hostname) {
+            Ok(())
+        } else {
+            Err(TlsError::InsufficientSpace)
+        }
+    }
+
+    fn verify_certificate(
+        &mut self,
+        transcript: &Sha256,
+        cert: CertificateRef,
+    ) -> Result<(), TlsError> {
+        let mut ders: [&[u8]; 16] = [&[]; 16];
+        let mut count = 0usize;
+        for (idx, entry) in cert.entries.iter().enumerate() {
+            if idx >= ders.len() {
+                break;
+            }
+            let CertificateEntryRef::X509(der) = entry else {
+                return Err(self.fail(TlsFault::CertUntrusted));
+            };
+            ders[count] = der;
+            count += 1;
+        }
+        if let Err(f) = self.verify_der_chain(&ders[..count]) {
+            return Err(self.fail(f));
+        }
         self.transcript = Some(transcript.clone());
         Ok(())
     }
@@ -861,6 +940,42 @@ where
     }
     let _ = tls.close();
     Ok((len, cut))
+}
+
+/// Carries one HTTP/1.1 request and response over TLS 1.2 (Stage 3c fallback) on top of a
+/// fresh blocking TCP stream. Shares the same RDRAND entropy, RTC clock, and root table as TLS 1.3.
+pub fn exchange_tls12<S>(
+    stream: S,
+    host: &str,
+    request: &[u8],
+    out: &mut [u8],
+    rx_buf: &mut [u8],
+    tx_buf: &mut [u8],
+) -> Result<(usize, bool), TlsFault>
+where
+    S: Read + Write + ErrorType,
+{
+    if !hands::has_entropy() {
+        return Err(TlsFault::NoEntropy);
+    }
+    let now = hands::unix_time().ok_or(TlsFault::NoClock)?;
+    let mut rng = RdrandRng::new();
+    let mut verifier = RootsVerifier::new(now);
+    if !verifier.set_host(host) {
+        return Err(TlsFault::Handshake);
+    }
+    let r = tls12::exchange(stream, &mut rng, &mut verifier, host, request, out, rx_buf, tx_buf);
+    if rng.failed {
+        return Err(TlsFault::NoEntropy);
+    }
+    r.map_err(|e| match e {
+        Tls12Error::Rng => TlsFault::NoEntropy,
+        Tls12Error::Downgrade => TlsFault::Downgrade,
+        Tls12Error::Verifier(f) => f,
+        Tls12Error::BadSignature => TlsFault::BadSignature,
+        Tls12Error::Handshake => TlsFault::Handshake,
+        Tls12Error::Io => TlsFault::Io,
+    })
 }
 
 /// The number without the leading zero bytes DER puts in front of a set top bit.
