@@ -498,8 +498,8 @@ Results:    <span class="ok">59 proven</span>, 183 unverified, <span class="ok">
 
     <div class="boot">
       <figure>
-        <img src="img/metal-mother-sailboat.png" alt="Bare-metal Mother on Proxmox VM 108 at 800x600: the ask line at the top, a banner reading settled in RAM (628 B in 4988 ms), a sailboat picture field drawn on the stage, and the strip reading 7 of 7 intentions held, this field uses pixels, nothing more">
-        <figcaption>Proxmox VM 108 &middot; no OS &middot; a local model wrote this sailboat as a 628-byte field; bare metal settled it in RAM, 7 of 7 held</figcaption>
+        <img src="img/metal-mother-sailboat.png" alt="Bare-metal Mother at 800x600: the ask line at the top, a banner reading settled in RAM (628 B in 4988 ms), a sailboat picture field drawn on the stage, and the strip reading 7 of 7 intentions held, this field uses pixels, nothing more">
+        <figcaption>No OS &middot; a local model wrote this sailboat as a 628-byte field; bare metal settled it in RAM, 7 of 7 held</figcaption>
       </figure>
       <div>
         <h3>Mother: the AI harness.</h3>
@@ -517,12 +517,12 @@ Results:    <span class="ok">59 proven</span>, 183 unverified, <span class="ok">
     <div class="boot" style="margin-top:64px">
       <figure>
         <img src="img/metal-mother-chat.png" alt="Bare-metal Mother with the pixel browser showing the 1991 CERN World Wide Web page on the left and the AI chat dock on the right, where the model recalls that the first request was a video editor and explains the machine cannot hold one yet">
-        <figcaption>Live on VM 108 &middot; the 1991 CERN page, fetched by bare metal, beside the chat dock &middot; commit <code>7bd8c83</code></figcaption>
+        <figcaption>The 1991 CERN page, fetched by bare metal, beside the chat dock &middot; commit <code>7bd8c83</code></figcaption>
       </figure>
       <div>
         <h3>It talks back honestly.</h3>
         <p>Ask for something the machine can't hold &mdash; a video editor &mdash; and the model doesn't fake it with rectangles. Its plain-English answer opens a chat dock (<b>F4</b>) naming what's missing: no timeline, no video decoding, no playback. Ask for a browser and a real <b>6 of 6</b> browser field settles beside the chat, fetches <code>info.cern.ch</code>, and follows links by PS/2 mouse click. Ask &ldquo;what did I ask first?&rdquo; and the earlier turns go back over the wire, so it remembers.</p>
-        <p style="margin-top:14px">Proved live on Proxmox VM 108 against the real LAN model: creation and keeping 10/10, two-field workspaces 10/10, browser + chat 7/7. Zero heap, zero new <code>unsafe</code> &mdash; every hardware line still sits in <code>hands.rs</code>. See <code>docs/METAL-MOTHER-HANDS.md</code> and <code>docs/METAL-MOTHER-CHAT.md</code> on the branch.</p>
+        <p style="margin-top:14px">Proved live against a real model: creation and keeping 10/10, two-field workspaces 10/10, browser + chat 7/7. Zero heap, zero new <code>unsafe</code> &mdash; every hardware line still sits in <code>hands.rs</code>. See <code>docs/METAL-MOTHER-HANDS.md</code> and <code>docs/METAL-MOTHER-CHAT.md</code> on master.</p>
       </div>
     </div>
   </div>
@@ -607,7 +607,7 @@ Results:    <span class="ok">59 proven</span>, 183 unverified, <span class="ok">
 
     <div class="term" style="margin-top:34px">
       <div class="bar"><i></i><i></i><i></i><span>bare-metal serial witness · diskless x86-64 VM, no OS · commit 7466ce5, before TLS</span></div>
-      <pre class="static">trio-metal: browser: <span class="ok">6 of 6 intentions held</span>  ·  <span class="why">outside, not ours to hold: “the remote”</span>
+      <pre class="static">browser: <span class="ok">6 of 6 intentions held</span>  ·  <span class="why">outside, not ours to hold: “the remote”</span>
   ·  machine offers: pixels, keys, a clock, a network
 wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
 

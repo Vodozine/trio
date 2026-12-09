@@ -69,7 +69,7 @@ Runtime proof suite (`tests/proof/run.ps1`): **28 of 28** checks pass.
 a bare x86-64 PC from its own boot sector. Every `unsafe` line lives in
 `metal/src/hands.rs` and `wake.s`; everything above the hands is safe Rust, and
 there is no heap. What it holds today, each proved in QEMU and most of it live
-on a Proxmox VM:
+on a bare x86-64 virtual machine:
 
 - **Hands:** 800×600 VBE pixels, PS/2 keyboard and mouse, the CMOS clock, an
   IDE disk (`TRIOSTOR`), Intel `e1000` networking, and a tone out.
