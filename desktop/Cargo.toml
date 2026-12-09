@@ -1,0 +1,25 @@
+[package]
+name = "trio-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "trio's Mother in a window on Windows and Linux: metal's own reader and Mother, desktop hands"
+
+[[bin]]
+name = "trio-desktop"
+path = "src/main.rs"
+
+[dependencies]
+# The window, keys and pointer on Windows and Linux (X11 and Wayland).
+minifb = "0.27"
+# Local wall-clock time and date.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# The border's TLS for https doors (OpenRouter and the like), with the Mozilla root list.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "0.26"
+# Metal's shared modules name smoltcp's address types; only the types are used here.
+smoltcp = { version = "0.14", default-features = false, features = ["proto-ipv4", "medium-ethernet", "socket-tcp"] }
+# Metal's shared modules are compiled as-is; these are the crates they already use.
+sha2 = { version = "0.10", default-features = false }
+
+[profile.release]
+opt-level = 3
