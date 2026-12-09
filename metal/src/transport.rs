@@ -26,6 +26,24 @@ pub struct Playhead<'a> {
     pub bounds: [u8; 4],
 }
 
+/// `a list of [a], [b], the pointer choosing one`: clips by name, one of them chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct List<'a> {
+    /// The members as written: `[a], [b]`.
+    pub members: &'a str,
+    pub window: &'a str,
+    pub bounds: [u8; 4],
+}
+
+pub const LIST_MAX: usize = 8;
+pub const ROW_H: usize = 20;
+
+impl<'a> List<'a> {
+    pub fn names(&self) -> impl Iterator<Item = &'a str> {
+        self.members.split(", ").filter_map(|m| m.strip_prefix('[')?.strip_suffix(']'))
+    }
+}
+
 fn lead<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
     s.get(..prefix.len()).filter(|s| s.eq_ignore_ascii_case(prefix))?;
     Some(&s[prefix.len()..])
@@ -69,6 +87,29 @@ fn point(s: &str) -> Result<(u8, u8), &'static str> {
 
 pub fn claims_button(that: &str) -> bool { lead(that.trim(), "a button").is_some() }
 pub fn claims_playhead(that: &str) -> bool { lead(that.trim(), "a playhead").is_some() }
+pub fn claims_list(that: &str) -> bool { lead(that.trim(), "a list of [").is_some() }
+
+/// `a list of [a], [b], the pointer choosing one`, inside a window.
+pub fn list<'a>(there: &'a str, that: &'a str) -> Result<List<'a>, &'static str> {
+    const SHAPE: &str = "a list is a list of [clip], [clip], the pointer choosing one";
+    let rest = lead(that.trim(), "a list of ").ok_or(SHAPE)?;
+    const TAIL: &str = ", the pointer choosing one";
+    let cut = rest.len().checked_sub(TAIL.len()).ok_or(SHAPE)?;
+    if !rest.is_char_boundary(cut) || !rest[cut..].eq_ignore_ascii_case(TAIL) { return Err(SHAPE); }
+    let members = &rest[..cut];
+    let mut count = 0;
+    for m in members.split(", ") {
+        let (n, after) = bracket(m).ok_or(SHAPE)?;
+        if !after.is_empty() { return Err(SHAPE); }
+        count += 1;
+        if count > LIST_MAX { return Err("a list holds at most 8 clips"); }
+        if members.split(", ").take(count - 1).any(|o| bracket(o).map_or(false, |(o, _)| o.eq_ignore_ascii_case(n))) {
+            return Err("a list names each clip once");
+        }
+    }
+    let (window, bounds) = place(there)?;
+    Ok(List { members, window, bounds })
+}
 
 /// `a button "Play" playing [playhead]` or `a button "Stop" stopping [playhead]`.
 pub fn button<'a>(there: &'a str, that: &'a str) -> Result<Button<'a>, &'static str> {
@@ -175,6 +216,32 @@ pub fn hit(f: &Field<'_>, area: (usize, usize, usize, usize), x: usize, y: usize
     None
 }
 
+/// The clip file a list member names, when that member is one held-or-not clip intention.
+pub fn member_file<'a>(f: &Field<'a>, member: &str) -> Option<&'a str> {
+    f.intentions().iter().find_map(|i| match i.noun {
+        Some(Noun::Clip { file }) if !i.outside && i.name().eq_ignore_ascii_case(member) => Some(file),
+        _ => None,
+    })
+}
+
+/// The held list of a field, if it has one.
+pub fn list_of<'a>(f: &Field<'a>) -> Option<List<'a>> {
+    f.intentions().iter().find_map(|i| match i.noun {
+        Some(Noun::List(l)) if i.held() => Some(l),
+        _ => None,
+    })
+}
+
+/// The list row under a point: its index, when that row is drawn.
+pub fn row_hit(f: &Field<'_>, area: (usize, usize, usize, usize), x: usize, y: usize) -> Option<usize> {
+    let l = list_of(f)?;
+    let w = window_of(f, l.window)?;
+    let (lx, ly, lw, lh) = rect(area, w, l.bounds);
+    if x < lx || x >= lx + lw || y < ly || y >= ly + lh { return None; }
+    let k = (y - ly) / ROW_H;
+    if k < l.names().count() && (k + 1) * ROW_H <= lh { Some(k) } else { None }
+}
+
 pub fn has_space_key(f: &Field<'_>) -> bool {
     f.intentions().iter().any(|i| i.held() && matches!(i.noun, Some(Noun::Playhead(p)) if p.space))
 }
@@ -203,7 +270,8 @@ pub fn label(st: &State) -> Line {
     l
 }
 
-pub fn paint(surface: &mut Surface<'_>, f: &Field<'_>, area: (usize, usize, usize, usize), st: &State, font: &[u8; 4096]) {
+/// `chosen` is the list row the playhead runs over; bit k of `here` says the store holds row k.
+pub fn paint(surface: &mut Surface<'_>, f: &Field<'_>, area: (usize, usize, usize, usize), st: &State, chosen: usize, here: u8, font: &[u8; 4096]) {
     let edge = surface.rgb(68, 68, 92);
     let face = surface.rgb(34, 34, 56);
     let lit = surface.rgb(70, 110, 190);
@@ -222,6 +290,19 @@ pub fn paint(surface: &mut Surface<'_>, f: &Field<'_>, area: (usize, usize, usiz
                 let tw = b.label.len() * 8;
                 if bh >= 18 && bw > 8 {
                     surface.text(x + bw.saturating_sub(tw) / 2, y + (bh - 16) / 2, b.label, ink, bw - 4, font);
+                }
+            }
+            Some(Noun::List(l)) => {
+                let Some(w) = window_of(f, l.window) else { continue };
+                let (x, y, lw, lh) = rect(area, w, l.bounds);
+                if lw < 16 { continue; }
+                let gone = surface.rgb(240, 120, 110);
+                for (k, member) in l.names().enumerate() {
+                    if (k + 1) * ROW_H > lh { break; }
+                    let ry = y + k * ROW_H;
+                    if k == chosen && here >> k & 1 == 1 { surface.rect(x, ry, lw, ROW_H, lit); }
+                    let text = member_file(f, member).unwrap_or(member);
+                    surface.text(x + 6, ry + 2, text, if here >> k & 1 == 1 { ink } else { gone }, lw - 8, font);
                 }
             }
             Some(Noun::Playhead(p)) => {
@@ -263,6 +344,19 @@ mod tests {
         assert!(p.space && p.clip == "clip");
         assert!(!playhead("inside [t], from 30,10 to 98,90", "a playhead over [clip]").unwrap().space);
         assert!(playhead("inside [t], from 30,10 to 98,90", "a playhead over [clip], the enter key playing it").is_err());
+    }
+    #[test]
+    fn list_reads_its_members_and_refuses_unread_words() {
+        let l = list("inside [files-window], from 2,4 to 98,98", "a list of [first], [second], the pointer choosing one").unwrap();
+        assert_eq!(l.names().collect::<Vec<_>>(), ["first", "second"]);
+        assert_eq!((l.window, l.bounds), ("files-window", [2, 4, 98, 98]));
+        assert_eq!(list("inside [w], from 0,0 to 9,9", "a list of [a], the pointer choosing one").unwrap().names().count(), 1);
+        assert!(list("inside [w], from 0,0 to 9,9", "a list of [a], [b]").is_err());
+        assert!(list("inside [w], from 0,0 to 9,9", "a list of [a] [b], the pointer choosing one").is_err());
+        assert!(list("inside [w], from 0,0 to 9,9", "a list of [a], [b], the pointer choosing one, twice").is_err());
+        assert_eq!(list("inside [w], from 0,0 to 9,9", "a list of [a], [A], the pointer choosing one").err(), Some("a list names each clip once"));
+        assert_eq!(list("inside [w], from 0,0 to 9,9", "a list of [a], [b], [c], [d], [e], [f], [g], [h], [i], the pointer choosing one").err(), Some("a list holds at most 8 clips"));
+        assert!(list("the canvas, from 0,0 to 9,9", "a list of [a], the pointer choosing one").is_err());
     }
     #[test]
     fn clip_timing_reads_the_sample_header() {

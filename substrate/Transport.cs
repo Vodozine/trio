@@ -68,6 +68,41 @@ namespace Trio
         }
     }
 
+    // File selection, decided with the user 2026-12-09: `a list of [a], [b], the pointer choosing
+    // one` inside a window. Members are clips named in the field; the list stands for the clip
+    // chosen in it, so a playhead runs over it and a ship reads it. Rows are 20 pixels high.
+    sealed class ListSpec
+    {
+        public string[] Members; public ControlPlace Place;
+        public const int RowHeight = 20, Max = 8;
+        static readonly Regex That = new Regex(@"\Aa list of (?<m>\[[A-Za-z0-9_.-]{1,32}\](?:, \[[A-Za-z0-9_.-]{1,32}\])*), the pointer choosing one\z", RegexOptions.IgnoreCase);
+        public static bool Claims(Intention it) { return !SpeciesBase.Outside(it) && it.That.Trim().StartsWith("a list of [", StringComparison.OrdinalIgnoreCase); }
+        public static ListSpec Read(Intention it, out string why)
+        {
+            why = null;
+            var m = That.Match(it.That.Trim());
+            if (!m.Success) { why = "a list is a list of [clip], [clip], the pointer choosing one"; return null; }
+            var members = new List<string>();
+            foreach (string part in m.Groups["m"].Value.Split(new[] { ", " }, StringSplitOptions.None))
+            {
+                string name = part.Substring(1, part.Length - 2).ToLowerInvariant();
+                if (members.Count == Max) { why = "a list holds at most 8 clips"; return null; }
+                if (members.Contains(name)) { why = "a list names each clip once"; return null; }
+                members.Add(name);
+            }
+            var place = ControlPlace.Read(it.There, out why);
+            if (place == null) return null;
+            return new ListSpec { Members = members.ToArray(), Place = place };
+        }
+        // The row under a point inside the list's rectangle, or -1; only whole rows are drawn.
+        public int RowAt(Rectangle r, Point p)
+        {
+            if (!r.Contains(p)) return -1;
+            int k = (p.Y - r.Y) / RowHeight;
+            return k < Members.Length && (k + 1) * RowHeight <= r.Height ? k : -1;
+        }
+    }
+
     static class Crc32
     {
         public static uint Of(byte[] b)

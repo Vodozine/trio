@@ -144,7 +144,8 @@ pub fn shown<'a>(there: &'a str, that: &'a str) -> Option<(&'a str, &'a str)> {
 }
 
 /// Mother's runtime outcome: `None` means it ran and was checked. A clip that could not
-/// be read refuses the clip; a ship that did not run refuses the ship.
+/// be read refuses the clip; a ship that did not run refuses the ship. `missing_clip` is
+/// the missing file names, a space between them.
 pub fn apply(f: &mut Field<'_>, ship_error: Option<&'static str>, missing_clip: Option<&str>) {
     for it in &mut f.all[..f.count] {
         if !it.held() {
@@ -156,7 +157,7 @@ pub fn apply(f: &mut Field<'_>, ship_error: Option<&'static str>, missing_clip: 
                     it.why = Some(Why::Harbour(reason));
                 }
             }
-            Some(Noun::Clip { file }) if missing_clip.map_or(false, |m| m.eq_ignore_ascii_case(file)) => {
+            Some(Noun::Clip { file }) if missing_clip.map_or(false, |m| m.split(' ').any(|m| m.eq_ignore_ascii_case(file))) => {
                 it.why = Some(Why::Harbour("no such clip in the store"));
             }
             _ => {}

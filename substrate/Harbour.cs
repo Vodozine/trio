@@ -208,6 +208,9 @@ namespace Trio
         readonly List<Clip> clips = new List<Clip>();
         readonly Dictionary<Intention, string> refused = new Dictionary<Intention, string>();
         bool prepared;
+        // A name that stands for another clip (a list stands for the clip chosen in it).
+        public Func<string, string> Resolve;
+        string Stands(string name) { return Resolve != null ? Resolve(name) : name; }
 
         public static bool Claims(Intention it) { return ShipSpec.Claims(it) || EnvironmentSpec.Claims(it) || ClipSpec.Claims(it); }
 
@@ -243,7 +246,8 @@ namespace Trio
                 if (s.Error != null) continue;
                 if (s.Spec.ReadsName != null)
                 {
-                    var named = clips.FindAll(c => ResultName.Of(c.It) == s.Spec.ReadsName);
+                    string reads = Stands(s.Spec.ReadsName);
+                    var named = clips.FindAll(c => ResultName.Of(c.It) == reads);
                     if (named.Count != 1) { s.Error = "its material [" + s.Spec.ReadsName + "] " + (named.Count == 0 ? "names no clip in this field" : "is named twice"); continue; }
                     if (named[0].Bytes == null) { s.Error = "its material [" + s.Spec.ReadsName + "] is not held"; continue; }
                     s.Clip = named[0].Bytes;
@@ -289,8 +293,20 @@ namespace Trio
         public byte[] ClipBytes(string name)
         {
             Prepare();
+            name = Stands(name);
             var named = clips.FindAll(c => ResultName.Of(c.It) == name);
             return named.Count == 1 ? named[0].Bytes : null;
+        }
+        // Whether the store gave this clip's bytes (asked while preparing, so it prepares nothing).
+        public bool Loaded(string name) { return clips.Exists(c => ResultName.Of(c.It) == name && c.Bytes != null); }
+        public string FileOf(string name) { var c = clips.Find(x => ResultName.Of(x.It) == name && x.Spec != null); return c == null ? null : c.Spec.File; }
+        // Another clip for a slot whose ship is already read: it sails at the start of that clip.
+        public string Choose(Slot s, byte[] clip)
+        {
+            if (s.Ship == null || s.Env == null) return s.Error;
+            s.Clip = clip;
+            s.Error = Sail(s, 0);
+            return s.Error;
         }
         public bool IsClip(string name) { return clips.Exists(c => ResultName.Of(c.It) == name && c.Spec != null); }
 

@@ -1721,4 +1721,39 @@ result: [second]
         assert!(why_of(&two, "playhead").contains("one playhead per field"));
         assert!(why_of(&PLAY.replace("inside [timeline-window], from 2,10", "inside [clip], from 2,10"), "play").contains("[clip] is not"));
     }
+
+    const FILES: &str = include_str!("../../fields/video-editor-files.trio");
+
+    #[test]
+    fn files_field_reads_a_list_the_playhead_and_ship_stand_over() {
+        let m = machine(true);
+        let f = field::read(FILES, m);
+        assert_eq!(f.held(), 11, "{}", strip(&f, m));
+        let l = crate::transport::list_of(&f).unwrap();
+        assert_eq!(l.names().collect::<Vec<_>>(), ["first", "second"]);
+        assert_eq!(crate::transport::member_file(&f, "second"), Some("screen.avi"));
+        // Rows are 20 pixels high inside the list's rectangle; a point below the last row hits none.
+        let area = (0, 0, 800, 600);
+        let (x, y, _, _) = crate::transport::rect(area, [2, 2, 24, 70], l.bounds);
+        assert_eq!(crate::transport::row_hit(&f, area, x + 4, y + 3), Some(0));
+        assert_eq!(crate::transport::row_hit(&f, area, x + 4, y + 23), Some(1));
+        assert_eq!(crate::transport::row_hit(&f, area, x + 4, y + 43), None);
+        assert_eq!(crate::transport::row_hit(&f, area, 700, 300), None);
+        assert!(field::read(FILES, Machine { pointer: false, ..m }).held() < 11);
+
+        assert!(why_of(&FILES.replace("a list of [first], [second]", "a list of [first], [third]"), "chosen").contains("its material [third] is named by no intention"));
+        assert!(why_of(&FILES.replace("a list of [first], [second]", "a list of [first], [playhead]"), "chosen").contains("its material [playhead] is not a clip"));
+        assert!(why_of(&FILES.replace("a list of [first], [second]", "a list of [first], [first]"), "chosen").contains("a list names each clip once"));
+        assert!(why_of(&FILES.replace("the pointer choosing one", "the pointer choosing two"), "chosen").contains("a list is a list of"));
+        // What stands over an unheld list falls with it.
+        let broken = FILES.replace("a list of [first], [second]", "a list of [first], [third]");
+        assert!(why_of(&broken, "playhead").contains("[chosen] is not held"));
+        assert!(why_of(&broken, "frame").contains("[chosen]"));
+        let two = FILES.to_string() + "
+there: inside [files-window], from 2,50 to 98,98
+that: a list of [second], the pointer choosing one
+result: [again]
+";
+        assert!(why_of(&two, "chosen").contains("one list per field"));
+    }
 }

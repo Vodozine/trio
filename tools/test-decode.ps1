@@ -25,7 +25,7 @@ if($LASTEXITCODE -ne 0) {throw 'ffmpeg could not make the reference planes'}
 
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $sources=@(Get-ChildItem -LiteralPath (Join-Path $repo 'substrate') -Filter '*.cs' | ForEach-Object {$_.FullName})
-foreach($t in @('MjpegTests','DecodeTests','PlayTests')) {
+foreach($t in @('MjpegTests','DecodeTests','PlayTests','FilesTests')) {
   $exe=Join-Path $OutputDir ($t+'.exe')
   & $compiler /nologo /codepage:65001 /platform:x64 /target:exe /main:$t /nowarn:649 /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Core.dll ('/out:'+$exe) @($sources+(Join-Path $repo ('tests\'+$t+'.cs')))
   if($LASTEXITCODE -ne 0) {throw ($t+' compilation failed')}
@@ -36,3 +36,5 @@ if($LASTEXITCODE -ne 0) {throw 'Mjpeg tests failed'}
 if($LASTEXITCODE -ne 0) {throw 'Decode tests failed'}
 & (Join-Path $OutputDir 'PlayTests.exe') $OutputDir .
 if($LASTEXITCODE -ne 0) {throw 'Play tests failed'}
+& (Join-Path $OutputDir 'FilesTests.exe') $OutputDir .
+if($LASTEXITCODE -ne 0) {throw 'Files tests failed'}

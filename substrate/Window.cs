@@ -36,6 +36,7 @@ namespace Trio
         readonly Dictionary<Intention,string> controls=new Dictionary<Intention,string>();   // buttons and playheads: why each is unheld, null when held
         readonly Dictionary<Intention,ButtonSpec> buttons=new Dictionary<Intention,ButtonSpec>();
         Intention headIt; PlayheadSpec head; HarbourDeck.Slot headShip; FrameSlot headFrame;
+        Intention listIt; ListSpec list; int chosen=-1;   // the list and the row its ship reads (-1 until the store is read)
         public readonly Transport Transport=new Transport();
         bool prepared;
         const string NotSailed="the ship has not sailed";
@@ -59,18 +60,31 @@ namespace Trio
         // playhead one clip, and a ship reading `at [playhead]` reads that playhead's clip.
         void ReadControls() {
             var heads=new List<Intention>();
+            var lists=new List<Intention>();
             foreach(var it in field) {
                 if(SpeciesBase.Outside(it)) continue;
                 string why=null;ControlPlace place=null;
                 if(ButtonSpec.Claims(it)) {var b=ButtonSpec.Read(it,out why);if(b!=null) {buttons[it]=b;place=b.Place;}}
                 else if(PlayheadSpec.Claims(it)) {var p=PlayheadSpec.Read(it,out why);if(p!=null) {heads.Add(it);head=p;headIt=it;place=p.Place;}}
+                else if(ListSpec.Claims(it)) {var l=ListSpec.Read(it,out why);if(l!=null) {lists.Add(it);list=l;listIt=it;place=l.Place;}}
                 else continue;
                 if(why==null) why=WindowRef(place.Window);
                 controls[it]=why;
             }
+            // One list per field; each member is one clip intention. A clip the store lacks stays a row.
+            if(lists.Count>1) {foreach(var l in lists) controls[l]="one list per field";list=null;listIt=null;}
+            if(listIt!=null && controls[listIt]==null)
+                foreach(string member in list.Members) {
+                    string why=Material(member,"a clip",n=>deck.IsClip(n));
+                    if(why!=null) {controls[listIt]=why;break;}
+                }
+            deck.Resolve=n=>ListHeld && n==ListName ? list.Members[Chosen] : n;
+            foreach(var s in deck.Slots)
+                if(s.Spec!=null && s.Spec.ReadsName!=null && IsList(s.Spec.ReadsName) && !ListHeld) deck.Refuse(s,"its material ["+s.Spec.ReadsName+"] is not held");
             if(heads.Count>1) {foreach(var h in heads) controls[h]="one playhead per field";head=null;headIt=null;}
             if(head!=null && controls[headIt]==null) {
-                controls[headIt]=Material(head.Clip,"a clip",n=>deck.IsClip(n));
+                controls[headIt]=Material(head.Clip,"a clip",n=>deck.IsClip(n) || IsList(n));
+                if(controls[headIt]==null && IsList(head.Clip) && !ListHeld) controls[headIt]="its material ["+head.Clip+"] is not held";
             }
             foreach(var kv in buttons) if(controls[kv.Key]==null) {
                 string why=Material(kv.Value.Target,"a playhead",n=>headIt!=null && ResultName.Of(headIt)==n);
@@ -84,6 +98,41 @@ namespace Trio
                 if(why==null && head.Clip!=s.Spec.ReadsName) why="its playhead runs over another clip";
                 if(why!=null) deck.Refuse(s,why); else headShip=s;
             }
+        }
+        bool ListHeld { get { return listIt!=null && controls[listIt]==null; } }
+        string ListName { get { return listIt==null ? null : ResultName.Of(listIt); } }
+        bool IsList(string name) { return lists_named(name); }
+        bool lists_named(string name) { foreach(var it in field) if(ResultName.Of(it)==name && ListSpec.Claims(it)) return true; return false; }
+        // The list opens on its first clip the store holds (the first row when it holds none).
+        public int Chosen { get {
+            if(chosen<0) {chosen=0;for(int k=0;k<list.Members.Length;k++) if(deck.Loaded(list.Members[k])) {chosen=k;break;}}
+            return chosen;
+        } }
+        public ListSpec HeldList { get { return ListHeld ? list : null; } }
+        public string RowText(int k) { return deck.FileOf(list.Members[k]) ?? list.Members[k]; }
+        public bool RowHeld(int k) { PrepareShips(); return deck.Loaded(list.Members[k]); }
+        // A row was pressed: the playhead stops and stands at the start of that clip. A clip the
+        // store does not hold is not chosen; what was chosen stays.
+        public bool Choose(int k) {
+            if(!ListHeld || k<0 || k>=list.Members.Length) return false;
+            PrepareShips();
+            string member=list.Members[k],file=RowText(k);
+            if(!deck.Loaded(member)) {Transport.Witness.Add("refused \""+file+"\": no such clip in the store");return false;}
+            Transport.Stop();
+            chosen=k;
+            Transport.PositionMs=0;Transport.ShownMs=0;
+            Transport.Witness.Add("chose \""+file+"\"");
+            byte[] clip=deck.ClipBytes(member);
+            long d,us;
+            if(!Transport.Timing(clip,out d,out us)) {d=0;us=0;}
+            Transport.DurationMs=d;Transport.FrameUs=us;
+            var ship=deck.Slots.Find(s=>s.Spec!=null && s.Spec.ReadsName==ListName);
+            if(ship==null) return true;
+            string why=deck.Choose(ship,clip);
+            var frame=frames.Find(f=>f.FromShip && f.Spec.Ship==ResultName.Of(ship.It));
+            if(frame!=null && frame.Window!=null) {if(why!=null) {frame.Dispose();frame.Error=why;} else frame.Show(ship.Output);}
+            Transport.Witness.Add(why==null ? "frame at 0 ms, CRC32 0x"+Crc32.Of(ship.Output).ToString("X8") : "refused at 0 ms: "+why);
+            return true;
         }
         string WindowRef(string name) {
             int count=0;bool window=false;
@@ -160,6 +209,7 @@ namespace Trio
         }
         public string Name { get {
             if(frames.Count==0) return "windows (layout only; video not held)";
+            if(listIt!=null) return "windows, a list of clips to choose from"+(headIt!=null ? ", Play and Stop over the chosen one a native ship decodes" : "");
             if(headIt!=null) return "windows, Play and Stop over a clip a native ship decodes";
             return frames.Exists(f=>f.FromShip) ? "windows and a frame decoded by a native ship (still only)" : "windows and HTTP video frame (still only)";
         } }
@@ -228,6 +278,12 @@ namespace Trio
                     Invalidate();return true;
                 }
             }
+            var l=species.HeldList;
+            if(l!=null) {
+                var w=species.WindowNamed(l.Place.Window);
+                int k=w==null ? -1 : l.RowAt(l.Place.Bounds(w.Bounds(ClientSize)),p);
+                if(k>=0) {species.Choose(k);Invalidate();return true;}
+            }
             return false;
         }
         public bool Space(long now) {if(!species.HasSpaceKey) return false;species.Transport.Toggle(now);Invalidate();return true;}
@@ -245,6 +301,19 @@ namespace Trio
                 using(var b=new SolidBrush(on ? Color.FromArgb(70,110,190) : Color.FromArgb(34,34,56))) g.FillRectangle(b,r);
                 using(var p=new Pen(Color.FromArgb(68,68,92))) g.DrawRectangle(p,r.X,r.Y,r.Width-1,r.Height-1);
                 TextRenderer.DrawText(g,kv.Value.Label,Font,r,Theme.Text,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
+            }
+            var l=species.HeldList;
+            if(l!=null) {
+                var w=species.WindowNamed(l.Place.Window);
+                if(w!=null) {
+                    var r=l.Place.Bounds(w.Bounds(ClientSize));
+                    for(int k=0;k<l.Members.Length && r.Width>=16 && (k+1)*ListSpec.RowHeight<=r.Height;k++) {
+                        var row=new Rectangle(r.X,r.Y+k*ListSpec.RowHeight,r.Width,ListSpec.RowHeight);
+                        bool held=species.RowHeld(k);
+                        if(held && k==species.Chosen) using(var b=new SolidBrush(Color.FromArgb(70,110,190))) g.FillRectangle(b,row);
+                        TextRenderer.DrawText(g,species.RowText(k),Font,new Rectangle(row.X+6,row.Y+2,row.Width-8,16),held ? Theme.Text : Theme.Coral,TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis);
+                    }
+                }
             }
             var h=species.HeldPlayhead;
             if(h!=null) {

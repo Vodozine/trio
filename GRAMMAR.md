@@ -858,3 +858,54 @@ real pointer clicks and space key in QEMU; every frame Mother witnessed while pl
 byte-identical to the Windows frame for the same time). The sample clip is a one-second
 test pattern, so successive frames differ only in small details.
 
+## Field notes: choosing a file (9 December 2026)
+
+Decided with the user: the list's clips are named in the field; a click shows the chosen
+clip's first frame, stopped; the list opens on its first clip.
+
+```trio
+there: the store
+that: a clip "sample.avi"
+result: [first]
+
+there: the store
+that: a clip "screen.avi"
+result: [second]
+
+there: inside [files-window], from 2,4 to 98,98
+that: a list of [first], [second], the pointer choosing one
+result: [chosen]
+
+there: inside [timeline-window], from 30,10 to 98,90
+that: a playhead over [chosen], the space key playing and stopping it
+result: [playhead]
+
+there: inside [mother.video-room]
+that: [harbour.mjpeg] reading [chosen] at [playhead]
+result: [frame]
+```
+
+- **A list is a control**: it stands inside a window, `from x,y to x,y`, like a button. It
+  names one to eight clips, each once, each one clip intention of the same field. One list
+  per field (one chosen clip).
+- **The list's result stands for the clip chosen in it.** A playhead runs `over [chosen]`
+  and a ship reads `[chosen]`; both follow the choice. Nothing else in the play grammar
+  changes.
+- **Rows.** One row per clip, 20 pixels high, in the order written, showing the file name.
+  The chosen row is lit. Rows that do not fit the rectangle are not drawn and cannot be
+  pressed (no scrolling yet).
+- **Choosing.** A press on a row stops the playhead, stands it at 0 of that clip, reads the
+  clip's own length and shows its first frame. Play or space then plays it.
+- **A clip the store lacks refuses only itself.** Its row stays, in the refusal colour;
+  pressing it is refused and what was chosen stays. The list opens on its first clip the
+  store holds. With none held the list still holds its rows; the playhead and ship do not.
+- **A list needs a pointer**; without one it is not offered.
+- Witness lines, both hosts: `chose "file"` then the frame line; `refused "file": no such
+  clip in the store`. Metal prefixes them with `transport: `.
+
+Example: `fields/video-editor-files.trio`. Proof: `tools/test-decode.ps1` (FilesTests, 36
+checks) and `metal/prove-files.py` (22 checks: real pointer clicks on the rows in QEMU,
+every frame byte-identical to the Windows frame). The second clip, `tests/native/clip/
+screen.avi`, is the user's 15.3 s screen recording at 320x180, 10 frames a second;
+`screen.crc` beside it lists the CRC32 of each frame the ship decodes.
+

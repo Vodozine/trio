@@ -226,8 +226,12 @@ struct State<'n, 's, 'w> {
     frame_error: Option<&'static str>,
     /// The field's ship outcome: None only after it ran, was checked, and its grants were released.
     ship_error: Option<&'static str>,
-    /// A clip the field names that the disk does not hold.
-    clip_missing: SmallText<32>,
+    /// The clips the field names that the disk does not hold, a space between them.
+    clip_missing: SmallText<256>,
+    /// A held list of clips: the row the ship reads, and which rows the disk holds (bit k).
+    list_on: bool,
+    chosen: usize,
+    list_here: u8,
     /// Mother's own room for a frame a ship decodes (one canonical BMP).
     ship_frame: &'w mut [u8],
     ship_frame_len: usize,
@@ -740,6 +744,9 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         self.frame_error=Some("frame has not crossed the border");
         self.ship_error=Some("the ship has not sailed");
         self.clip_missing.clear();
+        self.list_on = false;
+        self.chosen = 0;
+        self.list_here = 0;
         self.ship_frame_len=0;
         self.frame_from_ship=false;
         self.play = crate::transport::State::new();
@@ -779,7 +786,9 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         let mut play_wanted=false;
         let mut ship_room_err=false;
         let shown_wanted;
-        let mut clips=[SmallText::<32>::new(), SmallText::<32>::new(), SmallText::<32>::new(), SmallText::<32>::new()];
+        let mut clips: [SmallText<32>; 8]=core::array::from_fn(|_| SmallText::new());
+        let mut list_files: [SmallText<32>; 8]=core::array::from_fn(|_| SmallText::new());
+        let mut list_count=0;
         let mut clip_count=0;
         {
             let defs = field::read(self.definitions.as_str(), m);
@@ -822,6 +831,16 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                             ship_at=at_ms;
                             play_wanted=playhead.is_some();
                         }
+                        // A list stands for the clip chosen in it; which one is settled below, on the disk.
+                        if let Some(Noun::List(l))=clip {
+                            ship_wanted=true;
+                            ship_at=at_ms;
+                            play_wanted=playhead.is_some();
+                            for (k, member) in l.names().enumerate().take(list_files.len()) {
+                                list_files[k].set(crate::transport::member_file(&f, member).unwrap_or(""));
+                                list_count=k+1;
+                            }
+                        }
                     }
                 }
             }
@@ -849,9 +868,22 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         self.days = next_days;
         self.days_focused = next_days.is_some();
         self.days_date_err = next_date_err;
+        if list_count>0 {
+            // The list opens on its first clip the disk holds.
+            let usable=self.disk_usable();
+            for (k, file) in list_files.iter().enumerate().take(list_count) {
+                let present=match self.disk.as_mut() {Some(d) if usable => matches!(store::find_entry(d, file.as_str()), Ok(Some(_))), _ => false};
+                if present {self.list_here |= 1<<k;}
+            }
+            self.list_on=true;
+            self.chosen=(0..list_count).find(|k| self.list_here>>k&1==1).unwrap_or(0);
+            ship_clip.set(list_files[self.chosen].as_str());
+        }
         if play_wanted {
             self.play_on=true;
             self.play_shown=0;
+        }
+        if play_wanted || list_count>0 {
             self.play_room.set(ship_room.as_str());
             self.play_ship.set(ship_name.as_str());
             self.play_clip.set(ship_clip.as_str());
@@ -860,13 +892,16 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         for c in clips.iter().take(clip_count) {
             let usable=self.disk_usable();
             let present=match self.disk.as_mut() {Some(d) if usable => matches!(store::find_entry(d, c.as_str()), Ok(Some(_))), _ => false};
-            if !present && self.clip_missing.is_empty() {self.clip_missing.set(c.as_str());}
+            if !present {
+                if !self.clip_missing.is_empty() {self.clip_missing.push(b' ');}
+                for b in c.as_str().bytes() {self.clip_missing.push(b);}
+            }
         }
         if ship_wanted {
             // The ship runs before any crossing: its cargo and clip are staged in the receive buffer.
             let input = if ship_clip.is_empty() { ShipIn::Literal(ship_input.as_str()) } else { ShipIn::Clip { file: ship_clip.as_str(), at_ms: ship_at } };
             let result = if ship_room_err { Err("ship names or input exceed this hand's room") }
-                else if !ship_clip.is_empty() && !self.clip_missing.is_empty() && self.clip_missing.as_str()==ship_clip.as_str() { Err("its material is not in the store") }
+                else if !ship_clip.is_empty() && self.clip_missing.as_str().split(' ').any(|c| c==ship_clip.as_str()) { Err("its material is not in the store") }
                 else { self.ship_sail(ship_room.as_str(), ship_name.as_str(), input, m) };
             let mut line = SmallText::<256>::new();
             match result {
@@ -1054,7 +1089,14 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         let held = self.play_held;
         let sailed = match held {
             Some(h) => self.sail_held(h, at_ms),
-            None => self.ship_sail(room.as_str(), ship.as_str(), ShipIn::Clip { file: clip.as_str(), at_ms }, m),
+            None => {
+                // From the disk: the clip's own header says how long it is.
+                let r = self.ship_sail(room.as_str(), ship.as_str(), ShipIn::Clip { file: clip.as_str(), at_ms }, m);
+                let (duration, us) = r.as_ref().ok().and_then(|s| s.timing).unwrap_or((0, 0));
+                self.play.duration_ms = duration;
+                self.play.frame_us = us;
+                r
+            }
         };
         let result = sailed
             .and_then(|sailed| crate::frame::decode(&self.ship_frame[..sailed.written]).map(|b| (sailed.written, crate::png::crc32(b.bytes))));
@@ -1078,6 +1120,27 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             }
         }
         if self.witness { hands::send(w.as_str()); }
+    }
+
+    /// A row of the list was pressed: the playhead stops and stands at the start of that clip.
+    /// A clip the disk does not hold is not chosen; what was chosen stays.
+    fn choose(&mut self, k: usize, file: &str) {
+        let usable = self.disk_usable();
+        let present = match self.disk.as_mut() { Some(d) if usable => matches!(store::find_entry(d, file), Ok(Some(_))), _ => false };
+        let mut w = SmallText::<128>::new();
+        if !present {
+            let _ = write!(w, "transport: refused \"{}\": no such clip in the store\r\n", file);
+            if self.witness { hands::send(w.as_str()); }
+            return;
+        }
+        self.play_stop();
+        self.chosen = k;
+        self.play_clip.set(file);
+        self.play.position_ms = 0;
+        self.play_held = None;
+        let _ = write!(w, "transport: chose \"{}\"\r\n", file);
+        if self.witness { hands::send(w.as_str()); }
+        self.play_frame(0);
     }
 
     fn play_witness(&self, what: &str) {
@@ -1601,13 +1664,20 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             let _ = write!(line, "mother: click ({}, {})\r\n", x, y);
             hands::send(line.as_str());
         }
-        if self.play_on && !self.shelf_mode && y >= STAGE_TOP {
+        if (self.play_on || self.list_on) && !self.shelf_mode && y >= STAGE_TOP {
             let f = field::read(self.live_str(), self.machine);
+            let mut file = SmallText::<32>::new();
+            let row = crate::transport::row_hit(&f, self.stage_area.get(), x, y);
+            if let Some(k) = row {
+                let member = crate::transport::list_of(&f).and_then(|l| l.names().nth(k));
+                file.set(member.and_then(|m| crate::transport::member_file(&f, m)).unwrap_or(""));
+            }
             match crate::transport::hit(&f, self.stage_area.get(), x, y) {
                 Some(crate::transport::Action::Play) => { self.play_start(); return; }
                 Some(crate::transport::Action::Stop) => { self.play_stop(); return; }
                 None => {}
             }
+            if let Some(k) = row { self.choose(k, file.as_str()); return; }
         }
         let w = s.width;
         // 1. Top bar clickable buttons (matching exact draw() positions)
@@ -2190,7 +2260,7 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
                 );
                 let frame_bytes: &[u8] = if self.frame_from_ship { &self.ship_frame[..self.ship_frame_len] } else { &self.web_reply[self.frame_body.0..self.frame_body.1] };
                 crate::frame::paint(&mut surface,&f,frame_bytes,(0,STAGE_TOP,stage_w,stage_h),self.frame_error,font);
-                crate::transport::paint(&mut surface,&f,(0,STAGE_TOP,stage_w,stage_h),&self.play,font);
+                crate::transport::paint(&mut surface,&f,(0,STAGE_TOP,stage_w,stage_h),&self.play,self.chosen,self.list_here,font);
                 self.stage_area.set((0,STAGE_TOP,stage_w,stage_h));
             }
         } else {
@@ -2411,6 +2481,9 @@ pub fn run(
         frame_error: Some("frame has not crossed the border"),
         ship_error: Some("the ship has not sailed"),
         clip_missing: SmallText::new(),
+        list_on: false,
+        chosen: 0,
+        list_here: 0,
         ship_frame,
         ship_frame_len: 0,
         frame_from_ship: false,

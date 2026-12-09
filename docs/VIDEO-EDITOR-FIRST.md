@@ -68,6 +68,18 @@ they stopped, and take the space key when the playhead names it. Every frame met
 while playing matched the Windows frame for that time byte for byte. File selection and
 H.264 (a version-2 ship format) remain next; the sample clip is one second long.
 
+Every frame on metal (9 December 2026): while playing, the ship's cargo and the clip stay
+in Mother's receive room, so no frame reads the disk. Measured on the 15.3 s recording:
+re-reading the 900 KB clip had cost 138 ms a frame; now a frame costs about 30 ms of
+decode and 14 ms of redraw, and all 153 frames are shown.
+
+File selection (9 December 2026): `fields/video-editor-files.trio` puts a list of two
+clips in the files window. A click on a row chooses that clip: the playhead stops, stands
+at its start and the preview shows its first frame; Play and space then play it. A clip
+the store lacks stays a row that cannot be chosen. Same grammar, behaviour and witness
+lines on both hosts. Remaining: scrolling a long list, listing what the store holds
+without naming it, and H.264 (a version-2 ship format).
+
 ## Verification
 
 - `tools/test-windows.ps1`: parser refusal and geometry checks, plus a real
@@ -83,6 +95,9 @@ H.264 (a version-2 ship format) remain next; the sample clip is one second long.
   raw planes (33 checks) and the decode field in a scratch store (21 checks).
 - `tools/test-decode.ps1` also runs PlayTests (40 checks).
 - `metal/prove-play.py`: pointer clicks on Play/Stop and the space key in QEMU (27 checks).
+- `tools/test-decode.ps1` also runs FilesTests (36 checks); `metal/prove-files.py` clicks
+  the list rows in QEMU (22 checks); `metal/prove-clip.py <clip> <crcs>` plays any clip
+  to its end and requires every frame shown, none read from the disk.
 - `metal/prove-decode.py`: one ISO, one boot, ship/Keep/clip on a scratch disk;
   21 checks including pixel match, 800 ms, past-the-clip, missing clip and the
   8-byte room refused before entry.
