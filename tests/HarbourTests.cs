@@ -31,7 +31,7 @@ class HarbourTests
                 Check(held.Held==1 && held.Unheld==0,"child field holds [checksum] through [mother.crc-room] and [harbour.crc32-le]");
                 Check(held.Strip.Contains("[checksum] = 2639f4cb in 4096 bytes"),"result is the module's real output, little-endian CBF43926");
 
-                Check(MotherScope.Install(Path.GetFullPath("tests/native/mother-not-environment.trio"),out refusal)==null && refusal.Contains("environments only") && MotherScope.Generation==1,"text definition refused by name; previous definitions kept");
+                Check(MotherScope.Install(Path.GetFullPath("tests/native/mother-with-display.trio"),out refusal)==null && refusal.Contains("no displays") && MotherScope.Generation==1,"display in Mother refused by name; previous definitions kept");
                 Check(Harvester.Evaluate(child).Held==1,"still held after the refused candidate");
 
                 Check(MotherScope.Install(Path.GetFullPath("tests/native/mother-room-8.trio"),out refusal)!=null && MotherScope.Generation==2,"redefine to 8 bytes: generation 2, child field unchanged");

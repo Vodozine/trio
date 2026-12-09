@@ -1,0 +1,25 @@
+field: mother-room-and-clock
+
+there: the harbour
+that: an environment with 4096 bytes of working memory
+result: [crc-room]
+
+there: the clock
+that: the hour of day
+result: [hour]
+
+there: the clock
+that: the minute of hour
+result: [minute]
+
+there: the field itself
+that: text of [hour], padded to 2 digits
+result: [hh]
+
+there: the field itself
+that: text of [minute], padded to 2 digits
+result: [mm]
+
+there: the field itself
+that: text joining "Now " [hh] ":" [mm]
+result: [clock-face]

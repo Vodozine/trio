@@ -14,8 +14,8 @@ namespace Trio
     //  - a ship's identity is its SHA-256, its name is given by the user's Keep,
     //    and fields reach it as [harbour.name];
     //  - a ship reads "literal text" (held) or [name] (named, not held yet).
-    // Windows Mother holds environments only; metal's numeric/text definitions
-    // are not part of this substrate's vocabulary and are refused by name.
+    // Windows Mother holds environments and the numeric/text values of Bindings.cs
+    // (the same vocabulary metal's Mother holds); displays are refused by name.
 
     sealed class EnvironmentSpec
     {
@@ -106,10 +106,32 @@ namespace Trio
                 if (!seen.Add(name)) return "[" + name + "] is defined twice";
                 if (SpeciesBase.Outside(it)) return "[" + name + "]: outside intentions are not definitions";
                 string why;
-                if (!EnvironmentSpec.Claims(it) || EnvironmentSpec.Read(it, out why) == null)
-                    return "[" + name + "]: Windows Mother holds environments only" + (EnvironmentSpec.Claims(it) ? "" : " (numbers and text are held on metal)");
+                if (EnvironmentSpec.Claims(it))
+                {
+                    if (EnvironmentSpec.Read(it, out why) == null) return "[" + name + "]: " + why;
+                    continue;
+                }
+                Binding b;
+                try { b = Binding.Parse(it.That); } catch (BindingRefusal r) { return "[" + name + "]: " + r.Message; }
+                if (b == null) return "[" + name + "]: Mother holds environments and numeric or text values; no noun begins with “" + it.That.Trim() + "”";
+                if (!b.IsValue) return "[" + name + "]: shared definitions must be numeric or text values, with no displays or app effects";
             }
+            // Every value must settle inside Mother alone: no [mother.x] inside Mother, no cycles, no missing names.
+            var graph = new ValueGraph(field, null);
+            graph.Settle(DateTime.Now);
+            for (int i = 0; i < field.Count; i++)
+                if (!EnvironmentSpec.Claims(field[i]) && !graph.Holds(i))
+                    return "[" + ResultName.Of(field[i]) + "]: shared definitions contain unheld intentions (" + graph.Why(i) + ")";
             return null;
+        }
+
+        // Mother's number/text definitions, settled from one time snapshot; null when none are installed.
+        public static ValueGraph Values(DateTime now)
+        {
+            if (!File.Exists(SourceFile)) return null;
+            var g = new ValueGraph(FieldParser.Parse(SourceFile), null);
+            g.Settle(now);
+            return g;
         }
 
         public static Dictionary<string, EnvironmentSpec> Definitions()

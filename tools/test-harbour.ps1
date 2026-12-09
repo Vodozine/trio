@@ -1,4 +1,4 @@
-# Part 3 on Windows: Mother-held environment and [harbour.name] ships drive the native grant.
+# Windows: Mother-held environments and values; [harbour.name] ships drive the native grant.
 $ErrorActionPreference='Stop'
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 Set-Location -LiteralPath $repo
@@ -12,6 +12,11 @@ $exe=Join-Path $ships 'HarbourTests.exe'
 if($LASTEXITCODE -ne 0) {throw 'harbour tests compilation failed'}
 & $exe $ships
 if($LASTEXITCODE -ne 0) {throw 'harbour tests failed'}
+$vexe=Join-Path $ships 'BindingsTests.exe'
+& $compiler /nologo /codepage:65001 /platform:x64 /target:exe /main:BindingsTests /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Core.dll ('/out:'+$vexe) @($sources+(Join-Path $repo 'tests\BindingsTests.cs')) | Where-Object {$_ -notmatch 'CS0649'}
+if($LASTEXITCODE -ne 0) {throw 'values tests compilation failed'}
+& $vexe
+if($LASTEXITCODE -ne 0) {throw 'values tests failed'}
 
 # End to end with the real command line, in a scratch Trio beside its own scratch store.
 $cli=Join-Path $ships 'cli'
@@ -30,7 +35,7 @@ $steps=@(
   @('--check',$child,0,'[checksum] = 2639f4cb in 4096 bytes'),
   @('--define',(Join-Path $repo 'tests\native\mother-room-8.trio'),0,'generation 2'),
   @('--check',$child,2,'insufficient scratch grant'),
-  @('--define',(Join-Path $repo 'tests\native\mother-not-environment.trio'),2,'previous definitions kept (generation 2)')
+  @('--define',(Join-Path $repo 'tests\native\mother-with-display.trio'),2,'previous definitions kept (generation 2)')
 )
 $n=0
 foreach($s in $steps) {

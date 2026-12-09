@@ -4,6 +4,6 @@ there: the harbour
 that: an environment with 4096 bytes of working memory
 result: [crc-room]
 
-there: the field itself
-that: text joining "Now"
-result: [greeting]
+there: pixels, at 8,25, size 4
+that: [crc-room], in white
+result: [shown-room]

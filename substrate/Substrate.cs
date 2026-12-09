@@ -2598,7 +2598,7 @@ namespace Trio
                 Console.WriteLine("  Trio.exe --check [--proofs] [--strict] <field>   settle and prove results headlessly (exit 0 ok, 2 unheld/broken)");
                 Console.WriteLine("  Trio.exe --harvest [--all] [folder|field.trio]   scan fields for grammar gaps and unverified results");
                 Console.WriteLine("  Trio.exe --play <field.trio>                     settle and play a metal tone headlessly; print strip and consumed count");
-                Console.WriteLine("  Trio.exe --define <field>                        install Mother's definitions (environments) into store/mother");
+                Console.WriteLine("  Trio.exe --define <field>                        install Mother's definitions (environments, numbers, text)");
                 Console.WriteLine("  Trio.exe --nouns                                 list every noun and required place held by this substrate");
                 Console.WriteLine("  Trio.exe --machine                               list the places this machine offers");
                 return;

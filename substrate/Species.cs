@@ -77,6 +77,7 @@ namespace Trio
             if (field.Exists(WindowSpec.Claims) || field.Exists(FrameSpec.Claims)) return new WindowSpecies(field);
             if (CutSpecies.IsCut(field)) return new CutSpecies(field, sourcePath);
             if (BrowserSpecies.IsBrowser(field)) return new BrowserSpecies(field);
+            if (BindingsSpecies.IsBindings(field)) return new BindingsSpecies(field);
             foreach (var s in All) if (s.Claims(field)) return s;
             return null;
         }
