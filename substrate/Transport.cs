@@ -1,0 +1,157 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Text.RegularExpressions;
+
+namespace Trio
+{
+    // Play and Stop, decided with the user 2026-12-09: a playhead over a clip inside a window,
+    // buttons playing or stopping it, the space key when the playhead names it, and a ship
+    // reading the clip `at [playhead]`. The same grammar and refusals as metal's transport.rs.
+    sealed class ControlPlace
+    {
+        public string Window; public int X1, Y1, X2, Y2;
+        static readonly Regex Place = new Regex(@"\Ainside \[(?<w>[A-Za-z0-9_.-]{1,32})\], from (?<x1>[0-9]{1,3}),(?<y1>[0-9]{1,3}) to (?<x2>[0-9]{1,3}),(?<y2>[0-9]{1,3})\z", RegexOptions.IgnoreCase);
+        public static ControlPlace Read(string there, out string why)
+        {
+            why = null;
+            var m = Place.Match(there.Trim());
+            if (!m.Success) { why = "a control stands inside [a window], from x,y to x,y"; return null; }
+            var p = new ControlPlace { Window = m.Groups["w"].Value.ToLowerInvariant(), X1 = int.Parse(m.Groups["x1"].Value), Y1 = int.Parse(m.Groups["y1"].Value), X2 = int.Parse(m.Groups["x2"].Value), Y2 = int.Parse(m.Groups["y2"].Value) };
+            if (p.X1 > 100 || p.Y1 > 100 || p.X2 > 100 || p.Y2 > 100) { why = "control coordinates are whole percentages 0..100"; return null; }
+            if (p.X1 >= p.X2 || p.Y1 >= p.Y2) { why = "control corners must have positive width and height"; return null; }
+            return p;
+        }
+        // The same integer arithmetic as metal: the window's body, then whole percentages of it.
+        public Rectangle Bounds(Rectangle pane)
+        {
+            int x = pane.X + 2, y = pane.Y + 30, w = Math.Max(0, pane.Width - 4), h = Math.Max(0, pane.Height - 32);
+            return new Rectangle(x + w * X1 / 100, y + h * Y1 / 100, w * X2 / 100 - w * X1 / 100, h * Y2 / 100 - h * Y1 / 100);
+        }
+    }
+
+    sealed class ButtonSpec
+    {
+        public string Label, Target; public bool Plays; public ControlPlace Place;
+        static readonly Regex That = new Regex("\\Aa button \"(?<l>[^\"]*)\" (?<a>playing|stopping) \\[(?<t>[A-Za-z0-9_.-]{1,32})\\](?<rest>.*)\\z", RegexOptions.IgnoreCase);
+        public static bool Claims(Intention it) { return !SpeciesBase.Outside(it) && it.That.Trim().StartsWith("a button", StringComparison.OrdinalIgnoreCase); }
+        public static ButtonSpec Read(Intention it, out string why)
+        {
+            why = null;
+            var m = That.Match(it.That.Trim());
+            if (!m.Success) { why = "a button is a button \"label\" playing [playhead] or stopping [playhead]"; return null; }
+            string label = m.Groups["l"].Value;
+            if (label.Length == 0 || label.Length > 16 || !Regex.IsMatch(label, "\\A[ -~]+\\z")) { why = "a button label is 1 to 16 printable characters"; return null; }
+            if (m.Groups["rest"].Value.Length > 0) { why = "unread words after the button"; return null; }
+            var place = ControlPlace.Read(it.There, out why);
+            if (place == null) return null;
+            return new ButtonSpec { Label = label, Plays = m.Groups["a"].Value.Equals("playing", StringComparison.OrdinalIgnoreCase), Target = m.Groups["t"].Value.ToLowerInvariant(), Place = place };
+        }
+    }
+
+    sealed class PlayheadSpec
+    {
+        public string Clip; public bool Space; public ControlPlace Place;
+        static readonly Regex That = new Regex(@"\Aa playhead over \[(?<c>[A-Za-z0-9_.-]{1,32})\](?<rest>.*)\z", RegexOptions.IgnoreCase);
+        public static bool Claims(Intention it) { return !SpeciesBase.Outside(it) && it.That.Trim().StartsWith("a playhead", StringComparison.OrdinalIgnoreCase); }
+        public static PlayheadSpec Read(Intention it, out string why)
+        {
+            why = null;
+            var m = That.Match(it.That.Trim());
+            if (!m.Success) { why = "a playhead is a playhead over [clip]"; return null; }
+            string rest = m.Groups["rest"].Value;
+            bool space = rest.Equals(", the space key playing and stopping it", StringComparison.OrdinalIgnoreCase);
+            if (rest.Length > 0 && !space) { why = "unread words after the playhead"; return null; }
+            var place = ControlPlace.Read(it.There, out why);
+            if (place == null) return null;
+            return new PlayheadSpec { Clip = m.Groups["c"].Value.ToLowerInvariant(), Space = space, Place = place };
+        }
+    }
+
+    static class Crc32
+    {
+        public static uint Of(byte[] b)
+        {
+            uint c = 0xFFFFFFFF;
+            foreach (byte x in b) { c ^= x; for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (uint)-(int)(c & 1)); }
+            return ~c;
+        }
+    }
+
+    // Where a playhead stands. Positions are whole milliseconds; a frame is shown from the start
+    // of the frame interval its position falls in, exactly as metal computes it.
+    sealed class Transport
+    {
+        public bool Playing; public long PositionMs, DurationMs, FrameUs;
+        long startedAt, from;
+        public long ShownMs;
+        public readonly List<string> Witness = new List<string>();
+
+        // Duration and frame interval from the AVI main header (avih): the numbers the ship walks.
+        public static bool Timing(byte[] clip, out long durationMs, out long frameUs)
+        {
+            durationMs = frameUs = 0;
+            if (clip == null || clip.Length < 12 || clip[0] != 'R' || clip[1] != 'I' || clip[2] != 'F' || clip[3] != 'F' || clip[8] != 'A' || clip[9] != 'V' || clip[10] != 'I' || clip[11] != ' ') return false;
+            long i = 12;
+            while (i + 8 <= clip.Length)
+            {
+                string id = System.Text.Encoding.ASCII.GetString(clip, (int)i, 4);
+                long size = BitConverter.ToUInt32(clip, (int)i + 4);
+                if (id == "LIST") { i += 12; continue; }
+                if (id == "avih")
+                {
+                    if (i + 8 + 20 > clip.Length) return false;
+                    long us = BitConverter.ToUInt32(clip, (int)i + 8), frames = BitConverter.ToUInt32(clip, (int)i + 8 + 16);
+                    if (us == 0 || frames == 0) return false;
+                    durationMs = frames * us / 1000; frameUs = us; return true;
+                }
+                i += 8 + size + (size & 1);
+            }
+            return false;
+        }
+
+        public long FrameMs(long position) { return FrameUs == 0 ? 0 : position * 1000 / FrameUs * FrameUs / 1000; }
+        public long LastMs { get { return FrameUs == 0 || DurationMs == 0 ? 0 : FrameMs((DurationMs * 1000 - 1) / 1000); } }
+
+        public void Play(long now)
+        {
+            if (Playing || FrameUs == 0) return;
+            if (PositionMs >= LastMs) PositionMs = 0;
+            Playing = true; from = PositionMs; startedAt = now;
+            Witness.Add("play at " + PositionMs + " ms");
+        }
+        public void Stop()
+        {
+            if (!Playing) return;
+            Playing = false;
+            Witness.Add("stop at " + PositionMs + " ms");
+        }
+        public void Toggle(long now) { if (Playing) Stop(); else Play(now); }
+
+        // Advances by the clock; returns the frame start to show when it changed, else -1.
+        // Reaching the last frame stops it (Ended tells the caller).
+        public bool Ended { get { return !Playing && FrameUs > 0 && PositionMs == LastMs; } }
+        public long Tick(long now)
+        {
+            if (!Playing) return -1;
+            long pos = from + Math.Max(0, now - startedAt);
+            bool end = pos >= LastMs;
+            if (end) pos = LastMs;
+            PositionMs = pos;
+            long frame = FrameMs(pos);
+            long show = frame != ShownMs ? frame : -1;
+            if (show >= 0) ShownMs = frame;
+            if (end) Playing = false;   // the caller witnesses the end after the last frame is shown
+            return show;
+        }
+
+        public string Label
+        {
+            get
+            {
+                Func<long, string> s = ms => (ms / 1000) + "." + (ms % 1000).ToString("000") + " s";
+                return s(PositionMs) + " / " + (DurationMs > 0 ? s(DurationMs) : "-");
+            }
+        }
+    }
+}

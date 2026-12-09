@@ -21,6 +21,7 @@ pub mod window;
 pub mod frame;
 pub mod ship;
 pub mod harbour;
+pub mod transport;
 
 #[cfg(test)]
 mod tests {
@@ -1684,5 +1685,40 @@ mod decode_tests {
         let unshown = DECODE.replace("that: [frame]\n", "that: [film]\n");
         let f = field::read(&unshown, machine(true));
         assert!(f.held() < 6, "{}", strip(&f, machine(true)));
+    }
+
+    const PLAY: &str = include_str!("../../fields/video-editor-play.trio");
+
+    fn why_of(src: &str, name: &str) -> String {
+        let m = machine(true);
+        let f = field::read(src, m);
+        let it = f.intentions().iter().find(|i| i.name().eq_ignore_ascii_case(name)).unwrap();
+        if it.held() { return String::new(); }
+        let mut b = Buf(String::new());
+        field::strip(&f, m, false, &mut b).unwrap();
+        b.0
+    }
+
+    #[test]
+    fn play_field_reads_buttons_playhead_and_ship_at_playhead() {
+        let f = field::read(PLAY, machine(true));
+        assert_eq!(f.held(), 9);
+        assert!(field::read(PLAY, Machine { pointer: false, ..machine(true) }).held() < 9);
+        assert!(why_of(&PLAY.replace("a playhead over [clip]", "a playhead over [tape]"), "play").contains("[playhead] is not held"));
+        assert!(why_of(&PLAY.replace("stopping [playhead]", "stopping [clip]"), "stop").contains("[clip] is not"));
+        assert!(why_of(&PLAY.replace("at [playhead]", "at [cursor]"), "frame").contains("[cursor] is named by no intention"));
+        let other = PLAY.replace("a playhead over [clip]", "a playhead over [other]") + "
+there: the store
+that: a clip \"sample.avi\"
+result: [other]
+";
+        assert!(why_of(&other, "frame").contains("its playhead runs over another clip"));
+        let two = PLAY.to_string() + "
+there: inside [timeline-window], from 30,10 to 60,50
+that: a playhead over [clip]
+result: [second]
+";
+        assert!(why_of(&two, "playhead").contains("one playhead per field"));
+        assert!(why_of(&PLAY.replace("inside [timeline-window], from 2,10", "inside [clip], from 2,10"), "play").contains("[clip] is not"));
     }
 }

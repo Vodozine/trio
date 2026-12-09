@@ -59,8 +59,14 @@ on the store/disk, `[harbour.mjpeg]` decodes one frame of it inside
 is byte-identical to the Windows one (frame 0 CRC32 `0x07CBEB58`, 800 ms
 `0x3AFAE59F`) and every unobscured preview pixel matches it. Still frames only;
 chroma is upsampled nearest-neighbour, so colour edges differ slightly from
-smoothing decoders. File selection, timeline transport, Play/Stop and H.264 (a
-version-2 ship format) remain next.
+smoothing decoders.
+
+Play and Stop (9 December 2026): `fields/video-editor-play.trio` adds Play and Stop
+buttons and a playhead over the clip to the timeline window, and the ship reads the clip
+`at [playhead]`. Both hosts play by the wall clock, stop on the last frame, resume where
+they stopped, and take the space key when the playhead names it. Every frame metal showed
+while playing matched the Windows frame for that time byte for byte. File selection and
+H.264 (a version-2 ship format) remain next; the sample clip is one second long.
 
 ## Verification
 
@@ -75,6 +81,8 @@ version-2 ship format) remain next.
 
 - `tools/test-decode.ps1`: builds the mjpeg ship, checks it against ffmpeg's
   raw planes (33 checks) and the decode field in a scratch store (21 checks).
+- `tools/test-decode.ps1` also runs PlayTests (40 checks).
+- `metal/prove-play.py`: pointer clicks on Play/Stop and the space key in QEMU (27 checks).
 - `metal/prove-decode.py`: one ISO, one boot, ship/Keep/clip on a scratch disk;
   21 checks including pixel match, 800 ms, past-the-clip, missing clip and the
   8-byte room refused before entry.

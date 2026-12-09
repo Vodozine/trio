@@ -37,10 +37,10 @@ namespace Trio
 
     sealed class ShipSpec
     {
-        public string Environment, Ship, Literal, ReadsName;
+        public string Environment, Ship, Literal, ReadsName, Playhead;
         public long AtMs;
         static readonly Regex Place = new Regex(@"\Ainside \[mother\.([a-z0-9-]+)\]\z", RegexOptions.IgnoreCase);
-        static readonly Regex That = new Regex("\\A\\[harbour\\.([a-z0-9-]+)\\] reading (?:\"(?<lit>[ -!#-~]*)\"|\\[(?<ref>[a-z0-9.-]+)\\](?: at (?<ms>[0-9]{1,10}) ms)?)\\z", RegexOptions.IgnoreCase);
+        static readonly Regex That = new Regex("\\A\\[harbour\\.([a-z0-9-]+)\\] reading (?:\"(?<lit>[ -!#-~]*)\"|\\[(?<ref>[a-z0-9.-]+)\\](?: at (?<ms>[0-9]{1,10}) ms| at \\[(?<head>[a-z0-9_-]+)\\])?)\\z", RegexOptions.IgnoreCase);
         public static bool Claims(Intention it)
         { return !SpeciesBase.Outside(it) && it.That.Trim().StartsWith("[harbour.", StringComparison.OrdinalIgnoreCase); }
         public static ShipSpec Read(Intention it, out string why)
@@ -53,6 +53,7 @@ namespace Trio
             var s = new ShipSpec { Environment = p.Groups[1].Value.ToLowerInvariant(), Ship = t.Groups[1].Value.ToLowerInvariant() };
             if (t.Groups["lit"].Success) s.Literal = t.Groups["lit"].Value; else s.ReadsName = t.Groups["ref"].Value.ToLowerInvariant();
             if (t.Groups["ms"].Success) s.AtMs = long.Parse(t.Groups["ms"].Value);
+            if (t.Groups["head"].Success) s.Playhead = t.Groups["head"].Value.ToLowerInvariant();
             return s;
         }
     }
@@ -195,7 +196,12 @@ namespace Trio
     // request "TRIOREQ1" + u64 N, then the clip's bytes from the store.
     sealed class HarbourDeck
     {
-        public sealed class Slot { public Intention It; public ShipSpec Spec; public string Error; public byte[] Output; public int Yields, Calls; public long Granted; }
+        public sealed class Slot
+        {
+            public Intention It; public ShipSpec Spec; public string Error; public byte[] Output; public int Yields, Calls; public long Granted;
+            public byte[] Clip;   // the clip it reads, kept so a playhead can move it
+            internal NativeShip Ship; internal EnvironmentSpec Env;
+        }
         sealed class Clip { public Intention It; public ClipSpec Spec; public string Error; public byte[] Bytes; }
         readonly List<Intention> field;
         public readonly List<Slot> Slots = new List<Slot>();
@@ -235,35 +241,58 @@ namespace Trio
             foreach (var s in Slots)
             {
                 if (s.Error != null) continue;
-                byte[] input; int outputCap;
                 if (s.Spec.ReadsName != null)
                 {
                     var named = clips.FindAll(c => ResultName.Of(c.It) == s.Spec.ReadsName);
                     if (named.Count != 1) { s.Error = "its material [" + s.Spec.ReadsName + "] " + (named.Count == 0 ? "names no clip in this field" : "is named twice"); continue; }
                     if (named[0].Bytes == null) { s.Error = "its material [" + s.Spec.ReadsName + "] is not held"; continue; }
-                    input = new byte[16 + named[0].Bytes.Length];
-                    Encoding.ASCII.GetBytes("TRIOREQ1").CopyTo(input, 0);
-                    BitConverter.GetBytes(s.Spec.AtMs).CopyTo(input, 8);
-                    named[0].Bytes.CopyTo(input, 16);
-                    outputCap = FrameBitmap.MaxBytes;
+                    s.Clip = named[0].Bytes;
                 }
-                else { input = Encoding.ASCII.GetBytes(s.Spec.Literal); outputCap = 4096; }
                 EnvironmentSpec e;
                 if (!env.TryGetValue(s.Spec.Environment, out e)) { s.Error = "Mother holds no [" + s.Spec.Environment + "]"; continue; }
                 string kept = HarbourRegister.Kept(s.Spec.Ship);
                 if (kept == null) { s.Error = "the Keep names no ship [harbour." + s.Spec.Ship + "]"; continue; }
                 byte[] cargo = HarbourRegister.Cargo(s.Spec.Ship);
                 if (cargo == null) { s.Error = "[harbour." + s.Spec.Ship + "] is named in the Keep but its cargo is not docked"; continue; }
-                s.Granted = e.WorkingBytes;
-                try
-                {
-                    var ship = NativeShip.Read(cargo, kept);
-                    var o = NativeRun.Run(ship, new NativeGrant((ulong)e.WorkingBytes, 65536, 1 << 20), input, Math.Max(1, input.Length), 1UL << 30, outputCap);
-                    s.Output = o.Output; s.Yields = o.Yields; s.Calls = o.Calls;
-                }
-                catch (NativeRefusal r) { s.Error = r.Reason; }
+                s.Granted = e.WorkingBytes; s.Env = e;
+                try { s.Ship = NativeShip.Read(cargo, kept); }
+                catch (NativeRefusal r) { s.Error = r.Reason; continue; }
+                s.Error = Sail(s, s.Spec.AtMs);
             }
         }
+
+        // One run of a slot's ship: literal input, or the clip read at a time. Null when it ran.
+        public string Sail(Slot s, long atMs)
+        {
+            byte[] input; int outputCap;
+            if (s.Clip != null)
+            {
+                input = new byte[16 + s.Clip.Length];
+                Encoding.ASCII.GetBytes("TRIOREQ1").CopyTo(input, 0);
+                BitConverter.GetBytes(atMs).CopyTo(input, 8);
+                s.Clip.CopyTo(input, 16);
+                outputCap = FrameBitmap.MaxBytes;
+            }
+            else { input = Encoding.ASCII.GetBytes(s.Spec.Literal); outputCap = 4096; }
+            try
+            {
+                var o = NativeRun.Run(s.Ship, new NativeGrant((ulong)s.Env.WorkingBytes, 65536, 1 << 20), input, Math.Max(1, input.Length), 1UL << 30, outputCap);
+                s.Output = o.Output; s.Yields = o.Yields; s.Calls = o.Calls;
+                return null;
+            }
+            catch (NativeRefusal r) { s.Output = null; return r.Reason; }
+        }
+
+        // A reference the deck cannot see (a playhead) refuses the ship before it sails.
+        public void Refuse(Slot s, string why) { if (s.Error == null) s.Error = why; }
+
+        public byte[] ClipBytes(string name)
+        {
+            Prepare();
+            var named = clips.FindAll(c => ResultName.Of(c.It) == name);
+            return named.Count == 1 ? named[0].Bytes : null;
+        }
+        public bool IsClip(string name) { return clips.Exists(c => ResultName.Of(c.It) == name && c.Spec != null); }
 
         public string Why(Intention it)
         {

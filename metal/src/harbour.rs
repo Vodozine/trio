@@ -15,7 +15,7 @@ use crate::field::{Field, Noun, Why};
 pub enum Input<'a> {
     Literal(&'a str),
     /// A named result in the same field (a clip), read from `at_ms` milliseconds.
-    Named { name: &'a str, at_ms: u64 },
+    Named { name: &'a str, at_ms: u64, playhead: Option<&'a str> },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -85,7 +85,14 @@ pub fn ship<'a>(there: &'a str, that: &'a str) -> Result<Ship<'a>, &'static str>
         if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') {
             return Err("unread words after the ship");
         }
+        let mut playhead = None;
         let at_ms = if rest.is_empty() {
+            0
+        } else if let Some(p) = rest.strip_prefix(" at [").and_then(|p| p.strip_suffix(']')) {
+            if p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+                return Err("unread words after the ship");
+            }
+            playhead = Some(p);
             0
         } else {
             let ms = rest.strip_prefix(" at ").and_then(|m| m.strip_suffix(" ms")).ok_or("unread words after the ship")?;
@@ -94,7 +101,7 @@ pub fn ship<'a>(there: &'a str, that: &'a str) -> Result<Ship<'a>, &'static str>
             }
             ms.parse().map_err(|_| "unread words after the ship")?
         };
-        Input::Named { name, at_ms }
+        Input::Named { name, at_ms, playhead }
     } else {
         return Err("unread words after the ship");
     };
@@ -187,8 +194,9 @@ mod tests {
         assert_eq!(environment("the harbour", "an environment with lots of working memory"), Err("unread words in the environment"));
         let s = ship("inside [mother.crc-room]", "[harbour.crc32-le] reading \"123456789\"").unwrap();
         assert_eq!((s.environment, s.ship, s.input), ("crc-room", "crc32-le", Input::Literal("123456789")));
-        assert_eq!(ship("inside [mother.crc-room]", "[harbour.crc32-le] reading [clip]").unwrap().input, Input::Named { name: "clip", at_ms: 0 });
-        assert_eq!(ship("inside [mother.v]", "[harbour.mjpeg] reading [clip] at 800 ms").unwrap().input, Input::Named { name: "clip", at_ms: 800 });
+        assert_eq!(ship("inside [mother.crc-room]", "[harbour.crc32-le] reading [clip]").unwrap().input, Input::Named { name: "clip", at_ms: 0, playhead: None });
+        assert_eq!(ship("inside [mother.v]", "[harbour.mjpeg] reading [clip] at 800 ms").unwrap().input, Input::Named { name: "clip", at_ms: 800, playhead: None });
+        assert_eq!(ship("inside [mother.v]", "[harbour.mjpeg] reading [clip] at [playhead]").unwrap().input, Input::Named { name: "clip", at_ms: 0, playhead: Some("playhead") });
         assert_eq!(ship("inside [mother.v]", "[harbour.mjpeg] reading [clip] at soon").err(), Some("unread words after the ship"));
         assert_eq!(ship("inside [mother.v]", "[harbour.mjpeg] reading [clip] at 800 ms please").err(), Some("unread words after the ship"));
         assert_eq!(clip("the store", "a clip \"sample.avi\""), Ok("sample.avi"));

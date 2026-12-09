@@ -101,6 +101,10 @@ pub enum Noun<'a> {
     Environment { bytes: u64 },
     Ship(crate::harbour::Ship<'a>),
     Window(crate::window::Window<'a>),
+    /// `a button "Play" playing [playhead]` inside a window.
+    Button(crate::transport::Button<'a>),
+    /// `a playhead over [clip]` inside a window.
+    Playhead(crate::transport::Playhead<'a>),
     Binding(crate::bindings::Binding<'a>),
     Face { seconds: bool },
     Timer,
@@ -132,6 +136,8 @@ impl<'a> Noun<'a> {
             Noun::Environment { .. } => "environment",
             Noun::Ship(_) => "ship",
             Noun::Window(_) => "window",
+            Noun::Button(_) => "button",
+            Noun::Playhead(_) => "playhead",
             Noun::Binding(_) => "bound value or text",
             Noun::Face { .. } => "face",
             Noun::Timer => "timer",
@@ -207,6 +213,7 @@ impl<'a> Noun<'a> {
             Noun::Environment { .. } => "an environment stands in the harbour",
             Noun::Ship(_) => "a ship stands inside an environment Mother holds: inside [mother.name]",
             Noun::Window(_) => "a window needs canvas bounds",
+            Noun::Button(_) | Noun::Playhead(_) => "a control stands inside [a window], from x,y to x,y",
             Noun::Binding(_) => "values stand at the clock or the field itself; text stands at pixels, at x,y, size 1..8",
             Noun::Face { .. } => "the time of day is shown only on pixels, at the middle or under a shown result",
             Noun::Timer => "the seconds awake are shown only on pixels, at the middle or under a shown result",
@@ -627,6 +634,25 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
         }
         return;
     }
+    if crate::transport::claims_button(it.that) || crate::transport::claims_playhead(it.that) {
+        let read = if crate::transport::claims_button(it.that) {
+            crate::transport::button(it.there, it.that).map(Noun::Button)
+        } else {
+            crate::transport::playhead(it.there, it.that).map(Noun::Playhead)
+        };
+        match read {
+            Ok(noun) => {
+                it.noun = Some(noun);
+                it.place = place_for(noun, it.there).unwrap_or(Place::Canvas);
+                if !m.canvas { it.why = Some(Why::NotOffered(noun, "a pixel canvas")); }
+                else if !m.clock { it.why = Some(Why::NotOffered(noun, "a clock")); }
+                else if matches!(noun, Noun::Button(_)) && !m.pointer { it.why = Some(Why::NotOffered(noun, "a pointer")); }
+                else if matches!(noun, Noun::Playhead(p) if p.space) && !m.keys { it.why = Some(Why::NotOffered(noun, "keys")); }
+            }
+            Err(reason) => it.why = Some(Why::Window(reason)),
+        }
+        return;
+    }
     if crate::window::claims(it.that) {
         match crate::window::parse(it.there, it.that) {
             Ok(w) => {
@@ -727,7 +753,7 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
     }
 
     match noun {
-        Noun::Frame {..} | Noun::Shown { .. } | Noun::Clip { .. } | Noun::Environment { .. } | Noun::Ship(_) => {},
+        Noun::Frame {..} | Noun::Shown { .. } | Noun::Clip { .. } | Noun::Environment { .. } | Noun::Ship(_) | Noun::Button(_) | Noun::Playhead(_) => {},
         Noun::Binding(_) => {}
         Noun::Face { .. } | Noun::Timer => {
             if !m.pixels {
@@ -1098,6 +1124,8 @@ fn place_for<'a>(noun: Noun<'a>, there: &'a str) -> Option<Place<'a>> {
         Noun::Window(_) => Some(Place::Canvas),
         Noun::Environment { .. } | Noun::Ship(_) | Noun::Clip { .. } => Some(Place::Values),
         Noun::Shown { .. } => bracket_after(there.trim(), "inside [").map(Place::Inside),
+        Noun::Button(b) => Some(Place::Inside(b.window)),
+        Noun::Playhead(p) => Some(Place::Inside(p.window)),
         Noun::Binding(b) => crate::bindings::place(b, there),
         Noun::Face { .. } | Noun::Timer => {
             if same(t, "pixels") || same(t, "pixels, at the middle") {
@@ -1654,7 +1682,7 @@ fn cascade(f: &mut Field<'_>) {
                 continue;
             }
             let (x, expect_kind, is_material) = match (it.place, it.noun) {
-                (Place::Inside(x), Some(Noun::Frame {..} | Noun::Shown { .. })) => (x,5u8,false),
+                (Place::Inside(x), Some(Noun::Frame {..} | Noun::Shown { .. } | Noun::Button(_) | Noun::Playhead(_))) => (x,5u8,false),
                 (_, Some(Noun::Ship(crate::harbour::Ship { input: crate::harbour::Input::Named { name, .. }, .. }))) => (name, 6u8, true),
                 (Place::Under(x), _) => (x, 0u8, false),
                 (Place::Beside(x), _) => (x, 1u8, false),
@@ -1722,22 +1750,50 @@ fn cascade(f: &mut Field<'_>) {
             }
         }
     }
-    // A shown frame's material is a ship result in this field, settled after the cascade.
-    for i in 0..f.count {
-        let Some(noun @ Noun::Shown { ship }) = f.all[i].noun else { continue };
-        if !f.all[i].held() { continue; }
-        let mut named = 0;
-        let mut target = 0;
-        for j in 0..f.count {
-            if f.all[j].name().eq_ignore_ascii_case(ship) { named += 1; target = j; }
+    // Material named beyond the place: a shown frame's ship, a button's playhead, a
+    // playhead's clip, a ship's playhead. Settled after the cascade, until nothing changes.
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for i in 0..f.count {
+            if !f.all[i].held() { continue; }
+            let Some(noun) = f.all[i].noun else { continue };
+            let (x, fits): (&str, fn(Option<Noun<'_>>) -> bool) = match noun {
+                Noun::Shown { ship } => (ship, |n| matches!(n, Some(Noun::Ship(_)))),
+                Noun::Button(b) => (b.target, |n| matches!(n, Some(Noun::Playhead(_)))),
+                Noun::Playhead(p) => (p.clip, |n| matches!(n, Some(Noun::Clip { .. }))),
+                Noun::Ship(crate::harbour::Ship { input: crate::harbour::Input::Named { playhead: Some(p), .. }, .. }) => (p, |n| matches!(n, Some(Noun::Playhead(_)))),
+                _ => continue,
+            };
+            let mut named = 0;
+            let mut target = 0;
+            for j in 0..f.count {
+                if f.all[j].name().eq_ignore_ascii_case(x) { named += 1; target = j; }
+            }
+            let why = if named == 0 { Some(RefWhy::Nobody) }
+                else if named > 1 { Some(RefWhy::Twice) }
+                else if target == i { Some(RefWhy::Itself) }
+                else if f.all[target].outside || !fits(f.all[target].noun) { Some(RefWhy::NotShown) }
+                else if !f.all[target].held() { Some(RefWhy::NotHeld) }
+                else { None };
+            if let Some(w) = why { f.all[i].why = Some(Why::MaterialRef(noun, w, x)); changed = true; continue; }
+            // A ship reads its clip where the playhead over that same clip stands.
+            if let Noun::Ship(crate::harbour::Ship { input: crate::harbour::Input::Named { name, .. }, .. }) = noun {
+                if let Some(Noun::Playhead(p)) = f.all[target].noun {
+                    if !p.clip.eq_ignore_ascii_case(name) {
+                        f.all[i].why = Some(Why::Harbour("its playhead runs over another clip"));
+                        changed = true;
+                    }
+                }
+            }
         }
-        let why = if named == 0 { Some(RefWhy::Nobody) }
-            else if named > 1 { Some(RefWhy::Twice) }
-            else if target == i { Some(RefWhy::Itself) }
-            else if f.all[target].outside || !matches!(f.all[target].noun, Some(Noun::Ship(_))) { Some(RefWhy::NotShown) }
-            else if !f.all[target].held() { Some(RefWhy::NotHeld) }
-            else { None };
-        if let Some(w) = why { f.all[i].why = Some(Why::MaterialRef(noun, w, ship)); }
+    }
+    // One playhead per field: one position, one shown frame.
+    let heads = f.intentions().iter().filter(|i| !i.outside && matches!(i.noun, Some(Noun::Playhead(_)))).count();
+    if heads > 1 {
+        for it in &mut f.all[..f.count] {
+            if it.held() && matches!(it.noun, Some(Noun::Playhead(_))) { it.why = Some(Why::Window("one playhead per field")); }
+        }
     }
     let frames=f.intentions().iter().filter(|i| !i.outside && i.noun.map_or(false, Noun::is_frame)).count();
     let incompatible=f.has_browser() || f.has_workspace();

@@ -232,6 +232,18 @@ struct State<'n, 's, 'w> {
     ship_frame: &'w mut [u8],
     ship_frame_len: usize,
     frame_from_ship: bool,
+    /// Play and Stop: where the playhead stands and the ship it moves.
+    play: crate::transport::State,
+    play_on: bool,
+    play_room: SmallText<32>,
+    play_ship: SmallText<32>,
+    play_clip: SmallText<32>,
+    play_started: u64,
+    play_from: u64,
+    play_shown: u64,
+    play_drawn: u64,
+    /// The live stage as last drawn, for clicks on the field's own controls.
+    stage_area: core::cell::Cell<(usize, usize, usize, usize)>,
     web_kind: Kind,
     web_latin1: bool,
     web_base: UrlBuf,
@@ -725,6 +737,8 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         self.clip_missing.clear();
         self.ship_frame_len=0;
         self.frame_from_ship=false;
+        self.play = crate::transport::State::new();
+        self.play_on = false;
         self.child_left.clear();
         self.child_right.clear();
         self.focus_right = false;
@@ -756,6 +770,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         let mut ship_clip=SmallText::<32>::new();
         let mut ship_at=0u64;
         let mut ship_wanted=false;
+        let mut play_wanted=false;
         let mut ship_room_err=false;
         let shown_wanted;
         let mut clips=[SmallText::<32>::new(), SmallText::<32>::new(), SmallText::<32>::new(), SmallText::<32>::new()];
@@ -791,13 +806,15 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                         ship_room_err |= lit.len()>256;
                         ship_input.set(lit);
                     }
-                    crate::harbour::Input::Named {name, at_ms} => {
-                        // The reader's cascade already proved [name] is exactly one held clip.
+                    crate::harbour::Input::Named {name, at_ms, playhead} => {
+                        // The reader's cascade already proved [name] is exactly one held clip
+                        // (and [playhead], if named, one held playhead over that clip).
                         let clip=f.intentions().iter().find(|i| i.held() && i.name().eq_ignore_ascii_case(name)).and_then(|i| i.noun);
                         if let Some(Noun::Clip {file})=clip {
                             ship_wanted=true;
                             ship_clip.set(file);
                             ship_at=at_ms;
+                            play_wanted=playhead.is_some();
                         }
                     }
                 }
@@ -826,6 +843,13 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         self.days = next_days;
         self.days_focused = next_days.is_some();
         self.days_date_err = next_date_err;
+        if play_wanted {
+            self.play_on=true;
+            self.play_shown=0;
+            self.play_room.set(ship_room.as_str());
+            self.play_ship.set(ship_name.as_str());
+            self.play_clip.set(ship_clip.as_str());
+        }
         // Clips are material on the disk; a missing one refuses only that clip.
         for c in clips.iter().take(clip_count) {
             let usable=self.disk_usable();
@@ -850,6 +874,10 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                         let _ = write!(line, "ship [{}] read \"{}\" at {} ms: {} bytes in {} bytes of working memory, {} calls", ship_name.as_str(), ship_clip.as_str(), ship_at, sailed.written, sailed.bytes, sailed.calls);
                     }
                     self.ship_frame_len = sailed.written;
+                    if let Some((duration, us)) = sailed.timing {
+                        self.play.duration_ms = duration;
+                        self.play.frame_us = us;
+                    }
                     self.banner.set(line.as_str());
                     if self.witness {
                         let mut w = SmallText::<320>::new();
@@ -888,7 +916,9 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 }
             };
             self.frame_from_ship = self.frame_error.is_none();
-            if self.frame_from_ship { self.banner.set("Video frame decoded by a native ship from the disk - still frame only"); }
+            if self.frame_from_ship {
+                self.banner.set(if self.play_on { "Video decoded by a native ship from the disk - Play / Stop or space" } else { "Video frame decoded by a native ship from the disk - still frame only" });
+            }
         }
         if self.days.is_some() {
             self.witness_days("open");
@@ -950,6 +980,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         };
         let n = store::read_bytes(d, &entry, &mut self.web_reply[..CARGO]).map_err(|_| "the ship's cargo exceeds Mother's room")?;
         let grant = crate::ship::Grant { scratch: bytes, stack: 65536, code: 1 << 20 };
+        let mut timing = None;
         let o = match input {
             ShipIn::Literal(lit) => {
                 let lit = lit.as_bytes();
@@ -967,12 +998,83 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 req[..8].copy_from_slice(b"TRIOREQ1");
                 req[8..].copy_from_slice(&at_ms.to_le_bytes());
                 let clip_bytes = &room_left[..c];
+                timing = crate::transport::clip_timing(clip_bytes);
                 let size = 16 + c;
                 crate::native::run(&cargo[..n], &kept, grant, size as u32, 64 * 1024, 1 << 30, crate::frame::MAX_BYTES,
                     |i| { let i = i as usize; if i < 16 { req[i] } else { clip_bytes[i - 16] } }, self.ship_frame)?
             }
         };
-        Ok(Sailed { bytes, written: o.written, calls: o.calls })
+        Ok(Sailed { bytes, written: o.written, calls: o.calls, timing })
+    }
+
+    /// The playhead moved to a new frame: the same ship reads the same clip there.
+    fn play_frame(&mut self, at_ms: u64) {
+        let m = Machine { disk: self.disk_usable(), ..self.machine };
+        let (mut room, mut ship, mut clip) = (SmallText::<32>::new(), SmallText::<32>::new(), SmallText::<32>::new());
+        room.set(self.play_room.as_str());
+        ship.set(self.play_ship.as_str());
+        clip.set(self.play_clip.as_str());
+        self.play_shown = at_ms;
+        let result = self.ship_sail(room.as_str(), ship.as_str(), ShipIn::Clip { file: clip.as_str(), at_ms }, m)
+            .and_then(|sailed| crate::frame::decode(&self.ship_frame[..sailed.written]).map(|b| (sailed.written, crate::png::crc32(b.bytes))));
+        let mut w = SmallText::<200>::new();
+        match result {
+            Ok((written, crc)) => {
+                self.ship_frame_len = written;
+                self.ship_error = None;
+                self.frame_error = None;
+                self.frame_from_ship = true;
+                let _ = write!(w, "transport: frame at {} ms, CRC32 {:#010X} (held {})\r\n", at_ms, crc, crate::native::held());
+            }
+            Err(reason) => {
+                // A frame that cannot be decoded stops the playhead where it stands.
+                self.play.playing = false;
+                self.frame_error = Some(reason);
+                self.frame_from_ship = false;
+                let _ = write!(w, "transport: refused at {} ms: {} (held {})\r\n", at_ms, reason, crate::native::held());
+            }
+        }
+        if self.witness { hands::send(w.as_str()); }
+    }
+
+    fn play_witness(&self, what: &str) {
+        if self.witness {
+            let mut w = SmallText::<96>::new();
+            let _ = write!(w, "transport: {} at {} ms\r\n", what, self.play.position_ms);
+            hands::send(w.as_str());
+        }
+    }
+
+    /// Play from where the playhead stands (from the start once it has reached the end).
+    fn play_start(&mut self) {
+        if !self.play_on || self.play.playing || self.play.frame_us == 0 { return; }
+        if self.play.position_ms >= self.play.last_ms() { self.play.position_ms = 0; }
+        self.play.playing = true;
+        self.play_from = self.play.position_ms;
+        self.play_started = hands::millis();
+        self.play_witness("play");
+    }
+
+    fn play_stop(&mut self) {
+        if !self.play.playing { return; }
+        self.play.playing = false;
+        self.play_witness("stop");
+    }
+
+    /// Advances a playing playhead by the wall clock; true when the screen should change.
+    fn play_tick(&mut self) -> bool {
+        if !self.play.playing { return false; }
+        let now = hands::millis();
+        let mut pos = self.play_from + now.saturating_sub(self.play_started);
+        let end = pos >= self.play.last_ms();
+        if end { pos = self.play.last_ms(); }
+        self.play.position_ms = pos;
+        let frame = self.play.frame_ms(pos);
+        if frame != self.play_shown { self.play_frame(frame); }
+        if end && self.play.playing { self.play.playing = false; self.play_witness("end"); }
+        let redraw = end || now.saturating_sub(self.play_drawn) >= 50 || frame == self.play_shown;
+        if redraw { self.play_drawn = now; }
+        redraw
     }
 
     fn frame_cross(&mut self,url:&str) {
@@ -1454,6 +1556,14 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             let mut line = SmallText::<96>::new();
             let _ = write!(line, "mother: click ({}, {})\r\n", x, y);
             hands::send(line.as_str());
+        }
+        if self.play_on && !self.shelf_mode && y >= STAGE_TOP {
+            let f = field::read(self.live_str(), self.machine);
+            match crate::transport::hit(&f, self.stage_area.get(), x, y) {
+                Some(crate::transport::Action::Play) => { self.play_start(); return; }
+                Some(crate::transport::Action::Stop) => { self.play_stop(); return; }
+                None => {}
+            }
         }
         let w = s.width;
         // 1. Top bar clickable buttons (matching exact draw() positions)
@@ -2036,6 +2146,8 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
                 );
                 let frame_bytes: &[u8] = if self.frame_from_ship { &self.ship_frame[..self.ship_frame_len] } else { &self.web_reply[self.frame_body.0..self.frame_body.1] };
                 crate::frame::paint(&mut surface,&f,frame_bytes,(0,STAGE_TOP,stage_w,stage_h),self.frame_error,font);
+                crate::transport::paint(&mut surface,&f,(0,STAGE_TOP,stage_w,stage_h),&self.play,font);
+                self.stage_area.set((0,STAGE_TOP,stage_w,stage_h));
             }
         } else {
             // Welcome / Mother inventory stage
@@ -2184,6 +2296,8 @@ struct Sailed {
     bytes: u64,
     written: usize,
     calls: u32,
+    /// A clip's duration and frame interval from its AVI header, for the playhead.
+    timing: Option<(u64, u64)>,
 }
 
 pub fn run(
@@ -2256,6 +2370,16 @@ pub fn run(
         ship_frame,
         ship_frame_len: 0,
         frame_from_ship: false,
+        play: crate::transport::State::new(),
+        play_on: false,
+        play_room: SmallText::new(),
+        play_ship: SmallText::new(),
+        play_clip: SmallText::new(),
+        play_started: 0,
+        play_from: 0,
+        play_shown: 0,
+        play_drawn: 0,
+        stage_area: core::cell::Cell::new((0, 0, 0, 0)),
         web_kind: Kind::Html,
         web_latin1: false,
         web_base: UrlBuf::empty(),
@@ -2354,6 +2478,10 @@ pub fn run(
                     }
                 }
             }
+        }
+
+        if state.play_tick() {
+            dirty = true;
         }
 
         while let Some(mb) = hands::poll_mouse_byte() {
@@ -2675,6 +2803,12 @@ pub fn run(
                             state.web.focus = WebFocus::UrlBar;
                             dirty = true;
                         }
+                    }
+                    // Space plays and stops a playhead that names it, while nothing is typed.
+                    Key::Char(b' ') if state.play_on && state.prompt.is_empty()
+                        && crate::transport::has_space_key(&field::read(state.live_str(), state.machine)) => {
+                        if state.play.playing { state.play_stop(); } else { state.play_start(); }
+                        dirty = true;
                     }
                     Key::Char(b) => {
                         state.prompt.push(b);

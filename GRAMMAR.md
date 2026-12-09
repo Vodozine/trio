@@ -811,3 +811,50 @@ result: [shown-frame]
 Example: `fields/video-editor-decode.trio` with `fields/video-room.trio` installed
 into Mother. Proof: `tools/test-decode.ps1` (Windows) and `metal/prove-decode.py`.
 
+## Field notes: Play and Stop (9 December 2026)
+
+Decided with the user: Play/Stop over the one clip before file selection; the time is
+`at [playhead]` in the ship's that; buttons that the pointer presses, and the space key.
+
+```trio
+there: inside [timeline-window], from 2,10 to 14,90
+that: a button "Play" playing [playhead]
+result: [play]
+
+there: inside [timeline-window], from 16,10 to 28,90
+that: a button "Stop" stopping [playhead]
+result: [stop]
+
+there: inside [timeline-window], from 30,10 to 98,90
+that: a playhead over [clip], the space key playing and stopping it
+result: [playhead]
+
+there: inside [mother.video-room]
+that: [harbour.mjpeg] reading [clip] at [playhead]
+result: [frame]
+```
+
+- **Controls stand inside a window**, `from x,y to x,y` in whole percentages of the
+  window's body (below its title bar). The there carries the dimensions; the that names
+  the thing. A control inside anything but a window is refused (`its place [x] is not a window`).
+- **A button names what it moves**: `playing [x]` or `stopping [x]`, and [x] must be one
+  held playhead. A label is 1 to 16 printable characters.
+- **A playhead names its clip.** Its length and frame interval come from the clip's own
+  AVI header; a clip with no timing is refused. One playhead per field (one position,
+  one shown frame).
+- **The space key works only when the playhead names it** (`, the space key playing and
+  stopping it`). On metal, space types into the ask line while anything is typed there.
+- **`at [playhead]`**: the ship reads the clip where the playhead stands, rounded down
+  to the start of its frame. A ship at a playhead over another clip is refused.
+- **Behaviour.** Play from where it stands (from 0 at the end); Stop holds the position;
+  playing stops by itself on the last frame. Frames are skipped when the clock moves past
+  them; each shown frame is one full ship run with its grants released.
+- **Unheld references fall together**: a playhead over a name nothing carries takes its
+  buttons, the ship reading at it and the shown frame with it.
+
+Example: `fields/video-editor-play.trio`. Proof: `tools/test-decode.ps1` (PlayTests, 40
+checks, deterministic time plus one wall-clock run) and `metal/prove-play.py` (27 checks:
+real pointer clicks and space key in QEMU; every frame Mother witnessed while playing is
+byte-identical to the Windows frame for the same time). The sample clip is a one-second
+test pattern, so successive frames differ only in small details.
+
