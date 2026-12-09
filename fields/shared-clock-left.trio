@@ -1,0 +1,9 @@
+field: shared-left
+
+there: pixels, at 8,25, size 4
+that: [mother.clock-face], in white
+result: [main-face]
+
+there: pixels, at 8,55, size 2
+that: [mother.clock-face], in teal
+result: [small-face]

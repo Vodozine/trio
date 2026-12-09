@@ -8,6 +8,7 @@
 #![no_main]
 
 mod browser;
+mod bindings;
 mod chat;
 mod days;
 mod face;

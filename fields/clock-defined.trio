@@ -1,0 +1,37 @@
+field: clock-defined
+
+there: the clock
+that: the hour of day
+result: [hour]
+
+there: the clock
+that: the minute of hour
+result: [minute]
+
+there: the clock
+that: the second of minute
+result: [second]
+
+there: the field itself
+that: text of [hour], padded to 2 digits
+result: [hh]
+
+there: the field itself
+that: text of [minute], padded to 2 digits
+result: [mm]
+
+there: the field itself
+that: text of [second], padded to 2 digits
+result: [ss]
+
+there: the field itself
+that: text joining [hh] ":" [mm] ":" [ss]
+result: [clock-face]
+
+there: pixels, at 8,25, size 4
+that: [clock-face], in white
+result: [main-face]
+
+there: pixels, at 8,55, size 2
+that: [clock-face], in teal
+result: [small-face]

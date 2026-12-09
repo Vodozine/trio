@@ -210,7 +210,7 @@
   <div class="wrap">
     <div class="eyebrow">there · that · result</div>
     <h1>A language<br>with <span class="g">no verbs.</span></h1>
-    <p class="lede">Trio programs don't <i>do</i> anything. They state what should be true, and <b>where</b>. A runtime holds those claims true, and it must <b>confess, by name, every claim it can't hold.</b></p>
+    <p class="lede">Trio is an <b>experimental programming language</b> with a small executable subset demonstrated on bare metal, growing toward its broader design.</p>
     <p class="lede" style="margin-top:14px">The philosophy behind this experiment is <b>humans and AI writing software together</b>, through a simple logic both can follow: state what should be true, see what holds, and name what doesn't.</p>
     <div class="btns"><a class="btn main" href="https://github.com/Vodozine/trio"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>View on GitHub</a><a class="btn" href="https://github.com/Vodozine/trio/blob/master/CONTRIBUTING.md">How to contribute</a></div>
   </div>
@@ -523,6 +523,38 @@ Results:    <span class="ok">59 proven</span>, 183 unverified, <span class="ok">
         <h3>It talks back honestly.</h3>
         <p>Ask for something the machine can't hold &mdash; a video editor &mdash; and the model doesn't fake it with rectangles. Its plain-English answer opens a chat dock (<b>F4</b>) naming what's missing: no timeline, no video decoding, no playback. Ask for a browser and a real <b>6 of 6</b> browser field settles beside the chat, fetches <code>info.cern.ch</code>, and follows links by PS/2 mouse click. Ask &ldquo;what did I ask first?&rdquo; and the earlier turns go back over the wire, so it remembers.</p>
         <p style="margin-top:14px">Proved live against a real model: creation and keeping 10/10, two-field workspaces 10/10, browser + chat 7/7. Zero heap, zero new <code>unsafe</code> &mdash; every hardware line still sits in <code>hands.rs</code>. See <code>docs/METAL-MOTHER-HANDS.md</code> and <code>docs/METAL-MOTHER-CHAT.md</code> on master.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= MOTHER LANGUAGE PROOFS ================= -->
+<section class="alt" id="mother-language">
+  <div class="wrap reveal">
+    <div class="num">MOTHER HOLDS DEFINITIONS</div>
+    <h2>One definition.<br>Several places.</h2>
+    <p class="big">Mother holds seven Trio definitions that assemble a clock face. Two child fields refer to that shared meaning using just two and one display intentions. Change Mother's definition, and every view changes. The child files stay byte-identical. No rebuild or reboot during the run.</p>
+    <div class="boot">
+      <figure>
+        <img loading="lazy" src="img/metal-mother-shared-clock.png" alt="Real bare-metal Mother framebuffer in local QEMU: two child panes show three ticking clock views referring to seven definitions held once by Mother">
+        <figcaption>Local QEMU &middot; one shared clock definition, three views &middot; 9 December 2026</figcaption>
+      </figure>
+      <div>
+        <h3>Text changes the running program.</h3>
+        <p>The clock is composed in Trio from time observations, digit formatting and joined text. An explicit <code>mother.</code> reference reaches Mother's shared results without copying their defining intentions into the child. A failed replacement leaves the working definitions intact.</p>
+        <p style="margin-top:14px"><a href="img/metal-mother-shared-updated.png">See the same children after only Mother changes</a>: all three now show &ldquo;Now HH:MM&rdquo;. The final proof passes <b>40 host tests and 23 live QEMU checks</b>.</p>
+        <p style="margin-top:14px">This currently shares numeric and text definitions in RAM. Growing storage, parameters and independently mutable instances remain ahead; most result prose is not yet checked. <a href="https://github.com/Vodozine/trio/blob/master/docs/MOTHER-SHARED-DEFINITIONS.md">Read the exact scope and reproducible proof.</a></p>
+      </div>
+    </div>
+    <div class="boot" style="margin-top:64px">
+      <figure>
+        <img loading="lazy" src="img/metal-mother-ai-cat.png" alt="Real bare-metal Mother framebuffer showing a black cat face with green eyes on a gold ground, drawn from Qwen's unedited eight-intention Trio reply">
+        <figcaption>Real Qwen 4 35B reply &middot; 8 of 8 intentions held &middot; local QEMU, no OS</figcaption>
+      </figure>
+      <div>
+        <h3>A cat, without cat-specific code.</h3>
+        <p>Mother asked the real LAN model for a cat. Qwen returned Trio shape clauses, and Mother painted them directly onto its pixels. The reply was not repaired, and no cat-specific Rust was added. A handwritten cat also rendered and was kept as Trio and PNG on a scratch disk.</p>
+        <p style="margin-top:14px">This tests the existing drawing vocabulary and AI harness; shared drawing definitions are still ahead. <a href="https://github.com/Vodozine/trio/blob/master/docs/MOTHER-CAT-PROOF.md">Read the evidence, including the capture correction.</a></p>
       </div>
     </div>
   </div>

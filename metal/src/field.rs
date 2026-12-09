@@ -93,6 +93,7 @@ pub fn ink(name: &str) -> Option<Rgb> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Noun<'a> {
+    Binding(crate::bindings::Binding<'a>),
     Face { seconds: bool },
     Timer,
     Trail,
@@ -117,6 +118,7 @@ pub enum Noun<'a> {
 impl<'a> Noun<'a> {
     fn name(self) -> &'static str {
         match self {
+            Noun::Binding(_) => "bound value or text",
             Noun::Face { .. } => "face",
             Noun::Timer => "timer",
             Noun::Trail => "trail",
@@ -180,6 +182,7 @@ impl<'a> Noun<'a> {
 
     fn place_why(self) -> &'static str {
         match self {
+            Noun::Binding(_) => "values stand at the clock or the field itself; text stands at pixels, at x,y, size 1..8",
             Noun::Face { .. } => "the time of day is shown only on pixels, at the middle or under a shown result",
             Noun::Timer => "the seconds awake are shown only on pixels, at the middle or under a shown result",
             Noun::Trail => "the trail stands above the page, at the left",
@@ -205,6 +208,8 @@ impl<'a> Noun<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Place<'a> {
+    Values,
+    TextAt { x: u8, y: u8, scale: u8 },
     Middle,
     Under(&'a str),
     AboveLeft,
@@ -234,6 +239,7 @@ pub enum RefWhy {
 
 #[derive(Clone, Copy)]
 pub enum Why<'a> {
+    Binding(&'static str),
     NoNoun(&'a str),
     Unread(Noun<'a>, &'a str, bool),
     Place(Noun<'a>),
@@ -249,6 +255,7 @@ pub enum Why<'a> {
 impl fmt::Display for Why<'_> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match *self {
+            Why::Binding(reason) => write!(f, "binding: {}", reason),
             Why::NoNoun(p) => write!(f, "no noun begins with “{}”", p),
             Why::Unread(n, p, twice) => write!(f, "{}: unread — {}{}", n.name(), p, if twice { " (said twice)" } else { "" }),
             Why::Place(n) => write!(f, "{}: {}", n.name(), n.place_why()),
@@ -474,6 +481,11 @@ impl<'a> Field<'a> {
 
 /// Reads the field's text against the machine as the hands found it.
 pub fn read<'a>(text: &'a str, m: Machine) -> Field<'a> {
+    read_in(text, m, None)
+}
+
+/// Reads local intentions with a borrowed Mother scope; never imports its intentions.
+pub fn read_in<'a>(text: &'a str, m: Machine, shared: Option<&crate::bindings::Scope<'_>>) -> Field<'a> {
     let mut f = Field { name: "", all: [Intention::EMPTY; MAX], count: 0, overflow: false };
     let mut current: Option<Intention<'a>> = None;
     for line in text.lines() {
@@ -507,6 +519,7 @@ pub fn read<'a>(text: &'a str, m: Machine) -> Field<'a> {
         reading(it, m);
     }
     cascade(&mut f);
+    crate::bindings::validate_in(&mut f, shared);
     f
 }
 
@@ -525,6 +538,24 @@ fn key<'a>(line: &'a str, k: &str) -> Option<&'a str> {
 
 /// One intention against the known nouns: its head, its pieces, its place, the machine.
 fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
+    match crate::bindings::parse(it.that.trim()) {
+        Ok(Some(b)) => {
+            it.noun = Some(Noun::Binding(b));
+            it.place = match crate::bindings::place(b, it.there.trim()) {
+                Some(p) => p,
+                None => { it.why = Some(Why::Place(Noun::Binding(b))); return; }
+            };
+            use crate::bindings::Binding;
+            if matches!(b, Binding::Clock(_)) && !m.clock {
+                it.why = Some(Why::NotOffered(Noun::Binding(b), "a clock"));
+            } else if matches!(b, Binding::Show { .. }) && !m.canvas {
+                it.why = Some(Why::NotOffered(Noun::Binding(b), "a pixel canvas"));
+            }
+            return;
+        }
+        Err(reason) => { it.why = Some(Why::Binding(reason)); return; }
+        Ok(None) => {}
+    }
     // Picture and mother clauses carry commas/addresses, so they are read from the raw that-clause.
     let noun = if let Some(n) = mother_noun(it.that.trim(), it) {
         n
@@ -595,6 +626,7 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
     }
 
     match noun {
+        Noun::Binding(_) => {}
         Noun::Face { .. } | Noun::Timer => {
             if !m.pixels {
                 it.why = Some(Why::NotOffered(noun, "pixels"));
@@ -960,6 +992,7 @@ fn days_noun<'a>(p: &[&'a str], it: &mut Intention<'a>) -> Option<Noun<'a>> {
 fn place_for<'a>(noun: Noun<'a>, there: &'a str) -> Option<Place<'a>> {
     let t = there.trim();
     match noun {
+        Noun::Binding(b) => crate::bindings::place(b, there),
         Noun::Face { .. } | Noun::Timer => {
             if same(t, "pixels") || same(t, "pixels, at the middle") {
                 return Some(Place::Middle);
@@ -1534,6 +1567,7 @@ fn cascade(f: &mut Field<'_>) {
                     | Place::SoundOut,
                     _,
                 ) => continue,
+                (Place::Values | Place::TextAt { .. }, _) => continue,
             };
             let mut named = 0;
             let mut target = 0;
@@ -1732,7 +1766,8 @@ pub fn strip(f: &Field<'_>, m: Machine, witness: bool, out: &mut impl Room) -> f
     if f.overflow {
         write!(out, "  ·  more than {} intentions: the rest were not read", MAX)?;
     }
-    let clock_only = !f.has_browser()
+    let has_bindings = f.intentions().iter().any(|it| matches!(it.noun, Some(Noun::Binding(_))));
+    let clock_only = !has_bindings && !f.has_browser()
         && !f.has_picture()
         && !f.has_mother()
         && !f.has_workspace()
@@ -1740,7 +1775,9 @@ pub fn strip(f: &Field<'_>, m: Machine, witness: bool, out: &mut impl Room) -> f
         && !f.has_sound()
         && f.count > 0
         && f.held() == f.count;
-    if clock_only {
+    if has_bindings {
+        write!(out, "  ·  bounded values and text bindings; results name definitions, arbitrary result prose is not checked")?;
+    } else if clock_only {
         write!(out, "  ·  of all the machine offers, this field uses pixels and a clock — nothing more")?;
     } else if f.has_sound() {
         if f.count > 0 && f.held() == f.count {

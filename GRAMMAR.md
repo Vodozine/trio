@@ -650,3 +650,55 @@ Lessons harvested:
   different doors; harvest for the border's fault vocabulary.
 
 `tests/proof/run.ps1` now runs 28 checks (11 hostile broken-claim fields, two no-disk-write checks).
+
+## Field notes: Mother value and text composition (9 December 2026)
+
+Earned by `fields/clock-defined.trio` and `fields/clock-quiet.trio` on bare
+metal. A named result can now define a text composition, which other intentions
+reuse and display while Mother runs. This subset uses the existing triad:
+
+- At `the clock`: `the hour of day`, `the minute of hour`, and `the second of minute`
+  hold named numbers from one hardware time snapshot.
+- At `the field itself`: `text of [number], padded to 2 digits` holds text
+  (padding optional, 0..8); `text joining [hh] ":" [mm] ":" [ss]` defines
+  composed text from quoted ASCII literals and named text results.
+- At `pixels, at 8,25, size 4`: `[clock-face], in white` projects the text.
+  Position is top-left canvas hundredths of the containing view; size is
+  integer BIOS-font scale 1..8. Size and position remain in `there`.
+
+Definitions are field-local, references may point forward, and intention
+order does not change their values. Missing or duplicate names, wrong types,
+cyclic bindings and capacity exhaustion are refused. The finite limits are
+16 intentions, 16 parts per join and 96 bytes per composed text; settling is
+bounded to 16 passes, with no heap or recursion. This is a finite composition
+vocabulary, not arbitrary English evaluation or parameterized libraries.
+
+The two examples loaded and ticked in one local QEMU boot with the same ISO
+hash throughout. The old Rust clock shortcut remains supported but is not
+used by these fields. Runtime text-fit failures are named separately in the
+stage; arbitrary result prose is not checked. Full syntax, limits and evidence:
+`docs/MOTHER-CLOCK-LANGUAGE.md`.
+
+## Field notes: definitions shared from Mother (9 December 2026)
+
+Mother now holds a separate numeric/text definition source in RAM. An explicit
+`[mother.name]` reference resolves into Mother's named results; `[name]` remains
+local. References return shared results rather than importing their defining
+intentions. Local names cannot shadow a qualified Mother reference, and missing
+local names do not fall back to Mother. The `mother.` prefix is reserved.
+
+The seven-intention clock definition in `fields/mother-clock-definitions.trio`
+feeds the two-intention `shared-clock-left.trio` and one-intention
+`shared-clock-right.trio`. Both child panes tick from a shared snapshot.
+Replacing only Mother's definition changes all three views to `Now HH:MM`;
+the stored child texts remain byte-identical. A cyclic replacement is refused
+without destroying the previous definitions. Forty host tests and 23 live
+QEMU checks pass. Host checks establish shared result pointer identity as well
+as the separate local intention counts.
+
+The current Mother control installs a fully validated live value field into
+RAM; the source survives tossing or changing the live field but is not silently
+persisted across boots. This extends numeric/text composition only. Parameters,
+independent mutable instances and growing storage remain unimplemented. Existing
+reader and buffer capacities are prototype resource budgets, not language laws.
+Exact installation, semantics and limits: `docs/MOTHER-SHARED-DEFINITIONS.md`.

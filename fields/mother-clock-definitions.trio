@@ -1,0 +1,29 @@
+field: clock-meanings
+
+there: the clock
+that: the hour of day
+result: [hour]
+
+there: the clock
+that: the minute of hour
+result: [minute]
+
+there: the clock
+that: the second of minute
+result: [second]
+
+there: the field itself
+that: text of [hour], padded to 2 digits
+result: [hh]
+
+there: the field itself
+that: text of [minute], padded to 2 digits
+result: [mm]
+
+there: the field itself
+that: text of [second], padded to 2 digits
+result: [ss]
+
+there: the field itself
+that: text joining [hh] ":" [mm] ":" [ss]
+result: [clock-face]

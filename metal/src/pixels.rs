@@ -455,6 +455,57 @@ impl<'a> Surface<'a> {
         }
     }
 
+    /// Generic text projection. The caller checks its whole bounds; never silently clip.
+    pub fn scaled_text(&mut self, x: usize, y: usize, s: &str, scale: usize, fg: u32, font: &[u8; 4096]) {
+        for (i, ch) in s.chars().enumerate() {
+            let glyph = cp437(ch) as usize;
+            for row in 0..GLYPH_H {
+                let bits = font[glyph * GLYPH_H + row];
+                for col in 0..GLYPH_W {
+                    if bits & (0x80 >> col) != 0 {
+                        self.rect(x + (i * GLYPH_W + col) * scale, y + row * scale, scale, scale, fg);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Shared by Mother and the host pixel proof. Returns named projection failures.
+    pub fn paint_bindings(
+        &mut self, f: &Field<'_>, time: Option<[u8; 3]>,
+        area: (usize, usize, usize, usize), font: &[u8; 4096],
+    ) -> [Option<&'static str>; crate::field::MAX] {
+        self.paint_bindings_in(f, time, area, font, None)
+    }
+
+    pub fn paint_bindings_in(
+        &mut self, f: &Field<'_>, time: Option<[u8; 3]>,
+        area: (usize, usize, usize, usize), font: &[u8; 4096],
+        shared: Option<&crate::bindings::Scope<'_>>,
+    ) -> [Option<&'static str>; crate::field::MAX] {
+        use crate::{bindings::{self, Binding}, field::Place};
+        let settled = bindings::settle_in(f, time, shared);
+        let mut errors = settled.errors;
+        let (rx, ry, rw, rh) = area;
+        for (i, it) in f.intentions().iter().enumerate() {
+            if !it.held() { continue; }
+            if let (Some(Noun::Binding(Binding::Show { ink, .. })), Place::TextAt { x, y, scale }) = (it.noun, it.place) {
+                if let Some(text) = settled.text(i) {
+                    let dx = rw * x as usize / 100;
+                    let dy = rh * y as usize / 100;
+                    let scale = scale as usize;
+                    if dx + text.len() * GLYPH_W * scale > rw || dy + GLYPH_H * scale > rh {
+                        errors[i] = Some("text does not fit its pixel place");
+                        continue;
+                    }
+                    let fg = self.rgb(ink.0, ink.1, ink.2);
+                    self.scaled_text(rx + dx, ry + dy, text, scale, fg, font);
+                }
+            }
+        }
+        errors
+    }
+
     /// Draws large crisp clock digits (0-9 and ':') centered around `(cx, cy)`.
     pub fn big_digits(&mut self, cx: usize, cy: usize, text: &str, scale: usize, fg: u32) {
         const DIGITS: [[u8; 5]; 10] = [

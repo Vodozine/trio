@@ -1,0 +1,25 @@
+field: clock-quiet
+
+there: pixels, at 15,35, size 5
+that: [quiet-face], in gold
+result: [main-face]
+
+there: the field itself
+that: text joining "Time " [hh] "." [mm]
+result: [quiet-face]
+
+there: the field itself
+that: text of [hour], padded to 2 digits
+result: [hh]
+
+there: the field itself
+that: text of [minute], padded to 2 digits
+result: [mm]
+
+there: the clock
+that: the minute of hour
+result: [minute]
+
+there: the clock
+that: the hour of day
+result: [hour]

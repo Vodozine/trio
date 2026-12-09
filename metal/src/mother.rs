@@ -6,6 +6,7 @@
 use core::fmt::{self, Write};
 
 use crate::browser::{Key, Keyboard};
+use crate::bindings::{self, Definitions, Scope};
 use crate::chat::{self, ChatLog, ReplyKind, Role, DOCK_HDR_H, DOCK_W};
 use crate::days::{self, ControlHit, DaysSpec, DaysState, StageControls};
 use crate::field::{self, Machine, Noun, Place, Room};
@@ -55,11 +56,15 @@ Allowed <shape> syntax ONLY (coordinates 0..100, x then y):\n\
 Allowed <ink> ONLY: midnight, purple, gold, teal, coral, pink, blue, white, black, gray, green, yellow, red.\n\
 Never use halo, wash, shadow, radius, or any other word.\n\
 Keep x2 > x1, y2 > y1, and all coordinates + discs strictly inside 0..100.\n\
-For a clock request, output ONLY:\n\
-field: clock\n\n\
-there: pixels, at the middle\n\
-that: the time of day, in large digits, hours, minutes and seconds\n\
-result: the face\n\
+For a clock, compose its definition in Trio using the bounded value/text grammar. \
+Each item below is a separate there/that/result triad. Results use [names]. \
+At 'the clock', hold 'the hour of day', 'the minute of hour', or 'the second of minute'. \
+At 'the field itself', 'text of [name], padded to 2 digits' formats a number; \
+'text joining [hh] \":\" [mm] \":\" [ss]' defines reusable text. \
+At 'pixels, at 8,25, size 4', '[clock-face], in white' shows that text. \
+Use the same named text at another pixel place to reuse it. Size 1..8 is font scale; \
+position is 0..100 percent, top-left. Keep the whole text within the view. \
+Do not use the legacy 'the time of day' shortcut for newly authored clocks.\n\
 For composing two saved fields side by side, output ONLY:\n\
 field: desk\n\n\
 there: the left half\n\
@@ -209,6 +214,7 @@ struct State<'n, 's, 'w> {
     live_len: usize,
     live_kept: bool,
     live_saved_name: SmallText<32>,
+    definitions: Definitions,
     child_left: ChildSlot,
     child_right: ChildSlot,
     focus_right: bool,
@@ -722,7 +728,11 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         let mut next_days: Option<DaysState> = None;
         let mut next_date_err = false;
         {
-            let mut f = field::read(self.live_str(), m);
+            let defs = field::read(self.definitions.as_str(), m);
+            let values = bindings::settle(&defs, self.last_clock.map(|t| [t.h, t.m, t.s]));
+            let scope = Scope { field: &defs, settled: &values };
+            let shared = if defs.count > 0 { Some(&scope) } else { None };
+            let mut f = field::read_in(self.live_str(), m, shared);
             if f.holds_days() {
                 if let Some(today) = hands::date() {
                     let spec = DaysSpec::from_field(&f);
@@ -1391,6 +1401,30 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         if text.is_empty() {
             return;
         }
+        if text.eq_ignore_ascii_case("/define") {
+            let source = core::str::from_utf8(&self.live_buf[..self.live_len]).unwrap_or("");
+            let m = Machine { disk: self.disk_usable(), ..self.machine };
+            self.banner.clear();
+            match self.definitions.install(source, m) {
+                Ok(count) => {
+                    let _ = write!(self.banner, "Mother holds {} shared definitions in RAM (generation {})", count, self.definitions.generation);
+                    if self.witness {
+                        let mut line = SmallText::<200>::new();
+                        let _ = write!(line, "mother: definitions installed: {} intentions, {} bytes, generation {}\r\n", count, self.definitions.as_str().len(), self.definitions.generation);
+                        hands::send(line.as_str());
+                    }
+                }
+                Err(reason) => {
+                    let _ = write!(self.banner, "definitions refused: {}", reason);
+                    if self.witness {
+                        let mut line = SmallText::<240>::new();
+                        let _ = write!(line, "mother: definitions refused: {}\r\n", reason);
+                        hands::send(line.as_str());
+                    }
+                }
+            }
+            return;
+        }
         if let Some(rest) = text.strip_prefix("/ai ") {
             let rest = rest.trim();
             if http::parse_ai_endpoint(rest).is_some() {
@@ -1502,6 +1536,11 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
     }
 
     fn draw(&self, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
+        // One canonical graph and one live snapshot, borrowed by every child this frame.
+        let defs = field::read(self.definitions.as_str(), self.machine);
+        let shared_values = bindings::settle(&defs, self.last_clock.map(|t| [t.h, t.m, t.s]));
+        let scope = Scope { field: &defs, settled: &shared_values };
+        let shared = if defs.count > 0 { Some(&scope) } else { None };
         let Some(mut surface) = Surface::new(back, s.width, s.height, s.shift) else {
             return;
         };
@@ -1574,7 +1613,8 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
         let all_held;
         if self.live_len > 0 && !self.shelf_mode {
             let m = Machine { disk: self.disk_usable(), ..self.machine };
-            let mut f = field::read(self.live_str(), m);
+            let mut f = field::read_in(self.live_str(), m, shared);
+            let mut children_held = true;
             if self.days_date_err {
                 f.refuse_days_date("the clock chip did not offer a valid calendar date");
             }
@@ -1591,9 +1631,22 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
                 if !self.child_right.err.is_empty() {
                     let _ = write!(strip_text, "  ·  right: {}", self.child_right.err.as_str());
                 }
+                for (side, slot) in [("left", &self.child_left), ("right", &self.child_right)] {
+                    if slot.len > 0 {
+                        let cf = field::read_in(slot.as_str(), m, shared);
+                        let _ = write!(strip_text, "  ·  {}: {} of {} local intentions held", side, cf.held(), cf.holdable());
+                        children_held &= cf.held() == cf.holdable() && !cf.overflow;
+                        for it in cf.intentions().iter().filter(|it| !it.held()) {
+                            if let Some(why) = it.why { let _ = write!(strip_text, "  {} ({})", it.short(), why); }
+                        }
+                    }
+                }
             }
             if self.web.active {
                 self.web.confess_strip(self.doc, &mut strip_text);
+            }
+            if defs.count > 0 {
+                let _ = write!(strip_text, "  ·  Mother: {} shared definitions, generation {}", defs.count, self.definitions.generation);
             }
             let _ = strip_text.write_str(if self.live_kept {
                 "  ·  kept on ide0"
@@ -1603,7 +1656,8 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
             all_held = f.held() == f.holdable()
                 && f.holdable() > 0
                 && self.child_left.err.is_empty()
-                && self.child_right.err.is_empty();
+                && self.child_right.err.is_empty()
+                && children_held;
         } else {
             let _ = strip_text.write_str(self.mother_strip.as_str());
             all_held = true;
@@ -1649,7 +1703,7 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
             }
         } else if self.live_len > 0 {
             let m = Machine { disk: self.disk_usable(), ..self.machine };
-            let f = field::read(self.live_str(), m);
+            let f = field::read_in(self.live_str(), m, shared);
             if f.holds_workspace() {
                 let pane_y = STAGE_TOP + 6;
                 let pane_h = stage_h.saturating_sub(12);
@@ -1697,7 +1751,7 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
                     let body_y = pane_y + hdr_h + 2;
                     let body_h = pane_h.saturating_sub(hdr_h + 4);
                     if slot.len > 0 {
-                        let cf = field::read(slot.as_str(), m);
+                        let cf = field::read_in(slot.as_str(), m, shared);
                         paint_field_in_rect(
                             &mut surface,
                             &cf,
@@ -1712,6 +1766,7 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
                             accent,
                             font,
                             true,
+                            shared,
                         );
                     } else if !slot.err.is_empty() {
                         surface.text(
@@ -1752,6 +1807,7 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
                     accent,
                     font,
                     false,
+                    shared,
                 );
             }
         } else {
@@ -1813,7 +1869,9 @@ fn paint_field_in_rect(
     accent: u32,
     font: &[u8; 4096],
     is_half: bool,
+    shared: Option<&Scope<'_>>,
 ) {
+    let has_bindings = f.intentions().iter().any(|it| matches!(it.noun, Some(Noun::Binding(_))));
     let has_shapes = f.intentions().iter().any(|i| i.held() && matches!(i.noun, Some(Noun::Shape(_))));
     let face = f.holds(|n| matches!(n, Noun::Face { .. }));
     let timer = f.holds(|n| n == Noun::Timer).is_some();
@@ -1853,7 +1911,7 @@ fn paint_field_in_rect(
                 surface.text(x, cy + 40, up.as_str(), teal, rw, font);
             }
         }
-    } else {
+    } else if !has_bindings {
         let mut msg = SmallText::<120>::new();
         let name = if f.name.is_empty() { "unnamed field" } else { f.name };
         let _ = write!(
@@ -1864,6 +1922,27 @@ fn paint_field_in_rect(
             f.holdable()
         );
         surface.text(rx + 14, ry + rh / 2 - 8, msg.as_str(), accent, rw.saturating_sub(28), font);
+    }
+    // Text is projected after existing shapes, so a canvas background cannot erase it.
+    if has_bindings {
+        let time = last_clock.map(|t| [t.h, t.m, t.s]);
+        let errors = surface.paint_bindings_in(f, time, (rx, ry, rw, rh), font, shared);
+        let mut line = SmallText::<180>::new();
+        for it in f.intentions().iter().filter(|it| !it.held()) {
+            if let Some(why) = it.why {
+                let _ = write!(line, "{}: {}", it.short(), why);
+                surface.text(rx + 8, ry + rh.saturating_sub(40), line.as_str(), accent, rw.saturating_sub(16), font);
+                break;
+            }
+        }
+        for (i, error) in errors.iter().enumerate().take(f.count) {
+            if let Some(reason) = error {
+                line.clear();
+                let _ = write!(line, "{}: {}", f.all[i].short(), reason);
+                surface.text(rx + 8, ry + rh.saturating_sub(20), line.as_str(), accent, rw.saturating_sub(16), font);
+                break;
+            }
+        }
     }
 }
 
@@ -1920,6 +1999,7 @@ pub fn run(
         live_len: 0,
         live_kept: false,
         live_saved_name: SmallText::new(),
+        definitions: Definitions::new(),
         child_left: ChildSlot::empty(),
         child_right: ChildSlot::empty(),
         focus_right: false,
@@ -2001,15 +2081,18 @@ pub fn run(
                 state.last_clock = Some(t);
                 if state.live_len > 0 && !state.shelf_mode {
                     let f = field::read(state.live_str(), state.machine);
-                    let mut needs_tick = f.holds(|n| matches!(n, Noun::Face { .. } | Noun::Timer)).is_some();
+                    let mut needs_tick = f.holds(|n| matches!(n, Noun::Face { .. } | Noun::Timer | Noun::Binding(crate::bindings::Binding::Clock(_)))).is_some();
                     if !needs_tick && state.child_left.len > 0 {
                         let cf = field::read(state.child_left.as_str(), state.machine);
-                        needs_tick = cf.holds(|n| matches!(n, Noun::Face { .. } | Noun::Timer)).is_some();
+                        needs_tick = cf.holds(|n| matches!(n, Noun::Face { .. } | Noun::Timer | Noun::Binding(crate::bindings::Binding::Clock(_)))).is_some();
                     }
                     if !needs_tick && state.child_right.len > 0 {
                         let cf = field::read(state.child_right.as_str(), state.machine);
-                        needs_tick = cf.holds(|n| matches!(n, Noun::Face { .. } | Noun::Timer)).is_some();
+                        needs_tick = cf.holds(|n| matches!(n, Noun::Face { .. } | Noun::Timer | Noun::Binding(crate::bindings::Binding::Clock(_)))).is_some();
                     }
+                    // Shared clock sources may drive displays which contain no local clock noun.
+                    let defs = field::read(state.definitions.as_str(), state.machine);
+                    needs_tick |= defs.holds(|n| matches!(n, Noun::Binding(bindings::Binding::Clock(_)))).is_some();
                     if needs_tick {
                         dirty = true;
                     }

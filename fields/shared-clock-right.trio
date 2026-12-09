@@ -1,0 +1,5 @@
+field: shared-right
+
+there: pixels, at 15,35, size 3
+that: [mother.clock-face], in gold
+result: [main-face]

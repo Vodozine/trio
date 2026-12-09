@@ -4,6 +4,7 @@
 #![cfg_attr(not(test), no_std)]
 
 pub mod chat;
+pub mod bindings;
 pub mod days;
 pub mod field;
 pub mod html;

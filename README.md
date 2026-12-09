@@ -1,5 +1,8 @@
 # Trio
 
+Trio is an **experimental programming language** with a small executable subset
+demonstrated on bare metal, growing toward its broader design.
+
 Trio is a language with no verbs of doing. A program is a **field of standing
 intentions** — each one a triad of `there:` (a place), `that:` (the state held
 there), and `result:` (the observable evidence that proves it). Nothing
@@ -64,6 +67,16 @@ Conformance suite (`tests/days/run.ps1`): **85 of 85** checks pass.
 Runtime proof suite (`tests/proof/run.ps1`): **28 of 28** checks pass.
 
 ## Bare metal: no operating system
+
+**Mother holds shared definitions.** A clock face can now be composed in Trio
+and held once by Mother. Separate child fields refer to it without importing
+its defining intentions. Replacing only Mother's definition changes all the
+views while the saved child files remain byte-identical. The current proof
+passes 40 host tests and 23 live local QEMU checks. This covers numeric/text
+definitions in RAM; growing storage, parameters and mutable instances remain
+ahead. See [shared definitions](docs/MOTHER-SHARED-DEFINITIONS.md),
+[clock composition](docs/MOTHER-CLOCK-LANGUAGE.md), and the
+[real AI pixel-cat proof](docs/MOTHER-CAT-PROOF.md).
 
 `metal/` is a second substrate in `no_std` Rust plus a little assembly. It boots
 a bare x86-64 PC from its own boot sector. Every `unsafe` line lives in
