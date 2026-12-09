@@ -2525,16 +2525,13 @@ pub fn run(
 
     if witness {
         let mut line = SmallText::<512>::new();
-        let _ = write!(
-            line,
-            "\r\ntrio-metal: mother: {}\r\nscreen: {} x {}, 32 bits, at {:#010X}, switched on by the BIOS (VBE)\r\nmother: ready (ai {}, shelf {} fields)\r\n",
-            state.mother_strip.as_str(),
-            s.width,
-            s.height,
-            s.base,
-            state.ai_addr.as_str(),
-            state.shelf_count
-        );
+        let host = crate::field::host();
+        let _ = write!(line, "\r\n{}: mother: {}\r\nscreen: {} x {}, 32 bits, ", host.name(), state.mother_strip.as_str(), s.width, s.height);
+        let _ = match host {
+            crate::field::Host::Metal => write!(line, "at {:#010X}, switched on by the BIOS (VBE)", s.base),
+            crate::field::Host::Desktop => write!(line, "a window from the operating system"),
+        };
+        let _ = write!(line, "\r\nmother: ready (ai {}, shelf {} fields)\r\n", state.ai_addr.as_str(), state.shelf_count);
         hands::send(line.as_str());
     }
 

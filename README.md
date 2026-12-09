@@ -19,6 +19,11 @@ language model on the local network for new fields in plain English. The model
 answers in Trio text, never machine code, and anything it invents that the
 machine can't hold is refused by name. See [Bare metal](#bare-metal-no-operating-system) below.
 
+A third host, `desktop/`, puts that same Mother in a window on Windows and
+Linux: the **application layer**. Install Trio, ask it for a field, and
+Trio becomes whatever you asked for. See
+[Mother on the desktop](#mother-on-the-desktop-the-application-layer) below.
+
 **How trio was made.** Designed by Vodozine, co-authored with AI.
 
 ## Help wanted
@@ -112,6 +117,43 @@ with `rustup target add x86_64-unknown-none`, plus Python). Maps for each hand: 
 `docs/METAL-BROWSER-HANDS.md`, `docs/METAL-MOTHER-HANDS.md`,
 `docs/METAL-MOTHER-CHAT.md`, `docs/METAL-DAYS-HANDS.md`,
 `docs/METAL-SOUND-HANDS.md`.
+
+## Mother on the desktop: the application layer
+
+**Metal is not stopped.** Trio has one author. When the work moves away from
+`metal/` for a while, that is play, not an ending, and metal picks up again
+where it left off. Right now the play is the application layer.
+
+The idea: install Trio on an ordinary computer, ask it in plain words for
+what you want, and the AI writes a field that Trio holds, so `trio` becomes
+whatever you asked for. The AI writes only fields, never substrate code.
+A field arrives and runs at once; `F2` keeps it.
+
+`desktop/` is a Rust program that compiles metal's own reader and Mother
+**unchanged**, through `#[path]` to `metal/src`. It brings only its own
+hands, the parts that touch the machine:
+
+- **Hands:** a window instead of VBE (via `minifb`). Keys and the pointer
+  reach Mother as the same PS/2 bytes metal reads, so Mother cannot tell
+  the difference. A file of 512-byte sectors (`--store`) stands in for the
+  disk, and the font is the same public-domain VGA font QEMU's BIOS gives
+  metal.
+- **Border:** the operating system's TCP, with `rustls` for HTTPS.
+- **Ships:** not yet. A native ship is refused by name.
+
+Proved on Windows and Linux (Ubuntu 24.04, under Xvfb) with the same smoke
+test, `desktop/smoke.py`. A scripted hand types `clock`, Mother asks a
+mock AI, and the clock field settles, 1 of 1 held, drawn identically on
+both. Mac is waiting for a Mac to test on.
+
+Next, written as a field first: `fields/mother-desktop.trio` holds AI doors
+in `there: the border`: a local model, OpenRouter, and ChatGPT sign-in.
+The hand chooses one. Today it reads 0 of 5, and each missing noun is
+refused by name. The new nouns go into metal's shared reader, so bare
+metal gains them too.
+
+Build with `cargo build --release` in `desktop/`, then run
+`trio-desktop [field.trio] [--store path]`.
 
 ## Runtime proofs and the harvester
 

@@ -100,6 +100,7 @@ fn default_field() -> PathBuf {
 }
 
 fn run(source: String, store_path: PathBuf, witness: bool) {
+    field::set_host(field::Host::Desktop);
     hands::set_witness(witness);
     let source: &'static str = Box::leak(source.into_boxed_str());
     let screen = hands::open_window();

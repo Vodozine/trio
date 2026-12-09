@@ -7,6 +7,55 @@ use core::fmt::{self, Write};
 
 pub const MAX: usize = 16;
 
+/// Which host holds the field. The reader and Mother are the same everywhere; only what
+/// they say about the machine's own clock, screen and witness differs. Metal unless the
+/// host says otherwise at start, so bare metal's words never change.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Host {
+    Metal,
+    Desktop,
+}
+
+static HOST: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+
+pub fn set_host(h: Host) {
+    HOST.store(h as u8, core::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn host() -> Host {
+    match HOST.load(core::sync::atomic::Ordering::Relaxed) {
+        1 => Host::Desktop,
+        _ => Host::Metal,
+    }
+}
+
+impl Host {
+    pub fn name(self) -> &'static str {
+        match self {
+            Host::Metal => "trio-metal",
+            Host::Desktop => "trio-desktop",
+        }
+    }
+    fn time_of_day(self) -> &'static str {
+        match self {
+            Host::Metal => "the time of day is the clock chip's own; it knows no time zone",
+            Host::Desktop => "the time of day is this computer's, in its own time zone",
+        }
+    }
+    fn calendar_date(self) -> &'static str {
+        match self {
+            Host::Metal => "the calendar date is the clock chip's own (UTC); it knows no time zone",
+            Host::Desktop => "the calendar date is this computer's, in its own time zone",
+        }
+    }
+    fn witness(self) -> &'static str {
+        match self {
+            Host::Metal => "witness: this strip also goes out the serial line, for tests",
+            Host::Desktop => "witness: this strip also goes to the terminal, for tests",
+        }
+    }
+}
+
 /// Somewhere the strip is written with a size: there is no heap, so it must say how much
 /// room it has left, and the strip never runs out of room without saying so.
 pub trait Room: Write {
@@ -2050,7 +2099,7 @@ pub fn strip(f: &Field<'_>, m: Machine, witness: bool, out: &mut impl Room) -> f
             write!(out, "nothing")?;
         }
         if f.holds_days() {
-            write!(out, "  ·  the calendar date is the clock chip's own (UTC); it knows no time zone")?;
+            write!(out, "  ·  {}", host().calendar_date())?;
         }
     } else if f.has_workspace() {
         if f.count > 0 && f.held() == f.count {
@@ -2128,10 +2177,10 @@ pub fn strip(f: &Field<'_>, m: Machine, witness: bool, out: &mut impl Room) -> f
         }
     }
     if f.holds(|n| matches!(n, Noun::Face { .. })).is_some() {
-        write!(out, "  ·  the time of day is the clock chip's own; it knows no time zone")?;
+        write!(out, "  ·  {}", host().time_of_day())?;
     }
     if witness {
-        write!(out, "  ·  witness: this strip also goes out the serial line, for tests")?;
+        write!(out, "  ·  {}", host().witness())?;
     }
     Ok(())
 }
