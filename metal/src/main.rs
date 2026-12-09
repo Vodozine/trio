@@ -194,7 +194,7 @@ pub extern "C" fn kmain() -> ! {
     if let (Some(default_ai), Some(Ok(s))) = (f.holds_mother().or(if frame_boot {Some("10.0.2.2:8787")} else {None}), &screen) {
         let mut store = net::Store::new();
         let mut doc = html::Doc::new();
-        let mut web_reply = [0u8; 256 * 1024];
+        let mut web_reply = [0u8; 2 * 1024 * 1024]; // the ship's cargo and a clip it reads share this room
         let mut ship_frame = [0u8; frame::MAX_BYTES];
         let net = wire.ok().map(|w| net::Net::new(w, &mut store));
         if witness {
