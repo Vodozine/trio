@@ -73,6 +73,7 @@ namespace Trio
 
         public static ISpecies Read(List<Intention> field, string sourcePath)
         {
+            if (HarbourSpecies.IsHarbour(field)) return new HarbourSpecies(field);
             if (field.Exists(WindowSpec.Claims) || field.Exists(FrameSpec.Claims)) return new WindowSpecies(field);
             if (CutSpecies.IsCut(field)) return new CutSpecies(field, sourcePath);
             if (BrowserSpecies.IsBrowser(field)) return new BrowserSpecies(field);

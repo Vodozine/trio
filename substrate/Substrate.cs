@@ -2598,6 +2598,7 @@ namespace Trio
                 Console.WriteLine("  Trio.exe --check [--proofs] [--strict] <field>   settle and prove results headlessly (exit 0 ok, 2 unheld/broken)");
                 Console.WriteLine("  Trio.exe --harvest [--all] [folder|field.trio]   scan fields for grammar gaps and unverified results");
                 Console.WriteLine("  Trio.exe --play <field.trio>                     settle and play a metal tone headlessly; print strip and consumed count");
+                Console.WriteLine("  Trio.exe --define <field>                        install Mother's definitions (environments) into store/mother");
                 Console.WriteLine("  Trio.exe --nouns                                 list every noun and required place held by this substrate");
                 Console.WriteLine("  Trio.exe --machine                               list the places this machine offers");
                 return;
@@ -2629,6 +2630,19 @@ namespace Trio
                 // The machine as a place: what it offers, before any field is read.
                 UseUtf8Console();
                 Console.WriteLine(Machine.Statement());
+                return;
+            }
+            if (args.Length > 0 && args[0] == "--define")
+            {
+                // Mother's definitions on Windows: validate the whole candidate, install only if valid.
+                UseUtf8Console();
+                string refusal = null;
+                string held = args.Length > 1 ? MotherScope.Install(Path.GetFullPath(args[1]), out refusal) : null;
+                if (args.Length < 2) refusal = "usage: Trio.exe --define <definitions.trio>";
+                else refusal = held == null ? refusal : null;
+                if (held != null) Console.WriteLine(held);
+                else Console.WriteLine("refused, previous definitions kept (generation " + MotherScope.Generation + "): " + refusal);
+                Environment.ExitCode = held != null ? 0 : 2;
                 return;
             }
             bool check = args.Length > 0 && args[0] == "--check";
