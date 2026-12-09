@@ -294,6 +294,17 @@ try:
     bad = [(ms, c) for ms, c in got if CRCS.get(ms) != c]
     check("Space plays the recording to its end", ended, f"{took:.1f} s wall clock for {len(CRCS)} frames of clip")
     check("Every frame shown is the Windows frame for its time, byte for byte", got and not bad, f"{len(got)} of {len(CRCS)} frames shown, {len(bad)} differ")
+    # Frame 0 is on the screen from the settle (checked above); playing shows every later one once.
+    played = [ms for ms, _ in got]
+    check("Every frame of the recording is shown, none skipped", sorted(played, key=int) == sorted((ms for ms in CRCS if ms != "0"), key=int),
+          f"frame 0 at the settle, then {len(played)} of {len(CRCS) - 1} while playing")
+    took_lines = [l for l in run.splitlines() if l.startswith("transport: took ")]
+    check("While playing, no frame reads the disk", took_lines and all(l.endswith("(from the receive room)") for l in took_lines),
+          f"{sum(l.endswith('(from the disk)') for l in took_lines)} of {len(took_lines)} frames read the disk")
+    runs = [int(l.split("ship run ")[1].split()[0]) for l in took_lines]
+    draws = [int(l.split()[3]) for l in run.splitlines() if l.startswith("transport: drew in ")]
+    if runs and draws:
+        print(f"TIMING ship run avg {sum(runs)/len(runs):.1f} ms, worst {max(runs)}; redraw avg {sum(draws)/len(draws):.1f} ms, worst {max(draws)} ({len(draws)} redraws)", flush=True)
     check("No grant held", "(held 1" not in run)
     capture("clip-end")
 finally:

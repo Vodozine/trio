@@ -242,6 +242,10 @@ struct State<'n, 's, 'w> {
     play_from: u64,
     play_shown: u64,
     play_drawn: u64,
+    sail_ms: [u64; 4],
+    /// What the last clip sailing left in the receive room: cargo length, clip length, the
+    /// Keep's hash and the grant. None as soon as anything else writes that room.
+    play_held: Option<(usize, usize, [u8; 32], u64)>,
     /// The live stage as last drawn, for clicks on the field's own controls.
     stage_area: core::cell::Cell<(usize, usize, usize, usize)>,
     web_kind: Kind,
@@ -407,6 +411,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             };
 
             let req_len = http::request(&u, &mut req_buf);
+            self.play_held = None;
             let got = {
                 let Some(ref mut net) = self.net else { break };
                 match net.cross(u.host, u.port, u.https, &req_buf[..req_len], self.web_reply) {
@@ -739,6 +744,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         self.frame_from_ship=false;
         self.play = crate::transport::State::new();
         self.play_on = false;
+        self.play_held = None;
         self.child_left.clear();
         self.child_right.clear();
         self.focus_right = false;
@@ -962,6 +968,9 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             crate::harbour::granted(&defs, room).ok_or("Mother holds no environment by that name")?
         };
         if !self.disk_usable() { return Err("no usable disk on ide0"); }
+        self.play_held = None;
+        let t0 = hands::millis();
+        let mut ms = [0u64; 4];
         let d = self.disk.as_mut().ok_or("no disk on ide0")?;
         let mut keep_buf = [0u8; 1024];
         let keep_len = match store::find_entry(d, "keep.ships") {
@@ -970,6 +979,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             Err(e) => return Err(e.reason()),
         };
         let keep = core::str::from_utf8(&keep_buf[..keep_len]).map_err(|_| "the Keep is not text")?;
+        ms[0] = hands::millis() - t0;
         let kept = crate::harbour::kept(keep, name).and_then(crate::ship::hex32).ok_or("the Keep names no ship by that name")?;
         let mut file = SmallText::<48>::new();
         let _ = write!(file, "{}.trioshp", name);
@@ -979,6 +989,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             Err(e) => return Err(e.reason()),
         };
         let n = store::read_bytes(d, &entry, &mut self.web_reply[..CARGO]).map_err(|_| "the ship's cargo exceeds Mother's room")?;
+        ms[1] = hands::millis() - t0;
         let grant = crate::ship::Grant { scratch: bytes, stack: 65536, code: 1 << 20 };
         let mut timing = None;
         let o = match input {
@@ -997,14 +1008,38 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 let mut req = [0u8; 16];
                 req[..8].copy_from_slice(b"TRIOREQ1");
                 req[8..].copy_from_slice(&at_ms.to_le_bytes());
+                ms[2] = hands::millis() - t0;
                 let clip_bytes = &room_left[..c];
                 timing = crate::transport::clip_timing(clip_bytes);
                 let size = 16 + c;
-                crate::native::run(&cargo[..n], &kept, grant, size as u32, 64 * 1024, 1 << 30, crate::frame::MAX_BYTES,
-                    |i| { let i = i as usize; if i < 16 { req[i] } else { clip_bytes[i - 16] } }, self.ship_frame)?
+                let o = crate::native::run(&cargo[..n], &kept, grant, size as u32, 64 * 1024, 1 << 30, crate::frame::MAX_BYTES,
+                    |i| { let i = i as usize; if i < 16 { req[i] } else { clip_bytes[i - 16] } }, self.ship_frame)?;
+                self.play_held = Some((n, c, kept, bytes));
+                o
             }
         };
+        ms[3] = hands::millis() - t0;
+        self.sail_ms = ms;
         Ok(Sailed { bytes, written: o.written, calls: o.calls, timing })
+    }
+
+    /// The same ship over the cargo and clip the last sailing left in the receive room: no
+    /// disk is read. The cargo is still checked against the Keep's hash on every run.
+    fn sail_held(&mut self, held: (usize, usize, [u8; 32], u64), at_ms: u64) -> Result<Sailed, &'static str> {
+        const CARGO: usize = 64 * 1024;
+        let (n, c, kept, bytes) = held;
+        let t0 = hands::millis();
+        let grant = crate::ship::Grant { scratch: bytes, stack: 65536, code: 1 << 20 };
+        let mut req = [0u8; 16];
+        req[..8].copy_from_slice(b"TRIOREQ1");
+        req[8..].copy_from_slice(&at_ms.to_le_bytes());
+        let (cargo, rest) = self.web_reply.split_at(CARGO);
+        let clip_bytes = &rest[..c];
+        let o = crate::native::run(&cargo[..n], &kept, grant, (16 + c) as u32, 64 * 1024, 1 << 30, crate::frame::MAX_BYTES,
+            |i| { let i = i as usize; if i < 16 { req[i] } else { clip_bytes[i - 16] } }, self.ship_frame)?;
+        let ran = hands::millis() - t0;
+        self.sail_ms = [0, 0, 0, ran];
+        Ok(Sailed { bytes, written: o.written, calls: o.calls, timing: None })
     }
 
     /// The playhead moved to a new frame: the same ship reads the same clip there.
@@ -1015,7 +1050,13 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         ship.set(self.play_ship.as_str());
         clip.set(self.play_clip.as_str());
         self.play_shown = at_ms;
-        let result = self.ship_sail(room.as_str(), ship.as_str(), ShipIn::Clip { file: clip.as_str(), at_ms }, m)
+        let t0 = hands::millis();
+        let held = self.play_held;
+        let sailed = match held {
+            Some(h) => self.sail_held(h, at_ms),
+            None => self.ship_sail(room.as_str(), ship.as_str(), ShipIn::Clip { file: clip.as_str(), at_ms }, m),
+        };
+        let result = sailed
             .and_then(|sailed| crate::frame::decode(&self.ship_frame[..sailed.written]).map(|b| (sailed.written, crate::png::crc32(b.bytes))));
         let mut w = SmallText::<200>::new();
         match result {
@@ -1024,7 +1065,9 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 self.ship_error = None;
                 self.frame_error = None;
                 self.frame_from_ship = true;
-                let _ = write!(w, "transport: frame at {} ms, CRC32 {:#010X} (held {})\r\n", at_ms, crc, crate::native::held());
+                let k = self.sail_ms;
+                let _ = write!(w, "transport: frame at {} ms, CRC32 {:#010X} (held {})\r\ntransport: took keep {} ms, cargo {} ms, clip read {} ms, ship run {} ms, check {} ms ({})\r\n", at_ms, crc, crate::native::held(),
+                    k[0], k[1] - k[0], k[2] - k[1], k[3] - k[2], hands::millis() - t0 - k[3], if held.is_some() { "from the receive room" } else { "from the disk" });
             }
             Err(reason) => {
                 // A frame that cannot be decoded stops the playhead where it stands.
@@ -1089,6 +1132,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             while net.lease==Lease::Asking && hands::millis().saturating_sub(start)<12_000 {net.poll();core::hint::spin_loop();}
             let mut req=SmallText::<512>::new();
             write!(req,"GET {}{} HTTP/1.1\r\nHost: {}:{}\r\nAccept: image/bmp\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",if u.path.starts_with('?') {"/"} else {""},u.path,u.host,u.port).map_err(|_| "frame request exceeds budget")?;
+            self.play_held=None;
             let got=net.fetch(u.host,u.port,req.as_str().as_bytes(),self.web_reply).map_err(|e| e.why())?;
             let body=crate::frame::body(&self.web_reply[..got.len],got.cut)?;
             let bmp=crate::frame::decode(&self.web_reply[body.0..body.1])?;
@@ -2379,6 +2423,8 @@ pub fn run(
         play_from: 0,
         play_shown: 0,
         play_drawn: 0,
+        sail_ms: [0; 4],
+        play_held: None,
         stage_area: core::cell::Cell::new((0, 0, 0, 0)),
         web_kind: Kind::Html,
         web_latin1: false,
@@ -2850,7 +2896,13 @@ pub fn run(
         }
 
         if dirty {
+            let t0 = hands::millis();
             state.draw(s, back, font);
+            if state.play.playing && state.witness {
+                let mut w = SmallText::<64>::new();
+                let _ = write!(w, "transport: drew in {} ms\r\n", hands::millis() - t0);
+                hands::send(w.as_str());
+            }
             dirty = false;
         }
         core::hint::spin_loop();
