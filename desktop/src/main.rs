@@ -142,7 +142,6 @@ fn run(source: String, store_path: PathBuf, witness: bool) {
     let mut web_reply = vec![0u8; 2 * 1024 * 1024];
     let mut ship_frame = vec![0u8; frame::MAX_BYTES];
     let net = Some(net::Net::new());
-    // At first start Mother shows only her AI harness; it calls the apps, and the hand keeps them.
     mother::run(&f, machine, &screen, default_ai, net, disk.ok(), &mut doc, &mut web_reply, &mut ship_frame, witness, None);
 }
 

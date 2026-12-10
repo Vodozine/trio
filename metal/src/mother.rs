@@ -241,8 +241,6 @@ struct State<'n, 's, 'w> {
     live_kept: bool,
     live_saved_name: SmallText<32>,
     definitions: Definitions,
-    /// Rooms written in Mother's own field: grants every app she holds may name as [mother.room].
-    own_rooms: [(SmallText<32>, u64); 4],
     child_left: ChildSlot,
     child_right: ChildSlot,
     focus_right: bool,
@@ -278,14 +276,6 @@ struct State<'n, 's, 'w> {
     /// What the last clip sailing left in the receive room: cargo length, clip length, the
     /// Keep's hash and the grant. None as soon as anything else writes that room.
     play_held: Option<(usize, usize, [u8; 32], u64)>,
-    /// The clip whose bytes the receive room holds while play_held is Some.
-    held_clip: SmallText<32>,
-    /// A held track: the playhead runs over its pieces; the hand chooses one or cuts with the razor.
-    track_on: bool,
-    piece_sel: usize,
-    razor_on: bool,
-    /// The size of the last frame a ship decoded: black is shown at that size.
-    frame_dims: (usize, usize),
     /// The live stage as last drawn, for clicks on the field's own controls.
     stage_area: core::cell::Cell<(usize, usize, usize, usize)>,
     web_kind: Kind,
@@ -791,9 +781,6 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         self.play = crate::transport::State::new();
         self.play_on = false;
         self.play_held = None;
-        self.track_on = false;
-        self.piece_sel = usize::MAX;
-        self.razor_on = false;
         self.child_left.clear();
         self.child_right.clear();
         self.focus_right = false;
@@ -832,9 +819,6 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         let mut list_files: [SmallText<32>; 8]=core::array::from_fn(|_| SmallText::new());
         let mut list_count=0;
         let mut clip_count=0;
-        let mut track_total=0u64;
-        let mut track_black_at_0=false;
-        let mut track_seen=false;
         {
             let defs = field::read(self.definitions.as_str(), m);
             let values = bindings::settle(&defs, self.last_clock.map(|t| [t.h, t.m, t.s]));
@@ -876,18 +860,6 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                             ship_at=at_ms;
                             play_wanted=playhead.is_some();
                         }
-                        // A track plays its pieces in turn: the ship first reads the first piece of a clip.
-                        if let Some(Noun::Track(_))=clip {
-                            ship_wanted=true;
-                            play_wanted=playhead.is_some();
-                            track_seen=true;
-                            track_total=crate::transport::track_ms(&f);
-                            track_black_at_0=crate::transport::piece_at(&f, 0).map_or(false, |(_, _, _, p)| p.black());
-                            if let Some((_, _, _, p))=crate::transport::pieces(&f).map(|(a, n, p)| (0usize, a, n, p)).find(|x| !x.3.black()) {
-                                ship_clip.set(crate::transport::member_file(&f, p.material).unwrap_or(""));
-                                ship_at=p.from_ms;
-                            }
-                        }
                         // A list stands for the clip chosen in it; which one is settled below, on the disk.
                         if let Some(Noun::List(l))=clip {
                             ship_wanted=true;
@@ -922,7 +894,6 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 }
             }
         }
-        self.track_on = track_seen;
         self.days = next_days;
         self.days_focused = next_days.is_some();
         self.days_date_err = next_date_err;
@@ -977,7 +948,6 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                         self.play.duration_ms = duration;
                         self.play.frame_us = us;
                     }
-                    if self.track_on { self.play.duration_ms = track_total; }
                     self.banner.set(line.as_str());
                     if self.witness {
                         let mut w = SmallText::<320>::new();
@@ -1005,7 +975,6 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             self.frame_error = if self.ship_error.is_some() || self.ship_frame_len == 0 { Some("its ship did not run") } else {
                 match crate::frame::decode(&self.ship_frame[..self.ship_frame_len]) {
                     Ok(bmp) => {
-                        self.frame_dims = (bmp.width, bmp.height);
                         if self.witness {
                             let mut w = SmallText::<200>::new();
                             let _ = write!(w, "frame: decoded by a ship {}x{} BMP, {} bytes, CRC32 {:#010X}\r\n", bmp.width, bmp.height, self.ship_frame_len, crate::png::crc32(bmp.bytes));
@@ -1021,8 +990,6 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 self.banner.set(if self.play_on { "Video decoded by a native ship from the disk - Play / Stop or space" } else { "Video frame decoded by a native ship from the disk - still frame only" });
             }
         }
-        // A track that opens on black shows black at 0, once the ship has told the frame size.
-        if self.track_on && track_black_at_0 && self.frame_from_ship { self.play_frame(0); }
         if self.days.is_some() {
             self.witness_days("open");
         }
@@ -1062,11 +1029,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         const CARGO: usize = 64 * 1024;
         let bytes = {
             let defs = field::read(self.definitions.as_str(), m);
-            // Her installed definitions, then the rooms in her own field.
-            match crate::harbour::granted(&defs, room) {
-                Some(b) => b,
-                None => self.own_rooms.iter().find(|r| r.1 > 0 && r.0.as_str().eq_ignore_ascii_case(room)).map(|r| r.1).ok_or("Mother holds no environment by that name")?,
-            }
+            crate::harbour::granted(&defs, room).ok_or("Mother holds no environment by that name")?
         };
         if !self.disk_usable() { return Err("no usable disk on ide0"); }
         self.play_held = None;
@@ -1116,7 +1079,6 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 let o = crate::native::run(&cargo[..n], &kept, grant, size as u32, 64 * 1024, 1 << 30, crate::frame::MAX_BYTES,
                     |i| { let i = i as usize; if i < 16 { req[i] } else { clip_bytes[i - 16] } }, self.ship_frame)?;
                 self.play_held = Some((n, c, kept, bytes));
-                self.held_clip.set(file);
                 o
             }
         };
@@ -1144,10 +1106,8 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         Ok(Sailed { bytes, written: o.written, calls: o.calls, timing: None })
     }
 
-    /// The playhead moved to a new frame: the same ship reads the same clip there. Over a
-    /// track, the piece standing there says which clip and where in it; black is black.
+    /// The playhead moved to a new frame: the same ship reads the same clip there.
     fn play_frame(&mut self, at_ms: u64) {
-        if self.track_on { self.track_frame(at_ms); return; }
         let m = Machine { disk: self.disk_usable(), ..self.machine };
         let (mut room, mut ship, mut clip) = (SmallText::<32>::new(), SmallText::<32>::new(), SmallText::<32>::new());
         room.set(self.play_room.as_str());
@@ -1189,208 +1149,6 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             }
         }
         if self.witness { hands::send(w.as_str()); }
-    }
-
-    fn track_frame(&mut self, at_ms: u64) {
-        let m = Machine { disk: self.disk_usable(), ..self.machine };
-        self.play_shown = at_ms;
-        let (mut name, mut file) = (SmallText::<32>::new(), SmallText::<32>::new());
-        let mut src = 0u64;
-        let mut black = false;
-        {
-            let f = field::read(self.live_str(), m);
-            match crate::transport::piece_at(&f, at_ms) {
-                Some((_, start, n, p)) => {
-                    name.set(n);
-                    black = p.black();
-                    src = p.from_ms + at_ms.saturating_sub(start).min(p.len_ms().saturating_sub(1));
-                    if !black { file.set(crate::transport::member_file(&f, p.material).unwrap_or("")); }
-                }
-                None => black = true,
-            }
-        }
-        let mut w = SmallText::<256>::new();
-        if black {
-            self.ship_frame_len = black_bmp(self.ship_frame, self.frame_dims.0, self.frame_dims.1);
-            self.frame_error = None;
-            self.frame_from_ship = true;
-            let _ = write!(w, "transport: black at {} ms [{}]\r\n", at_ms, name.as_str());
-            if self.witness { hands::send(w.as_str()); }
-            return;
-        }
-        let t0 = hands::millis();
-        let held = self.play_held.filter(|_| self.held_clip.as_str() == file.as_str());
-        let sailed = match held {
-            Some(h) => self.sail_held(h, src),
-            None => {
-                let (mut room, mut ship) = (SmallText::<32>::new(), SmallText::<32>::new());
-                room.set(self.play_room.as_str());
-                ship.set(self.play_ship.as_str());
-                self.play_clip.set(file.as_str());
-                self.ship_sail(room.as_str(), ship.as_str(), ShipIn::Clip { file: file.as_str(), at_ms: src }, m)
-            }
-        };
-        let result = sailed
-            .and_then(|sailed| crate::frame::decode(&self.ship_frame[..sailed.written]).map(|b| (sailed.written, crate::png::crc32(b.bytes), b.width, b.height)));
-        match result {
-            Ok((written, crc, bw, bh)) => {
-                self.ship_frame_len = written;
-                self.frame_dims = (bw, bh);
-                self.ship_error = None;
-                self.frame_error = None;
-                self.frame_from_ship = true;
-                let _ = write!(w, "transport: frame at {} ms, CRC32 {:#010X} (held {}), [{}] reads {} at {} ms, {} ms ({})\r\n", at_ms, crc, crate::native::held(),
-                    name.as_str(), file.as_str(), src, hands::millis() - t0, if held.is_some() { "from the receive room" } else { "from the disk" });
-            }
-            Err(reason) => {
-                self.play.playing = false;
-                self.frame_error = Some(reason);
-                self.frame_from_ship = false;
-                let _ = write!(w, "transport: refused at {} ms: {} [{}] (held {})\r\n", at_ms, reason, name.as_str(), crate::native::held());
-            }
-        }
-        if self.witness { hands::send(w.as_str()); }
-    }
-
-    /// Replaces live text [at, end) with `new`; the field stays within Mother's room.
-    fn splice(&mut self, at: usize, end: usize, new: &[u8]) -> Result<(), &'static str> {
-        let len = self.live_len - (end - at) + new.len();
-        if len > MAX_FIELD_BYTES { return Err("the field would outgrow Mother's room"); }
-        self.live_buf.copy_within(end..self.live_len, at + new.len());
-        self.live_buf[at..at + new.len()].copy_from_slice(new);
-        self.live_len = len;
-        Ok(())
-    }
-
-    /// The hand edits the track: the razor cuts the piece under `cut_ms` in two, or Delete
-    /// turns the chosen piece into black of its length. Either way the field's own prose is
-    /// rewritten, then read again; the playhead keeps its place.
-    fn track_edit(&mut self, cut_ms: Option<u64>, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
-        let base = self.live_buf.as_ptr() as usize;
-        let mut edits: [(usize, usize, SmallText<160>); 3] = core::array::from_fn(|_| (0, 0, SmallText::new()));
-        let mut count = 0;
-        let mut said = SmallText::<160>::new();
-        let mut keep_piece = self.piece_sel;
-        let result: Result<(), &'static str> = (|| {
-            let f = field::read(self.live_str(), self.machine);
-            let t = crate::transport::track_of(&f).ok_or("no track is held")?;
-            let off = |x: &str| -> Result<usize, &'static str> {
-                let p = x.as_ptr() as usize;
-                if p < base || p + x.len() > base + self.live_len { Err("this field's words are not where they were read") } else { Ok(p - base) }
-            };
-            let (k, start, name, p) = match cut_ms {
-                Some(at) => crate::transport::piece_at(&f, at).ok_or("the track holds no piece")?,
-                None => {
-                    let k = self.piece_sel;
-                    let (start, name, p) = crate::transport::pieces(&f).nth(k).ok_or("choose a piece first")?;
-                    (k, start, name, p)
-                }
-            };
-            let it = f.intentions().iter().find(|i| i.held() && i.name() == name).ok_or("the piece is not held")?;
-            let that_at = off(it.that.trim())?;
-            let that_end = that_at + it.that.trim().len();
-            let mut first = SmallText::<160>::new();
-            match cut_ms {
-                None => {
-                    if p.black() { return Err("the chosen piece is already black"); }
-                    let _ = first.write_str("black for ");
-                    let _ = crate::transport::write_seconds(&mut first, p.len_ms());
-                    let _ = first.write_str(" seconds");
-                    edits[0] = (that_at, that_end, first);
-                    count = 1;
-                    let _ = write!(said, "removed [{}]: black for ", name);
-                    let _ = crate::transport::write_seconds(&mut said, p.len_ms());
-                    let _ = said.write_str(" seconds");
-                }
-                Some(at) => {
-                    let into = at - start;
-                    if into == 0 || into >= p.len_ms() { return Err("the razor stands on an edge between pieces"); }
-                    // A new name for the second half: the stem and the first free number.
-                    let stem = match name.rsplit_once('-') { Some((a, b)) if !a.is_empty() && !b.is_empty() && b.bytes().all(|c| c.is_ascii_digit()) => a, _ => name };
-                    let mut fresh = SmallText::<32>::new();
-                    let mut n = 2;
-                    loop {
-                        fresh.clear();
-                        let _ = write!(fresh, "{}-{}", stem, n);
-                        if !f.intentions().iter().any(|i| i.name().eq_ignore_ascii_case(fresh.as_str())) { break; }
-                        n += 1;
-                        if n > 999 || fresh.as_str().len() > 32 { return Err("no free name for the second piece"); }
-                    }
-                    let mut second = SmallText::<160>::new();
-                    let mut wr = |w: &mut SmallText<160>, a: u64, b: u64| {
-                        if p.black() {
-                            let _ = w.write_str("black for ");
-                            let _ = crate::transport::write_seconds(w, b - a);
-                        } else {
-                            let _ = write!(w, "[{}] from ", p.material);
-                            let _ = crate::transport::write_seconds(w, a);
-                            let _ = w.write_str(" to ");
-                            let _ = crate::transport::write_seconds(w, b);
-                        }
-                        let _ = w.write_str(" seconds");
-                    };
-                    let cut = p.from_ms + into;
-                    if p.black() { wr(&mut first, 0, into); wr(&mut second, into, p.len_ms()); }
-                    else { wr(&mut first, p.from_ms, cut); wr(&mut second, cut, p.to_ms); }
-                    // After the piece's result line: the second piece, standing in the same track.
-                    let r_at = off(it.result)?;
-                    let line_end = self.live_str()[r_at..].find('\n').map_or(self.live_len, |e| r_at + e);
-                    let mut block = SmallText::<160>::new();
-                    let _ = write!(block, "\n\nthere: inside [{}]\nthat: {}\nresult: [{}]", p.track, second.as_str(), fresh.as_str());
-                    // In the track's turn, the second piece follows the first.
-                    let member = t.names().find(|m| m.eq_ignore_ascii_case(name)).ok_or("the track does not name the piece")?;
-                    let m_end = off(member)? + member.len() + 1;
-                    let mut follow = SmallText::<160>::new();
-                    let _ = write!(follow, ", [{}]", fresh.as_str());
-                    let _ = write!(said, "cut [{}] at {} ms: [{}] {}, [{}] {}", name, at, name, first.as_str(), fresh.as_str(), second.as_str());
-                    edits[0] = (that_at, that_end, first);
-                    edits[1] = (line_end, line_end, block);
-                    edits[2] = (m_end, m_end, follow);
-                    count = 3;
-                    if keep_piece != usize::MAX && keep_piece > k { keep_piece += 1; }
-                }
-            }
-            Ok(())
-        })();
-        let mut w = SmallText::<400>::new();
-        if let Err(why) = result {
-            self.banner.clear();
-            let _ = write!(self.banner, "{}", why);
-            let _ = write!(w, "transport: refused: {}\r\n", why);
-            if self.witness { hands::send(w.as_str()); }
-            return;
-        }
-        // From the back of the text to the front, so each edit's place still holds.
-        let mut order = [0usize, 1, 2];
-        order[..count].sort_unstable_by(|a, b| edits[*b].0.cmp(&edits[*a].0));
-        let grown: usize = edits[..count].iter().map(|e| e.2.as_str().len()).sum::<usize>() + self.live_len;
-        if grown > MAX_FIELD_BYTES {
-            self.banner.set("the field would outgrow Mother's room");
-            if self.witness { hands::send("transport: refused: the field would outgrow Mother's room
-"); }
-            return;
-        }
-        for &e in &order[..count] {
-            let (a, b) = (edits[e].0, edits[e].1);
-            let new = edits[e].2.as_str().as_bytes();
-            let mut tmp = [0u8; 160];
-            tmp[..new.len()].copy_from_slice(new);
-            let _ = self.splice(a, b, &tmp[..new.len()]);
-        }
-        let _ = write!(w, "transport: {}\r\n", said.as_str());
-        if self.witness { hands::send(w.as_str()); }
-        let (pos, razor) = (self.play.position_ms, self.razor_on);
-        self.live_kept = false;
-        self.settle_and_witness(s, back, font);
-        self.razor_on = razor;
-        self.piece_sel = keep_piece;
-        if self.play_on {
-            self.play.position_ms = pos.min(self.play.last_ms());
-            let fr = self.play.frame_ms(self.play.position_ms);
-            self.play_frame(fr);
-        }
-        self.banner.clear();
-        let _ = write!(self.banner, "{} - F2 keeps the field", said.as_str());
     }
 
     /// A row of the list was pressed: the playhead stops and stands at the start of that clip.
@@ -2117,38 +1875,10 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 let member = crate::transport::list_of(&f).and_then(|l| l.names().nth(k));
                 file.set(member.and_then(|m| crate::transport::member_file(&f, m)).unwrap_or(""));
             }
-            let on_track = crate::transport::track_hit(&f, self.stage_area.get(), x, y);
-            let piece_here = on_track.and_then(|at| crate::transport::piece_at(&f, at)).map(|(k, ..)| k);
-            let mut piece_name = SmallText::<32>::new();
-            if let Some(k) = piece_here { piece_name.set(crate::transport::pieces(&f).nth(k).map(|(_, n, _)| n).unwrap_or("")); }
             match crate::transport::hit(&f, self.stage_area.get(), x, y) {
                 Some(crate::transport::Action::Play) => { self.play_start(); return; }
                 Some(crate::transport::Action::Stop) => { self.play_stop(); return; }
-                Some(crate::transport::Action::Razor) => {
-                    self.razor_on = !self.razor_on;
-                    self.banner.set(if self.razor_on { "The pointer carries the razor: press on a piece to cut it there" } else { "The razor is put down" });
-                    if self.witness { hands::send(if self.razor_on { "transport: razor taken up\r\n" } else { "transport: razor put down\r\n" }); }
-                    return;
-                }
-                Some(crate::transport::Action::Remove) => { self.play_stop(); self.track_edit(None, s, back, font); return; }
                 None => {}
-            }
-            if let Some(at) = on_track {
-                self.play_stop();
-                if self.razor_on {
-                    // The razor cuts on a frame's edge, where a frame of the clip begins.
-                    let at = self.play.frame_ms(at);
-                    self.track_edit(Some(at), s, back, font);
-                } else if let Some(k) = piece_here {
-                    self.piece_sel = k;
-                    let name = piece_name.as_str();
-                    let mut w = SmallText::<96>::new();
-                    let _ = write!(w, "transport: chose piece [{}]\r\n", name);
-                    if self.witness { hands::send(w.as_str()); }
-                    self.banner.clear();
-                    let _ = write!(self.banner, "[{}] chosen - Delete turns it to black", name);
-                }
-                return;
             }
             if let Some(k) = row { self.choose(k, file.as_str()); return; }
         }
@@ -2759,7 +2489,7 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
                 );
                 let frame_bytes: &[u8] = if self.frame_from_ship { &self.ship_frame[..self.ship_frame_len] } else { &self.web_reply[self.frame_body.0..self.frame_body.1] };
                 crate::frame::paint(&mut surface,&f,frame_bytes,(0,STAGE_TOP,stage_w,stage_h),self.frame_error,font);
-                crate::transport::paint(&mut surface,&f,(0,STAGE_TOP,stage_w,stage_h),&self.play,self.chosen,self.list_here,crate::transport::Hand { piece: self.piece_sel, razor: self.razor_on },font);
+                crate::transport::paint(&mut surface,&f,(0,STAGE_TOP,stage_w,stage_h),&self.play,self.chosen,self.list_here,font);
                 self.stage_area.set((0,STAGE_TOP,stage_w,stage_h));
             }
         } else {
@@ -2996,16 +2726,6 @@ pub fn run(
         live_kept: false,
         live_saved_name: SmallText::new(),
         definitions: Definitions::new(),
-        own_rooms: {
-            let mut rooms: [(SmallText<32>, u64); 4] = core::array::from_fn(|_| (SmallText::new(), 0));
-            let mut k = 0;
-            for it in mother_field.intentions() {
-                if let (true, Some(Noun::Environment { bytes })) = (it.held(), it.noun) {
-                    if k < rooms.len() && it.name().len() <= 32 { rooms[k].0.set(it.name()); rooms[k].1 = bytes; k += 1; }
-                }
-            }
-            rooms
-        },
         child_left: ChildSlot::empty(),
         child_right: ChildSlot::empty(),
         focus_right: false,
@@ -3034,11 +2754,6 @@ pub fn run(
         play_drawn: 0,
         sail_ms: [0; 4],
         play_held: None,
-        held_clip: SmallText::new(),
-        track_on: false,
-        piece_sel: usize::MAX,
-        razor_on: false,
-        frame_dims: (320, 240),
         stage_area: core::cell::Cell::new((0, 0, 0, 0)),
         web_kind: Kind::Html,
         web_latin1: false,
@@ -3554,23 +3269,4 @@ pub fn run(
         }
         core::hint::spin_loop();
     }
-}
-
-/// A black frame of `w` x `h` as a canonical bottom-up 24-bit BMP: what a gap shows.
-fn black_bmp(out: &mut [u8], w: usize, h: usize) -> usize {
-    let stride = (w * 3 + 3) & !3;
-    let n = 54 + stride * h;
-    if n > out.len() { return 0; }
-    out[..n].fill(0);
-    out[0] = b'B';
-    out[1] = b'M';
-    out[2..6].copy_from_slice(&(n as u32).to_le_bytes());
-    out[10..14].copy_from_slice(&54u32.to_le_bytes());
-    out[14..18].copy_from_slice(&40u32.to_le_bytes());
-    out[18..22].copy_from_slice(&(w as u32).to_le_bytes());
-    out[22..26].copy_from_slice(&(h as u32).to_le_bytes());
-    out[26..28].copy_from_slice(&1u16.to_le_bytes());
-    out[28..30].copy_from_slice(&24u16.to_le_bytes());
-    out[34..38].copy_from_slice(&((stride * h) as u32).to_le_bytes());
-    n
 }

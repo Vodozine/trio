@@ -139,9 +139,7 @@ hands, the parts that touch the machine:
   disk, and the font is the same public-domain VGA font QEMU's BIOS gives
   metal.
 - **Border:** the operating system's TCP, with `rustls` for HTTPS.
-- **Ships:** one block of executable memory from the operating system;
-  metal's own reviewed runner enters the ship. Same trusted, cooperative
-  boundary as on metal.
+- **Ships:** not yet. A native ship is refused by name.
 
 Proved on Windows and Linux (Ubuntu 24.04, under Xvfb) with the same smoke
 test, `desktop/smoke.py`. A scripted hand types `clock`, Mother asks a
@@ -153,28 +151,10 @@ both. Mac is waiting for a Mac to test on.
 its model, and `one of [local], [openrouter], the hand choosing one` (F6 or
 `/door name`). A door that opens with a key asks the hand for it once and
 keeps it in Trio's store, never in a field, and never over plain http. The
-field holds 5 of 6. The ChatGPT door is refused by name until its sign-in
+field holds 4 of 5. The ChatGPT door is refused by name until its sign-in
 way is decided. The words live in metal's reader, so bare metal holds them
 too. Proved with `desktop/doors.py` (17/17 on Windows and Linux) and metal's
 host tests; see GRAMMAR.md, "doors in the border".
-
-**The video editor is a grammar farm.** It is not an app: it exists only to
-harvest words and functions for the language Mother holds. The H.264 player in the
-window (`desktop/editor.py`, every frame byte-identical to the Windows ship's)
-and `fields/video-editor-razor.trio` (pieces in turn, the hand cutting and
-blanking them by rewriting the field's own prose) are the farm. Its razor words
-are **under review**: they grew beside the lived cut grammar instead of from it,
-and they live in Rust's noun list instead of in Mother. See GRAMMAR.md, "Review:
-the razor words against the lived grammar".
-
-**Mother holds the language.** `fields/mother-desktop.trio` is the field that
-holds everything together. At first start it holds only the AI harness
-(`[ai-harness]`), its doors and the H.264 room. There are no apps: Mother knows
-what can be done, and the AI puts together what the user asks for, as a field.
-F2 keeps that field, and the shelf shows it at the next start. A ship in such a
-field runs in the room Mother's own field holds (`[mother.h264-room]`), with
-nothing sent to define it; a room she does not hold is refused by name. Checked
-by `desktop/mother.py`.
 
 Build with `cargo build --release` in `desktop/`, then run
 `trio-desktop [field.trio] [--store path]`.

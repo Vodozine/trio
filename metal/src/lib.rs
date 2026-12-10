@@ -1775,76 +1775,6 @@ result: [again]
         let line = room[at..].lines().next().unwrap();
         assert_eq!(crate::harbour::environment("the harbour", line), Ok(262144));
     }
-
-    const RAZOR: &str = include_str!("../../fields/video-editor-razor.trio");
-
-    #[test]
-    fn seconds_read_and_write_as_a_field_writes_them() {
-        use crate::transport::{seconds, write_seconds};
-        assert_eq!(seconds("4.2"), Some(4200));
-        assert_eq!(seconds("15.3"), Some(15300));
-        assert_eq!(seconds("0"), Some(0));
-        assert_eq!(seconds("1.25"), Some(1250));
-        for bad in ["", ".5", "4.", "4.2345", "-1", "4,2", "1e3"] { assert_eq!(seconds(bad), None, "{}", bad); }
-        for (ms, text) in [(4200u64, "4.2"), (4000, "4"), (1250, "1.25"), (11, "0.011"), (15300, "15.3")] {
-            let mut t = String::new();
-            write_seconds(&mut t, ms).unwrap();
-            assert_eq!(t, text);
-            assert_eq!(seconds(&t), Some(ms));
-        }
-    }
-
-    #[test]
-    fn razor_field_reads_a_track_of_pieces_in_turn() {
-        let m = machine(true);
-        let f = field::read(RAZOR, m);
-        assert_eq!(f.held(), 12, "{}", strip(&f, m));
-        assert_eq!(crate::transport::track_ms(&f), 15300);
-        let order = RAZOR.replace("a track of [whole], in turn", "a track of [late], [gap], [early], in turn").replace(
-            "that: [screen] from 0 to 15.3 seconds
-result: [whole]",
-            "that: [screen] from 10 to 12 seconds
-result: [late]
-
-there: inside [track]
-that: black for 1.5 seconds
-result: [gap]
-
-there: inside [track]
-that: [screen] from 2 to 4 seconds
-result: [early]");
-        let f = field::read(&order, m);
-        assert_eq!(f.held(), 14, "{}", strip(&f, m));
-        assert_eq!(crate::transport::track_ms(&f), 5500);
-        let at = |ms| crate::transport::piece_at(&f, ms).map(|(k, start, n, p)| (k, start, n, p.black()));
-        assert_eq!(at(0), Some((0, 0, "late", false)));
-        assert_eq!(at(1999), Some((0, 0, "late", false)));
-        assert_eq!(at(2000), Some((1, 2000, "gap", true)));
-        assert_eq!(at(3500), Some((2, 3500, "early", false)));
-    }
-
-    #[test]
-    fn razor_field_refuses_by_name() {
-        let piece = |that: &str| RAZOR.replace("that: [screen] from 0 to 15.3 seconds", that);
-        assert!(why_of(&piece("that: [screen] from 4 to 4 seconds"), "whole").contains("a piece ends after it begins"));
-        assert!(why_of(&piece("that: [screen] from 4.2345 to 5 seconds"), "whole").contains("seconds are whole"));
-        assert!(why_of(&piece("that: black for 0 seconds"), "whole").contains("black lasts longer than no time"));
-        assert!(why_of(&piece("that: [track] from 0 to 1 seconds"), "whole").contains("is not a clip"));
-        assert!(why_of(&RAZOR.replace("there: inside [track]
-that: [screen]", "there: inside [preview-window]
-that: [screen]"), "whole").contains("is not the right kind"));
-        let stray = RAZOR.replace("result: [whole]", "result: [whole]
-
-there: inside [track]
-that: black for 2 seconds
-result: [stray]");
-        assert!(why_of(&stray, "stray").contains("its track does not name it in turn"));
-        assert!(why_of(&RAZOR.replace("a track of [whole], in turn", "a track of [whole], [whole], in turn"), "track").contains("names each piece once"));
-        assert!(why_of(&RAZOR.replace("a track of [whole], in turn", "a track of [whole], [ghost], in turn"), "track").contains("[ghost] is named by no intention"));
-        assert!(why_of(&RAZOR.replace("cutting [track], carried by the pointer", "cutting [playhead], carried by the pointer"), "razor").contains("is not a track"));
-        assert!(why_of(&RAZOR.replace(", carried by the pointer", ""), "razor").contains("a razor is a razor cutting [track], carried by the pointer"));
-        assert!(why_of(&RAZOR.replace("removing the chosen piece of [track]", "removing the chosen piece of [playhead]"), "delete").contains("is not a track"));
-    }
 }
 
 #[cfg(test)]
@@ -1884,9 +1814,9 @@ mod door_tests {
     }
 
     #[test]
-    fn mother_desktop_holds_two_doors_and_a_room_and_refuses_chatgpt_by_name() {
+    fn mother_desktop_holds_two_doors_and_refuses_chatgpt_by_name() {
         let f = field::read(MOTHER_DESKTOP, desktop());
-        assert_eq!((f.held(), f.count), (5, 6));
+        assert_eq!((f.held(), f.count), (4, 5));
         assert_eq!(f.holds_mother(), Some("[ai]"));
         let mut doors = [("", crate::door::Door { address: "", model: "", key: None }); crate::door::CHOICE_MAX];
         let n = f.doors("[ai]", &mut doors);
@@ -1896,7 +1826,7 @@ mod door_tests {
         assert_eq!(doors[1].0, "openrouter");
         assert_eq!(doors[1].1.key, Some("openrouter"));
         let s = strip(MOTHER_DESKTOP, desktop());
-        assert!(s.contains("5 of 6 intentions held"), "{}", s);
+        assert!(s.contains("4 of 5 intentions held"), "{}", s);
         assert!(s.contains("[chatgpt]") && s.contains("door: a door is a door to"), "{}", s);
     }
 
