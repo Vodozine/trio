@@ -1902,11 +1902,18 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             } else {
                 let ws_live = self.is_live_workspace();
                 // "[F2 Keep] [F3 Shelf] [F4 Chat]" = 30 chars = 240 px; with "[Tab Focus] " = 42 chars = 336 px
-                let chat_x = w.saturating_sub(72 + 10);
+                // With more than one door, " [F6 Door]" (80 px) stands last, as the bar draws it.
+                let doors = !ws_live && self.door_count > 1;
+                let door_x = w.saturating_sub(72 + 10);
+                let chat_x = if doors { door_x.saturating_sub(80) } else { door_x };
+                let chat_end = if doors { door_x } else { w.saturating_sub(7) };
                 let shelf_x = chat_x.saturating_sub(88);
                 let keep_x = shelf_x.saturating_sub(80);
                 let tab_x = keep_x.saturating_sub(96);
-                if x >= chat_x && x <= w.saturating_sub(8) {
+                if doors && x >= door_x && x <= w.saturating_sub(8) {
+                    let next = self.door_sel + 1;
+                    self.choose_door(next, true);
+                } else if x >= chat_x && x < chat_end {
                     self.toggle_chat(s);
                 } else if x >= shelf_x && x < chat_x {
                     self.open_shelf();
@@ -2490,30 +2497,51 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
             let y0 = STAGE_TOP + 70;
             let tx = if self.chat.open { 24 } else { 64 };
             let tw = stage_w.saturating_sub(tx * 2);
-            surface.text(tx, y0, "TRIO BARE-METAL MOTHER", accent, tw, font);
-            surface.text(tx, y0 + 28, "Zero OS. Zero heap. Fields live in RAM until kept.", soft, tw, font);
+            let metal = crate::field::host() == crate::field::Host::Metal;
+            if metal {
+                surface.text(tx, y0, "TRIO BARE-METAL MOTHER", accent, tw, font);
+                surface.text(tx, y0 + 28, "Zero OS. Zero heap. Fields live in RAM until kept.", soft, tw, font);
+            } else {
+                surface.text(tx, y0, "TRIO DESKTOP MOTHER", accent, tw, font);
+                surface.text(tx, y0 + 28, "Ask for anything. Fields live in RAM until kept.", soft, tw, font);
+            }
 
             let mut inv = SmallText::<120>::new();
-            let _ = write!(inv, "Screen:  {} x {} x 32 VBE (BIOS font)", s.width, s.height);
+            if metal {
+                let _ = write!(inv, "Screen:  {} x {} x 32 VBE (BIOS font)", s.width, s.height);
+            } else {
+                let _ = write!(inv, "Screen:  {} x {} x 32, a window", s.width, s.height);
+            }
             surface.text(tx, y0 + 76, inv.as_str(), white, tw, font);
 
             inv.clear();
             match &self.disk {
-                Some(d) => {
+                Some(d) if metal => {
                     let _ = write!(inv, "Disk:    ide0 {} ({} MiB) — {} field(s)", d.model(), d.sectors / 2048, self.shelf_count);
                 }
-                None => {
+                Some(d) => {
+                    let _ = write!(inv, "Store:   {} ({} MiB) — {} field(s)", d.model(), d.sectors / 2048, self.shelf_count);
+                }
+                None if metal => {
                     let _ = inv.write_str("Disk:    none on ide0 (RAM-only mode)");
+                }
+                None => {
+                    let _ = inv.write_str("Store:   none (RAM-only mode)");
                 }
             }
             surface.text(tx, y0 + 102, inv.as_str(), white, tw, font);
 
             inv.clear();
-            let _ = write!(inv, "AI wire: {}", self.ai_addr.as_str());
+            let _ = write!(inv, "{} {}", if self.door_count > 0 { "AI door:" } else { "AI wire:" }, self.ai_addr.as_str());
             surface.text(tx, y0 + 128, inv.as_str(), teal, tw, font);
 
             surface.text(tx, y0 + 184, "Type a request or question above and press Enter.", soft, tw, font);
-            surface.text(tx, y0 + 208, "F2 Keep · F3 Shelf · F4 Chat · /web url · /pair a b", dim, tw, font);
+            let keys = if self.door_count > 1 {
+                "F2 Keep · F3 Shelf · F4 Chat · F6 Door · /web url · /pair a b"
+            } else {
+                "F2 Keep · F3 Shelf · F4 Chat · /web url · /pair a b"
+            };
+            surface.text(tx, y0 + 208, keys, dim, tw, font);
         }
 
         // 5. Optional right-hand AI conversation dock (F4 toggle)
