@@ -1,0 +1,32 @@
+field: razor — in turn, with no verbs
+
+# Written first, in the lived cut grammar. The razor and the eraser are things the hand
+# carries; the hand over the pieces is their place. A cut is the edge between two pieces.
+
+there:   the workspace
+that:    a film, 1920 by 1080, 30 frames a second, sound at 48000 a second
+result:  [film] — the picture the pieces make together
+
+there:   the shelf
+that:    a reel from "../tests/cut/fixtures/a.mp4"
+result:  [a] — the reel on the shelf
+
+there:   inside [film], the picture lane
+that:    [opening], [rest], in turn
+result:  [reels] — one piece, then the next
+
+there:   inside [reels]
+that:    [a] for 1 second
+result:  [opening] — the reel up to the edge
+
+there:   inside [reels], 1 second into [a]
+that:    black for 2 seconds
+result:  [rest] — where the eraser stood: black, the same length
+
+there:   the hand, over [reels]
+that:    a razor
+result:  [razor] — where the hand presses on a piece, an edge: two pieces in turn where one was
+
+there:   the hand, over [reels]
+that:    an eraser
+result:  [eraser] — where the hand presses on a piece, black of the same length in its place
