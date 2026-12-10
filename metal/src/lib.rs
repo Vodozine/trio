@@ -1884,9 +1884,9 @@ mod door_tests {
     }
 
     #[test]
-    fn mother_desktop_holds_two_doors_and_refuses_chatgpt_by_name() {
+    fn mother_desktop_holds_two_doors_and_a_room_and_refuses_chatgpt_by_name() {
         let f = field::read(MOTHER_DESKTOP, desktop());
-        assert_eq!((f.held(), f.count), (4, 5));
+        assert_eq!((f.held(), f.count), (5, 6));
         assert_eq!(f.holds_mother(), Some("[ai]"));
         let mut doors = [("", crate::door::Door { address: "", model: "", key: None }); crate::door::CHOICE_MAX];
         let n = f.doors("[ai]", &mut doors);
@@ -1896,7 +1896,7 @@ mod door_tests {
         assert_eq!(doors[1].0, "openrouter");
         assert_eq!(doors[1].1.key, Some("openrouter"));
         let s = strip(MOTHER_DESKTOP, desktop());
-        assert!(s.contains("4 of 5 intentions held"), "{}", s);
+        assert!(s.contains("5 of 6 intentions held"), "{}", s);
         assert!(s.contains("[chatgpt]") && s.contains("door: a door is a door to"), "{}", s);
     }
 

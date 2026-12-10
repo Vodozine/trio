@@ -1,8 +1,12 @@
-field: mother-desktop
+field: mother
+
+# Mother holds everything together. At first start only the AI harness is there: it calls
+# the apps, and the hand keeps what it makes (F2). The room is a capability, not a window:
+# any app the harness calls may run a ship in it as [mother.h264-room].
 
 there:   the canvas
 that:    a shelf of fields, open to the hand and the AI through [ai]
-result:  [mother]
+result:  [ai-harness]
 
 there:   the border
 that:    a door to "http://127.0.0.1:1234/v1", the model "qwen/qwen3-4b"
@@ -16,6 +20,10 @@ there:   the border
 that:    a door to ChatGPT, opened by signing in
 result:  [chatgpt]
 
-there:   inside [mother]
+there:   inside [ai-harness]
 that:    one of [local], [openrouter], the hand choosing one
 result:  [ai]
+
+there: the harbour
+that: an environment with 262144 bytes of working memory
+result: [h264-room]

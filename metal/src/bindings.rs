@@ -3,6 +3,8 @@
 use crate::field::{Field, Noun, Place, Rgb, Why, MAX};
 
 pub const TEXT_MAX: usize = 96;
+/// Parts one text may join: its own limit, not the field's.
+pub const JOIN_MAX: usize = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Part { Hour, Minute, Second }
@@ -75,7 +77,7 @@ pub fn parse(s: &str) -> Result<Option<Binding<'_>>, &'static str> {
         while !rest.is_empty() {
             let (_, tail) = token(rest)?;
             count += 1;
-            if count > MAX { return Err("text joining exceeds 16 parts"); }
+            if count > JOIN_MAX { return Err("text joining exceeds 16 parts"); }
             if !tail.is_empty() && !tail.starts_with(char::is_whitespace) { return Err("text parts need whitespace between them"); }
             rest = tail.trim_start();
         }
@@ -364,7 +366,7 @@ mod tests {
         let mut full = String::from("field: full\n");
         for i in 0..MAX { full += &format!("\nthere: pixels, at 0,0, size 1\nthat: [mother.clock-face], in white\nresult: [view-{}]\n", i); }
         let full = field::read_in(&full, machine(), Some(&scope));
-        assert_eq!((full.count, full.held(), full.overflow), (16, 16, false));
+        assert_eq!((full.count, full.held(), full.overflow), (MAX, MAX, false));
     }
     #[test]
     fn explicit_mother_scope_is_not_shadowed_and_local_misses_do_not_fall_back() {

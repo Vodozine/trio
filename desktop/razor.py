@@ -11,6 +11,7 @@ import http.server, struct, sys, threading
 from pathlib import Path
 
 import editor as E
+from razor_parts import RAZOR, DELETE, PLAY, TRACK_X, TRACK_W, TRACK_Y, at_x, kept, screen_crc
 
 OUT = E.OUT
 check = E.check
@@ -21,28 +22,13 @@ E.answers["order"] = razor_field.replace("a track of [whole], in turn", "a track
     "that: [screen] from 10 to 12 seconds\nresult: [late]\n\nthere: inside [track]\nthat: [screen] from 2 to 4 seconds\nresult: [early]")
 E.answers["stray"] = razor_field.replace("result: [whole]", "result: [whole]\n\nthere: inside [track]\nthat: black for 2 seconds\nresult: [stray]")
 E.answers["mixed"] = E.answers["order"].replace("that: [screen] from 2 to 4 seconds", "that: [avi] from 0 to 1 seconds") + '\nthere: the store\nthat: a clip "sample.avi"\nresult: [avi]\n'
-SCREEN = {int(a): b.upper().removeprefix("0X") for a, b in (l.split() for l in (E.CLIPS / "screen-mp4.crc").read_text().splitlines() if l.strip())}
+SCREEN = screen_crc()
 
-# The window is 800 x 600; these are the field's rectangles there.
-RAZOR, DELETE, PLAY = (292, 460), (399, 460), (78, 460)
-TRACK_X, TRACK_W, TRACK_Y = 33, 733, 510
 START = ["wait 1500", "type h264room", "key enter", "wait 2500", "type /define", "key enter", "wait 1500"]
 
 
 def at_x(ms, total=15300):
     return TRACK_X + TRACK_W * ms // total
-
-
-def kept(store, name="video-editor-razor.trio"):
-    """The field F2 kept, read from the store file."""
-    disk = store.read_bytes()
-    count = struct.unpack_from("<I", disk, 12)[0]
-    for slot in range(count):
-        e = disk[512 + slot * 64: 576 + slot * 64]
-        if e[:32].rstrip(b"\0").decode(errors="replace") == name:
-            lba, length = struct.unpack_from("<QQ", e, 32)
-            return disk[lba * 512: lba * 512 + length].decode("utf-8", errors="replace")
-    return ""
 
 
 def frames(text):
@@ -78,7 +64,7 @@ check("The razor cuts on the frame under it: [whole] at 4100 ms",
 check("The field is read again: 13 of 13", 'settled "video-editor-razor": 13 of 13' in w)
 store = OUT / "razor.img"
 check("F2 keeps the edited field, twice", w.count("mother: kept video-editor-razor.trio") == 2, str(w.count("mother: kept video-editor-razor.trio")))
-text = kept(store)
+text = kept(store, "video-editor-razor.trio")
 check("The kept prose names both pieces in turn", "a track of [whole], [whole-2], in turn, the pointer choosing a piece" in text, text[:200])
 check("The kept prose holds the first piece's new span", "that: [screen] from 0 to 4.1 seconds\nresult: [whole]" in text.replace("\r\n", "\n"))
 check("Delete turned the second piece to black of its own length",
@@ -104,7 +90,7 @@ check("Track 0 to 2 s plays the clip from 10 s", late and all(x[2] == 10000 + x[
 check("Track 2 to 4 s plays the clip from 2 s", early and all(x[2] == x[0] and SCREEN.get(x[2]) == x[3] for x in early), str(early[:3]))
 check("A cut inside a piece that starts at 10 s splits the clip's own time",
       "transport: cut [late] at 1000 ms: [late] [screen] from 10 to 11 seconds, [late-2] [screen] from 11 to 12 seconds" in w)
-text = kept(store_path := OUT / "order.img")
+text = kept(OUT / "order.img", "video-editor-razor.trio")
 check("Its kept prose: [late], [late-2], [early], in turn", "a track of [late], [late-2], [early], in turn" in text, text[:300])
 
 r, w = E.run(START + ["type stray", "key enter", "wait 3000"], "stray")

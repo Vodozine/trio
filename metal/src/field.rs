@@ -5,7 +5,7 @@
 
 use core::fmt::{self, Write};
 
-pub const MAX: usize = 16;
+pub const MAX: usize = 48;
 
 /// Which host holds the field. The reader and Mother are the same everywhere; only what
 /// they say about the machine's own clock, screen and witness differs. Metal unless the

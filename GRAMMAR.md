@@ -1052,3 +1052,34 @@ Limits: the razor and Delete are proven on the desktop only. Metal compiles the 
 but has no QEMU proof for them yet, and the Windows substrate does not read these words.
 Nothing adds a clip to the track from a list, and there is no trimming, dragging, ripple or
 undo. A press on the track does not move the playhead.
+
+## Field notes: Mother's field, the harness first (10 December 2026)
+
+Decided with the user: **Mother is the field that holds everything together**; the AI
+harness is one intention in it, named `[ai-harness]`. At first start only the harness is
+there. It calls the apps; the hand keeps what it makes with F2, and the shelf shows it at
+the next start. `fields/mother-desktop.trio` holds the harness, its doors and one room:
+
+```trio
+there:   the canvas
+that:    a shelf of fields, open to the hand and the AI through [ai]
+result:  [ai-harness]
+
+there:   the harbour
+that:    an environment with 262144 bytes of working memory
+result:  [h264-room]
+```
+
+- **A room in Mother's own field is a capability, not a window.** Nothing draws it. Any app
+  the harness calls may run a ship in it as `inside [mother.h264-room]`, with nothing sent
+  to define it first. A ship's `inside [room]` also reads in Mother's own field. A name
+  Mother does not hold is refused: "Mother holds no environment by that name".
+- **The field reader holds up to 48 intentions** (was 16), so one Mother field can hold
+  what a whole app suite needs; a binding still joins at most 16.
+- Mother's field holds 5 of 6: the ChatGPT door is still refused by name.
+
+Proofs: `desktop/mother.py` 11/11 on Windows and Linux. First start shows only the harness
+(nothing settles); asked "a video editor with a razor", a mock AI on the local door answers
+with `fields/video-editor-razor.trio`; it settles 12 of 12, decodes in Mother's room, the
+razor cuts at 4100 ms and Delete leaves 11.2 seconds of black; F2 keeps it with the edited
+prose, and the next start shows `shelf 1 fields` with still nothing settled.

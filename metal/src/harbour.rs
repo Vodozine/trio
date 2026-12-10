@@ -106,9 +106,12 @@ pub fn ship<'a>(there: &'a str, that: &'a str) -> Result<Ship<'a>, &'static str>
         return Err("unread words after the ship");
     };
     let p = there.trim();
-    let room = if starts_ci(p, "inside [mother.") && p.ends_with(']') { &p["inside [mother.".len()..p.len() - 1] } else { "" };
+    // Inside [mother.room] from a field Mother holds, or inside [room] in Mother's own field.
+    let room = if starts_ci(p, "inside [mother.") && p.ends_with(']') { &p["inside [mother.".len()..p.len() - 1] }
+        else if starts_ci(p, "inside [") && p.ends_with(']') { &p["inside [".len()..p.len() - 1] }
+        else { "" };
     if !plain_name(room) {
-        return Err("a ship stands inside an environment Mother holds: inside [mother.name]");
+        return Err("a ship stands inside an environment Mother holds: inside [mother.name], or inside [name] in Mother's own field");
     }
     Ok(Ship { environment: room, ship: name, input })
 }
@@ -206,7 +209,8 @@ mod tests {
         assert_eq!(clip("the store", "a clip \"sample.avi\" twice").is_err(), true);
         assert_eq!(shown("inside [preview-window]", "[frame]"), Some(("frame", "preview-window")));
         assert_eq!(shown("inside [preview-window]", "[frame], in white"), None);
-        assert_eq!(ship("inside [crc-room]", "[harbour.crc32-le] reading \"1\"").err(), Some("a ship stands inside an environment Mother holds: inside [mother.name]"));
+        assert_eq!(ship("inside [crc-room]", "[harbour.crc32-le] reading \"1\"").unwrap().environment, "crc-room");
+        assert_eq!(ship("the harbour", "[harbour.crc32-le] reading \"1\"").err(), Some("a ship stands inside an environment Mother holds: inside [mother.name], or inside [name] in Mother's own field"));
         assert_eq!(ship("inside [mother.r]", "[harbour.crc32-le] reading \"1\" twice").err(), Some("unread words after the ship"));
         assert_eq!(kept("crc32-le abc\ncrc32-be def\n", "crc32-be"), Some("def"));
         assert_eq!(kept("crc32-le abc\n", "crc32-liar"), None);

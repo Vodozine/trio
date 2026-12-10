@@ -241,6 +241,8 @@ struct State<'n, 's, 'w> {
     live_kept: bool,
     live_saved_name: SmallText<32>,
     definitions: Definitions,
+    /// Rooms written in Mother's own field: grants every app she holds may name as [mother.room].
+    own_rooms: [(SmallText<32>, u64); 4],
     child_left: ChildSlot,
     child_right: ChildSlot,
     focus_right: bool,
@@ -1060,7 +1062,11 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         const CARGO: usize = 64 * 1024;
         let bytes = {
             let defs = field::read(self.definitions.as_str(), m);
-            crate::harbour::granted(&defs, room).ok_or("Mother holds no environment by that name")?
+            // Her installed definitions, then the rooms in her own field.
+            match crate::harbour::granted(&defs, room) {
+                Some(b) => b,
+                None => self.own_rooms.iter().find(|r| r.1 > 0 && r.0.as_str().eq_ignore_ascii_case(room)).map(|r| r.1).ok_or("Mother holds no environment by that name")?,
+            }
         };
         if !self.disk_usable() { return Err("no usable disk on ide0"); }
         self.play_held = None;
@@ -2990,6 +2996,16 @@ pub fn run(
         live_kept: false,
         live_saved_name: SmallText::new(),
         definitions: Definitions::new(),
+        own_rooms: {
+            let mut rooms: [(SmallText<32>, u64); 4] = core::array::from_fn(|_| (SmallText::new(), 0));
+            let mut k = 0;
+            for it in mother_field.intentions() {
+                if let (true, Some(Noun::Environment { bytes })) = (it.held(), it.noun) {
+                    if k < rooms.len() && it.name().len() <= 32 { rooms[k].0.set(it.name()); rooms[k].1 = bytes; k += 1; }
+                }
+            }
+            rooms
+        },
         child_left: ChildSlot::empty(),
         child_right: ChildSlot::empty(),
         focus_right: false,

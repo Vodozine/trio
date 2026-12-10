@@ -153,7 +153,7 @@ both. Mac is waiting for a Mac to test on.
 its model, and `one of [local], [openrouter], the hand choosing one` (F6 or
 `/door name`). A door that opens with a key asks the hand for it once and
 keeps it in Trio's store, never in a field, and never over plain http. The
-field holds 4 of 5. The ChatGPT door is refused by name until its sign-in
+field holds 5 of 6. The ChatGPT door is refused by name until its sign-in
 way is decided. The words live in metal's reader, so bare metal holds them
 too. Proved with `desktop/doors.py` (17/17 on Windows and Linux) and metal's
 host tests; see GRAMMAR.md, "doors in the border".
@@ -165,6 +165,14 @@ host tests; see GRAMMAR.md, "doors in the border".
 pointer and a Delete button. Each cut and each Delete rewrites the field's own
 prose, so F2 keeps the edit as a field. Proved with `desktop/razor.py` (21/21 on
 Windows and Linux); see GRAMMAR.md, "the razor and Delete".
+
+**Mother's field, the harness first.** `fields/mother-desktop.trio` is the field
+that holds everything together: the AI harness (`[ai-harness]`), its doors and
+the H.264 room. At first start only the harness is there. It calls the apps; F2
+keeps what the hand makes, and the shelf shows it at the next start. An app the
+harness calls runs its ship in Mother's room as `[mother.h264-room]`, with
+nothing sent to define it. Proved with `desktop/mother.py` (11/11 on Windows and
+Linux); see GRAMMAR.md, "Mother's field, the harness first".
 
 Build with `cargo build --release` in `desktop/`, then run
 `trio-desktop [field.trio] [--store path]`.
