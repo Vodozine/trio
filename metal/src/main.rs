@@ -31,6 +31,7 @@ mod web;
 mod window;
 mod frame;
 mod ship;
+mod arena;
 mod native;
 mod harbour;
 mod transport;

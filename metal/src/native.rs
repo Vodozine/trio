@@ -22,18 +22,18 @@ const RECORD: (usize, usize) = (320 * 1024, 4096);
 const INPUT: (usize, usize) = (324 * 1024, 256 * 1024);
 // Output room for one still frame (a canonical 320x240 24-bit BMP, frame::MAX_BYTES).
 const OUTPUT: (usize, usize) = (580 * 1024, 232 * 1024);
-const ARENA_BYTES: usize = 812 * 1024;
 const _: () = assert!(OUTPUT.1 >= crate::frame::MAX_BYTES);
 const _: () = assert!(OUTPUT.0 + OUTPUT.1 <= ARENA_BYTES);
 
-#[repr(C, align(4096))]
-struct Arena([u8; ARENA_BYTES]);
-static mut ARENA: Arena = Arena([0; ARENA_BYTES]);
+pub const ARENA_BYTES: usize = 812 * 1024;
 static mut HELD: u64 = 0;
 
+/// The arena is the host's: metal keeps it in Mother's own image (arena.rs); the desktop
+/// asks its operating system for executable memory (desktop/src/arena.rs).
 fn base(region: (usize, usize)) -> *mut u8 {
-    // SAFETY: only forms a pointer into the static arena; region constants lie inside it.
-    unsafe { (addr_of_mut!(ARENA) as *mut u8).add(region.0) }
+    // SAFETY: only forms a pointer into the host's arena of ARENA_BYTES bytes; region
+    // constants lie inside it.
+    unsafe { crate::arena::base().add(region.0) }
 }
 pub fn held() -> u64 {
     // SAFETY: single-threaded kernel; plain read of a counter only this module writes.

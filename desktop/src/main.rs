@@ -4,15 +4,15 @@
 //! modules below). Only the hands are this machine's: `hands.rs` (a window for pixels, keys
 //! and the pointer as the PS/2 bytes Mother already reads, the wall clock, a store file),
 //! `net.rs` (the border: one exchange over the operating system's TCP, TLS by rustls) and
-//! `native.rs` (ships: not run on this host yet, refused by name).
+//! `arena.rs` (executable memory for ships; metal's `native.rs` runs them).
 //!
 //! Usage: trio-desktop [field.trio] [--store path.img] [--quiet]
 //! With no field, it reads fields/mother.trio beside it or in the working folder.
 
 #![allow(dead_code, unused_imports, unused_variables, unused_mut, static_mut_refs)]
 
+mod arena;
 mod hands;
-mod native;
 mod net;
 
 #[path = "../../metal/src/bindings.rs"]
@@ -37,6 +37,8 @@ mod harbour;
 mod html;
 #[path = "../../metal/src/http.rs"]
 mod http;
+#[path = "../../metal/src/native.rs"]
+mod native;
 #[path = "../../metal/src/mother.rs"]
 mod mother;
 #[path = "../../metal/src/pixels.rs"]
@@ -103,6 +105,7 @@ fn default_field() -> PathBuf {
 
 fn run(source: String, store_path: PathBuf, witness: bool) {
     field::set_host(field::Host::Desktop);
+    arena::ready_stack();
     hands::set_witness(witness);
     let source: &'static str = Box::leak(source.into_boxed_str());
     let screen = hands::open_window();
