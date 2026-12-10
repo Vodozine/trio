@@ -8,7 +8,7 @@ using System.Windows.Forms;
 using Trio;
 
 // Windows: fields/video-editor-decode.trio end to end, in a scratch store. A clip in the
-// store, [harbour.mjpeg] reading [clip] at N ms inside [mother.video-room], and [frame]
+// store, [clip] through [harbour.mjpeg] at N ms inside [mother.video-room], and [frame]
 // shown inside the preview window. Only field text and Mother's definitions change.
 class DecodeTests
 {
@@ -87,9 +87,9 @@ class DecodeTests
 
                 var missing=Field(t=>t.Replace("a clip \"sample.avi\"","a clip \"missing.avi\""));var ms=Read(missing);
                 Check(ms.Why(Named(missing,"clip"))=="no clip \"missing.avi\" in the store","a clip not in the store is refused",ms.Why(Named(missing,"clip")));
-                Check(ms.Why(Named(missing,"frame"))=="its material [clip] is not held","the ship reading it is refused before entry",ms.Why(Named(missing,"frame")));
-                var stray=Field(t=>t.Replace("reading [clip]","reading [tape]"));var ss=Read(stray);
-                Check(ss.Why(Named(stray,"frame"))=="its material [tape] names no clip in this field","reading a name no clip carries is refused",ss.Why(Named(stray,"frame")));
+                Check(ms.Why(Named(missing,"frame"))=="its material [clip] is not held","the clip through the ship is refused before entry",ms.Why(Named(missing,"frame")));
+                var stray=Field(t=>t.Replace("that: [clip], through","that: [tape], through"));var ss=Read(stray);
+                Check(ss.Why(Named(stray,"frame"))=="its material [tape] names no clip in this field","a name no clip carries, through a ship, is refused",ss.Why(Named(stray,"frame")));
                 var noShip=Field(t=>t.Replace("that: [frame]","that: [still]"));var ns=Read(noShip);
                 Check(ns.Why(Named(noShip,"shown-frame"))=="[still] names no ship result in this field","showing a name no ship carries is refused",ns.Why(Named(noShip,"shown-frame")));
                 var twice=Field(t=>t+"\nthere: inside [files-window]\nthat: [frame]\nresult: [second]\n");var ts=Read(twice);

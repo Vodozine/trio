@@ -8,7 +8,7 @@ using System.Windows.Forms;
 using Trio;
 
 // Windows: fields/video-editor-files.trio in a scratch store. A list of two clips in the files
-// window, the pointer choosing one; the playhead runs over the chosen clip and [harbour.mjpeg]
+// window, its rows hand-holds; the playhead runs over the chosen clip and [harbour.mjpeg]
 // reads it. Time is given explicitly. tests/native/clip/screen.crc (frame start, CRC32 of the
 // ship's BMP) is checked here against the ship, and is what the metal proof compares against.
 class FilesTests
@@ -69,7 +69,7 @@ class FilesTests
                 byte[] sample0=Frame(ship,sample,0),sample200=Frame(ship,sample,200),screen0=Frame(ship,screen,0),screen300=Frame(ship,screen,300);
 
                 var f=Field();var s=Read(f);
-                Check(f.Count==11,"the files field reads as eleven intentions");
+                Check(f.Count==12,"the files field reads as twelve intentions");
                 Check(f.All(s.Holds),"all eleven intentions held",string.Join("; ",f.Where(i=>!s.Holds(i)).Select(i=>ResultName.Of(i)+": "+s.Why(i)).ToArray()));
                 var t=s.Transport;
                 Check(s.Chosen==0 && s.RowText(0)=="sample.avi" && s.RowText(1)=="screen.avi","the list opens on its first clip; rows carry the file names");
@@ -124,12 +124,12 @@ class FilesTests
 
                 Check(Why(Field(x=>x.Replace("a list of [first], [second]","a list of [first], [third]")),"chosen")=="its material [third] is named by no intention","a list naming nothing is refused");
                 var broken=Field(x=>x.Replace("a list of [first], [second]","a list of [first], [third]"));
-                Check(Why(broken,"playhead")=="its material [chosen] is not held" && Why(broken,"frame")=="its material [chosen] is not held" && Why(broken,"play")=="its material [playhead] is not held","and what stands over it falls with it",Why(broken,"frame"));
+                Check(Why(broken,"playhead")=="its material [chosen] is not held" && Why(broken,"frame")=="its material [chosen] is not held" && Why(broken,"play")=="a hand-hold for play or stop holds the field's playhead, and no playhead is held","and what stands over it falls with it",Why(broken,"frame"));
                 Check(Why(Field(x=>x.Replace("a list of [first], [second]","a list of [first], [playhead]")),"chosen")=="its material [playhead] is not a clip","a list naming a playhead is refused");
                 Check(Why(Field(x=>x.Replace("a list of [first], [second]","a list of [first], [first]")),"chosen")=="a list names each clip once","a list naming a clip twice is refused");
-                Check(Why(Field(x=>x.Replace("the pointer choosing one","the pointer choosing two")),"chosen")=="a list is a list of [clip], [clip], the pointer choosing one","unread words in a list are refused");
+                Check(Why(Field(x=>x.Replace("a list of [first], [second]","a list of [first], [second], the pointer choosing one")),"chosen")=="a list is a list of [clip], [clip]","unread words in a list are refused");
                 Check(Why(Field(x=>x.Replace("inside [files-window], from 2,4 to 98,98","inside [first], from 2,4 to 98,98")),"chosen")=="its place [first] is not a window","a list inside a clip is refused");
-                var two=Field(x=>x+"\nthere: inside [files-window], from 2,50 to 98,98\nthat: a list of [second], the pointer choosing one\nresult: [again]\n");
+                var two=Field(x=>x+"\nthere: inside [files-window], from 2,50 to 98,98\nthat: a list of [second]\nresult: [again]\n");
                 Check(Why(two,"chosen")=="one list per field" && Why(two,"again")=="one list per field","two lists are refused (one chosen clip)");
                 Check(NativeInstance.LiveRegions==0,"no grant is still held after every run",NativeInstance.LiveRegions+" regions");
             }

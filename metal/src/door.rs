@@ -1,7 +1,7 @@
 //! door — where Mother's AI answers. A door stands in the border: an address that speaks
 //! the OpenAI chat protocol, the model asked for there, and the name of the key it opens
 //! with. The key itself is never in a field; it is typed once by the hand and kept in the
-//! store. The hand chooses among doors with `one of [a], [b], the hand choosing one`.
+//! store. The hand holds one door of a choice: `one of [a], [b]`.
 //! Pure safe `no_std` Rust, no heap: every word is a slice of the field's own text.
 
 use crate::http;
@@ -99,20 +99,15 @@ pub fn door<'a>(there: &'a str, that: &'a str) -> Result<Door<'a>, &'static str>
     Ok(Door { address, model, key: Some(key) })
 }
 
-/// `one of [a], [b], the hand choosing one`, inside [mother].
+/// `one of [a], [b]`, inside [mother]: the door the hand last held is its result.
 pub fn choice<'a>(there: &'a str, that: &'a str) -> Result<Choice<'a>, &'static str> {
-    const SHAPE: &str = "a choice is one of [door], [door], the hand choosing one";
+    const SHAPE: &str = "a choice is one of [door], [door]";
     let inside = lead(there.trim(), "inside [")
         .and_then(|r| r.strip_suffix(']'))
         .filter(|n| name(n, 32))
         .ok_or("a choice of doors stands inside [mother]")?;
     let rest = lead(that.trim().trim_end_matches('.'), "one of ").ok_or(SHAPE)?;
-    const TAIL: &str = ", the hand choosing one";
-    let cut = rest.len().checked_sub(TAIL.len()).ok_or(SHAPE)?;
-    if !rest.is_char_boundary(cut) || !rest[cut..].eq_ignore_ascii_case(TAIL) {
-        return Err(SHAPE);
-    }
-    let members = &rest[..cut];
+    let members = rest;
     let mut count = 0;
     for m in members.split(", ") {
         let n = m.strip_prefix('[').and_then(|r| r.strip_suffix(']')).filter(|n| name(n, 32)).ok_or(SHAPE)?;

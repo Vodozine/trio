@@ -5,9 +5,9 @@ using System.Text.RegularExpressions;
 
 namespace Trio
 {
-    // Play and Stop, decided with the user 2026-12-09: a playhead over a clip inside a window,
-    // buttons playing or stopping it, the space key when the playhead names it, and a ship
-    // reading the clip `at [playhead]`. The same grammar and refusals as metal's transport.rs.
+    // Play and stop with no verbs: a playhead over a clip inside a window, hand-holds for play,
+    // for stop, or for play and stop, standing inside a window or on the space key, and a clip
+    // through a ship, standing `at [playhead]`. The same grammar and refusals as metal's transport.rs.
     sealed class ControlPlace
     {
         public string Window; public int X1, Y1, X2, Y2;
@@ -30,28 +30,33 @@ namespace Trio
         }
     }
 
+    // `a hand-hold for play`, `for stop` or `for play and stop`: inside a window, or on the space
+    // key (then Place is null). It holds the field's one playhead.
     sealed class ButtonSpec
     {
-        public string Label, Target; public bool Plays; public ControlPlace Place;
-        static readonly Regex That = new Regex("\\Aa button \"(?<l>[^\"]*)\" (?<a>playing|stopping) \\[(?<t>[A-Za-z0-9_.-]{1,32})\\](?<rest>.*)\\z", RegexOptions.IgnoreCase);
-        public static bool Claims(Intention it) { return !SpeciesBase.Outside(it) && it.That.Trim().StartsWith("a button", StringComparison.OrdinalIgnoreCase); }
+        public const int Play = 0, Stop = 1, PlayAndStop = 2;
+        public int Action; public bool Key; public ControlPlace Place;
+        public string Label { get { return Action == Play ? "Play" : Action == Stop ? "Stop" : "Play/Stop"; } }
+        public static bool Claims(Intention it) { return !SpeciesBase.Outside(it) && it.That.Trim().StartsWith("a hand-hold for ", StringComparison.OrdinalIgnoreCase); }
         public static ButtonSpec Read(Intention it, out string why)
         {
             why = null;
-            var m = That.Match(it.That.Trim());
-            if (!m.Success) { why = "a button is a button \"label\" playing [playhead] or stopping [playhead]"; return null; }
-            string label = m.Groups["l"].Value;
-            if (label.Length == 0 || label.Length > 16 || !Regex.IsMatch(label, "\\A[ -~]+\\z")) { why = "a button label is 1 to 16 printable characters"; return null; }
-            if (m.Groups["rest"].Value.Length > 0) { why = "unread words after the button"; return null; }
+            string rest = it.That.Trim().Substring("a hand-hold for ".Length);
+            int action;
+            if (rest.Equals("play", StringComparison.OrdinalIgnoreCase)) action = Play;
+            else if (rest.Equals("stop", StringComparison.OrdinalIgnoreCase)) action = Stop;
+            else if (rest.Equals("play and stop", StringComparison.OrdinalIgnoreCase)) action = PlayAndStop;
+            else { why = "a hand-hold is a hand-hold for play, for stop, or for play and stop"; return null; }
+            if (it.There.Trim().Equals("the space key", StringComparison.OrdinalIgnoreCase)) return new ButtonSpec { Action = action, Key = true };
             var place = ControlPlace.Read(it.There, out why);
-            if (place == null) return null;
-            return new ButtonSpec { Label = label, Plays = m.Groups["a"].Value.Equals("playing", StringComparison.OrdinalIgnoreCase), Target = m.Groups["t"].Value.ToLowerInvariant(), Place = place };
+            if (place == null) { if (why.StartsWith("a control stands")) why = "a hand-hold stands inside [a window], from x,y to x,y, or on the space key"; return null; }
+            return new ButtonSpec { Action = action, Place = place };
         }
     }
 
     sealed class PlayheadSpec
     {
-        public string Clip; public bool Space; public ControlPlace Place;
+        public string Clip; public ControlPlace Place;
         static readonly Regex That = new Regex(@"\Aa playhead over \[(?<c>[A-Za-z0-9_.-]{1,32})\](?<rest>.*)\z", RegexOptions.IgnoreCase);
         public static bool Claims(Intention it) { return !SpeciesBase.Outside(it) && it.That.Trim().StartsWith("a playhead", StringComparison.OrdinalIgnoreCase); }
         public static PlayheadSpec Read(Intention it, out string why)
@@ -59,29 +64,27 @@ namespace Trio
             why = null;
             var m = That.Match(it.That.Trim());
             if (!m.Success) { why = "a playhead is a playhead over [clip]"; return null; }
-            string rest = m.Groups["rest"].Value;
-            bool space = rest.Equals(", the space key playing and stopping it", StringComparison.OrdinalIgnoreCase);
-            if (rest.Length > 0 && !space) { why = "unread words after the playhead"; return null; }
+            if (m.Groups["rest"].Value.Length > 0) { why = "unread words after the playhead"; return null; }
             var place = ControlPlace.Read(it.There, out why);
             if (place == null) return null;
-            return new PlayheadSpec { Clip = m.Groups["c"].Value.ToLowerInvariant(), Space = space, Place = place };
+            return new PlayheadSpec { Clip = m.Groups["c"].Value.ToLowerInvariant(), Place = place };
         }
     }
 
-    // File selection, decided with the user 2026-12-09: `a list of [a], [b], the pointer choosing
-    // one` inside a window. Members are clips named in the field; the list stands for the clip
-    // chosen in it, so a playhead runs over it and a ship reads it. Rows are 20 pixels high.
+    // File selection: `a list of [a], [b]` inside a window. Members are clips named in the field;
+    // its rows are hand-holds, and the list stands for the clip last held, so a playhead runs over
+    // it and a ship takes it. Rows are 20 pixels high.
     sealed class ListSpec
     {
         public string[] Members; public ControlPlace Place;
         public const int RowHeight = 20, Max = 8;
-        static readonly Regex That = new Regex(@"\Aa list of (?<m>\[[A-Za-z0-9_.-]{1,32}\](?:, \[[A-Za-z0-9_.-]{1,32}\])*), the pointer choosing one\z", RegexOptions.IgnoreCase);
+        static readonly Regex That = new Regex(@"\Aa list of (?<m>\[[A-Za-z0-9_.-]{1,32}\](?:, \[[A-Za-z0-9_.-]{1,32}\])*)\z", RegexOptions.IgnoreCase);
         public static bool Claims(Intention it) { return !SpeciesBase.Outside(it) && it.That.Trim().StartsWith("a list of [", StringComparison.OrdinalIgnoreCase); }
         public static ListSpec Read(Intention it, out string why)
         {
             why = null;
             var m = That.Match(it.That.Trim());
-            if (!m.Success) { why = "a list is a list of [clip], [clip], the pointer choosing one"; return null; }
+            if (!m.Success) { why = "a list is a list of [clip], [clip]"; return null; }
             var members = new List<string>();
             foreach (string part in m.Groups["m"].Value.Split(new[] { ", " }, StringSplitOptions.None))
             {

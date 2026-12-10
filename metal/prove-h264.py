@@ -36,7 +36,7 @@ responses = {
     "room": room.encode(),
     "small": room.replace("65536 bytes", "8 bytes").encode(),
     "play": play.encode(),
-    "nospace": play.replace(", the space key playing and stopping it", "").encode(),
+    "nospace": play.replace("\n\nthere: the space key\nthat: a hand-hold for play and stop\nresult: [space]", "").encode(),
     "stray": play.replace("a playhead over [clip]", "a playhead over [tape]").encode(),
 }
 
@@ -254,7 +254,7 @@ def frames_seen(text):
 FIELD = "video-editor-h264"
 h264 = (ROOT / "fields" / "video-editor-h264.trio").read_text(encoding="utf-8").replace("\r\n", "\n")
 h264_room = (ROOT / "fields" / "h264-room.trio").read_text(encoding="utf-8").replace("\r\n", "\n")
-assert "[harbour.h264] reading [chosen] at [playhead]" in h264 and "262144 bytes" in h264_room
+assert "inside [mother.h264-room], at [playhead]\nthat: [chosen], through [harbour.h264]" in h264 and "262144 bytes" in h264_room
 responses["h264room"] = h264_room.encode()
 responses["h264"] = h264.encode()
 responses["mixed"] = h264.replace('a clip "sample.mp4"', 'a clip "sample.avi"').encode()
@@ -321,7 +321,7 @@ try:
     ask("h264room", "h264-room"); define()
 
     ok, seen = ask("h264", FIELD)
-    check("The H.264 editor field holds 11 of 11", ok and "11 of 11" in seen, seen.strip()[-300:])
+    check("The H.264 editor field holds 12 of 12", ok and "12 of 12" in seen, seen.strip()[-300:])
     check("It opens on sample.mp4: frame 0, the Windows ship's bytes", f"CRC32 0x{SAMPLE['0']}" in seen, seen.strip()[-300:])
     check("The ship ran in 262144 bytes of working memory", "262144 bytes of working memory" in seen or "in 262144" in witness())
     im = capture("h264-0")
@@ -367,7 +367,7 @@ try:
     ok, seen = ask("mixed", FIELD)
     check("A list of an AVI and an MP4 is refused: one ship reads every member", "a list holds clips of one kind" in seen, seen.strip()[-300:])
     ok, seen = ask("tight", FIELD)
-    check("The H.264 ship in a room Mother does not hold is refused", "11 of 11" not in seen, seen.strip()[-300:])
+    check("The H.264 ship in a room Mother does not hold is refused", "12 of 12" not in seen, seen.strip()[-300:])
     check("No grant held anywhere in the run", "(held 1" not in witness())
 finally:
     if mon:

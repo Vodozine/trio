@@ -1,11 +1,11 @@
 """A real screen recording on metal (clip given as argument), played through. Helpers from prove-play.py.
 Play and Stop on metal: one ISO, one boot, fields only. No models, no user disk.
-The play field's buttons are clicked with the PS/2 pointer and its playhead turned with the
-space key; every frame Mother witnesses while playing must be byte-identical to the frame
+The play field's hand-holds are clicked with the PS/2 pointer, and the space key holds play
+and stop; every frame Mother witnesses while playing must be byte-identical to the frame
 the Windows half decoded with the same ship at the same time. Earlier text from the decode
 proof follows.
 Mother holds [mother.video-room] as a definition; the decode field names a clip on the disk,
-[harbour.mjpeg] reading it at a time, and the frame shown inside the preview window. The ship,
+[clip], through [harbour.mjpeg], at a time, and the frame shown inside the preview window. The ship,
 its Keep line and the clip live on a fresh TRIOSTOR scratch disk; Mother's image holds none of
 them. The frame Mother shows must be byte-identical to the frame the Windows half decoded with
 the same ship, and every unobscured preview pixel must match it.
@@ -41,7 +41,7 @@ responses = {
     "room": room.encode(),
     "small": room.replace("65536 bytes", "8 bytes").encode(),
     "play": play.encode(),
-    "nospace": play.replace(", the space key playing and stopping it", "").encode(),
+    "nospace": play.replace("\n\nthere: the space key\nthat: a hand-hold for play and stop\nresult: [space]", "").encode(),
     "stray": play.replace("a playhead over [clip]", "a playhead over [tape]").encode(),
 }
 
@@ -281,7 +281,7 @@ try:
     mon = socket.create_connection(("127.0.0.1", port), timeout=5); mon.recv(4096)
     ask("room", "video-room"); define()
     ok, seen = ask("play")
-    check("The play field over the recording holds 9 of 9", ok and "9 of 9" in seen, seen.strip()[-200:])
+    check("The play field over the recording holds 10 of 10", ok and "10 of 10" in seen, seen.strip()[-200:])
     check("Frame 0 is the Windows ship's frame 0", f"CRC32 0x{CRCS['0']}" in seen)
     capture("clip-0")
     mark = len(witness())

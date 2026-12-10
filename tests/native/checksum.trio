@@ -1,5 +1,5 @@
 field: native-checksum
 
 there: inside [mother.crc-room]
-that: [harbour.crc32-le] reading "123456789"
+that: "123456789", through [harbour.crc32-le]
 result: [checksum]

@@ -36,7 +36,7 @@ responses = {
     "room": room.encode(),
     "small": room.replace("65536 bytes", "8 bytes").encode(),
     "play": play.encode(),
-    "nospace": play.replace(", the space key playing and stopping it", "").encode(),
+    "nospace": play.replace("\n\nthere: the space key\nthat: a hand-hold for play and stop\nresult: [space]", "").encode(),
     "stray": play.replace("a playhead over [clip]", "a playhead over [tape]").encode(),
 }
 
@@ -253,7 +253,7 @@ def frames_seen(text):
 
 FIELD = "video-editor-files"
 files = (ROOT / "fields" / "video-editor-files.trio").read_text(encoding="utf-8").replace("\r\n", "\n")
-assert 'a list of [first], [second], the pointer choosing one' in files
+assert 'a list of [first], [second]\n' in files
 responses["files"] = files.encode()
 responses["gone"] = files.replace('a clip "screen.avi"', 'a clip "missing.avi"').encode()
 responses["late"] = files.replace('a clip "sample.avi"', 'a clip "missing.avi"').encode()
@@ -317,7 +317,7 @@ try:
     ask("room", "video-room"); define()
 
     ok, seen = ask("files", FIELD)
-    check("The files field holds 11 of 11", ok and "11 of 11" in seen, seen.strip()[-200:])
+    check("The files field holds 12 of 12", ok and "12 of 12" in seen, seen.strip()[-200:])
     check("It opens on the first clip: frame 0 of sample.avi, the Windows ship's bytes", f"CRC32 0x{SAMPLE['0']}" in seen)
     im = capture("files-0")
     bad, total = pixels_match(im, SHIPS / "play-frame-0.bmp")
@@ -370,8 +370,8 @@ try:
     check("A click below the last row does nothing", "transport:" not in seen)
 
     ok, seen = ask("gone", FIELD)
-    check("With screen.avi missing: 10 of 11, only that clip refused; the list opens on sample.avi",
-          ok and "10 of 11" in seen and f"CRC32 0x{SAMPLE['0']}" in seen, seen.strip()[-200:])
+    check("With screen.avi missing: 11 of 12, only that clip refused; the list opens on sample.avi",
+          ok and "11 of 12" in seen and f"CRC32 0x{SAMPLE['0']}" in seen, seen.strip()[-200:])
     seen = click(*row(r, 1))
     check("Clicking the missing clip is refused and nothing is chosen",
           'transport: refused "missing.avi": no such clip in the store' in seen and "transport: chose" not in seen and "transport: frame" not in seen)
@@ -380,7 +380,7 @@ try:
 
     ok, seen = ask("late", FIELD)
     check("With the first clip missing the list opens on the first clip the disk holds",
-          ok and "10 of 11" in seen and f"CRC32 0x{SCREEN['0']}" in seen, seen.strip()[-200:])
+          ok and "11 of 12" in seen and f"CRC32 0x{SCREEN['0']}" in seen, seen.strip()[-200:])
     im = capture("files-late")
     check("and its row is the lit one", lit_rows(im, r) == [False, True])
     check("No grant held anywhere in the run", "(held 1" not in witness())

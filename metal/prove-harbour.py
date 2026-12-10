@@ -28,7 +28,7 @@ checks = []
 
 
 def child(name, ship, reading='"123456789"', room="crc-room"):
-    return (f"field: {name}\n\nthere: inside [mother.{room}]\nthat: [harbour.{ship}] reading {reading}\n"
+    return (f"field: {name}\n\nthere: inside [mother.{room}]\nthat: {reading}, through [harbour.{ship}]\n"
             f"result: [checksum]\n").encode()
 
 
@@ -208,7 +208,7 @@ try:
     check("Environment Mother does not hold is refused", ok and "0 of 1" in seen and "Mother holds no environment by that name" in seen)
 
     ok, seen = ask("clip", "native-clip")
-    check("reading [clip] with no clip in the field refused, never run",
+    check("[clip] through a ship with no clip in the field refused, never run",
           ok and "0 of 1" in seen and "its material [clip]" in seen and "mother: ship [" not in seen, seen.strip()[-160:])
 
     ok, seen = ask("display", "mother-bad-definitions")

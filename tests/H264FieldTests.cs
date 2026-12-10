@@ -8,8 +8,8 @@ using System.Windows.Forms;
 using Trio;
 
 // Windows: fields/video-editor-h264.trio in a scratch store. The files field with H.264
-// clips: a list of sample.mp4 and screen.mp4, the pointer choosing one, a playhead over
-// the chosen clip, and [harbour.h264] reading it in the 256 KB [h264-room]. Time is given
+// clips: a list of sample.mp4 and screen.mp4, its rows hand-holds, a playhead over
+// the chosen clip, and that clip through [harbour.h264] in the 256 KB [h264-room]. Time is given
 // explicitly. tests/native/clip/screen-mp4.crc (checked against ffmpeg by H264Tests) is
 // what the preview must hold, and what the metal proof compares against.
 class H264FieldTests
@@ -55,7 +55,7 @@ class H264FieldTests
                 Check((installed??"").EndsWith("generation 1"),"Mother holds [h264-room] (256 KB) and [video-room] (64 KB)",installed??refusal);
 
                 var f=Field();var s=Read(f);
-                Check(f.Count==11,"the H.264 editor field reads as eleven intentions");
+                Check(f.Count==12,"the H.264 editor field reads as twelve intentions");
                 Check(f.All(s.Holds),"all eleven intentions held",string.Join("; ",f.Where(i=>!s.Holds(i)).Select(i=>ResultName.Of(i)+": "+s.Why(i)).ToArray()));
                 var t=s.Transport;
                 Check(s.Chosen==0 && s.RowText(0)=="sample.mp4" && s.RowText(1)=="screen.mp4","the list opens on sample.mp4; rows carry the file names");

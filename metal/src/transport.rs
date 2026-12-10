@@ -1,5 +1,6 @@
-//! Play and Stop: a playhead over a clip and the buttons that move it. The field owns the
-//! layout (whole percentages of a window's body); no editor names live here.
+//! Play and stop with no verbs: a playhead over a clip, and hand-holds for play and stop that
+//! stand inside a window or on the space key. The field owns the layout (whole percentages of
+//! a window's body); no editor names live here.
 use crate::field::{Field, Noun};
 use crate::pixels::Surface;
 
@@ -7,13 +8,22 @@ use crate::pixels::Surface;
 pub enum Action {
     Play,
     Stop,
+    /// `a hand-hold for play and stop`: one hold, the playhead moving or still in turn.
+    PlayAndStop,
+}
+
+impl Action {
+    pub fn label(self) -> &'static str {
+        match self { Action::Play => "Play", Action::Stop => "Stop", Action::PlayAndStop => "Play/Stop" }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// `a hand-hold for play`, `for stop` or `for play and stop`: inside a window, or on the space key
+/// (then `window` is empty). It holds the field's one playhead.
 pub struct Button<'a> {
-    pub label: &'a str,
     pub action: Action,
-    pub target: &'a str,
+    pub key: bool,
     pub window: &'a str,
     pub bounds: [u8; 4],
 }
@@ -21,12 +31,11 @@ pub struct Button<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Playhead<'a> {
     pub clip: &'a str,
-    pub space: bool,
     pub window: &'a str,
     pub bounds: [u8; 4],
 }
 
-/// `a list of [a], [b], the pointer choosing one`: clips by name, one of them chosen.
+/// `a list of [a], [b]`: clips by name. Its rows are hand-holds; the one last held is its result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct List<'a> {
     /// The members as written: `[a], [b]`.
@@ -85,22 +94,18 @@ fn point(s: &str) -> Result<(u8, u8), &'static str> {
     Ok((n(x)?, n(y)?))
 }
 
-pub fn claims_button(that: &str) -> bool { lead(that.trim(), "a button").is_some() }
+pub fn claims_button(that: &str) -> bool { lead(that.trim(), "a hand-hold for ").is_some() }
 pub fn claims_playhead(that: &str) -> bool { lead(that.trim(), "a playhead").is_some() }
 pub fn claims_list(that: &str) -> bool { lead(that.trim(), "a list of [").is_some() }
 
-/// `a list of [a], [b], the pointer choosing one`, inside a window.
+/// `a list of [a], [b]`, inside a window.
 pub fn list<'a>(there: &'a str, that: &'a str) -> Result<List<'a>, &'static str> {
-    const SHAPE: &str = "a list is a list of [clip], [clip], the pointer choosing one";
-    let rest = lead(that.trim(), "a list of ").ok_or(SHAPE)?;
-    const TAIL: &str = ", the pointer choosing one";
-    let cut = rest.len().checked_sub(TAIL.len()).ok_or(SHAPE)?;
-    if !rest.is_char_boundary(cut) || !rest[cut..].eq_ignore_ascii_case(TAIL) { return Err(SHAPE); }
-    let members = &rest[..cut];
+    const SHAPE: &str = "a list is a list of [clip], [clip]";
+    let members = lead(that.trim(), "a list of ").ok_or(SHAPE)?;
     let mut count = 0;
     for m in members.split(", ") {
         let (n, after) = bracket(m).ok_or(SHAPE)?;
-        if !after.is_empty() { return Err(SHAPE); }
+        if !after.is_empty() { return Err("unread words after the list"); }
         count += 1;
         if count > LIST_MAX { return Err("a list holds at most 8 clips"); }
         if members.split(", ").take(count - 1).any(|o| bracket(o).map_or(false, |(o, _)| o.eq_ignore_ascii_case(n))) {
@@ -111,35 +116,29 @@ pub fn list<'a>(there: &'a str, that: &'a str) -> Result<List<'a>, &'static str>
     Ok(List { members, window, bounds })
 }
 
-/// `a button "Play" playing [playhead]` or `a button "Stop" stopping [playhead]`.
+/// `a hand-hold for play`, `for stop` or `for play and stop`; there: a window place or `the space key`.
 pub fn button<'a>(there: &'a str, that: &'a str) -> Result<Button<'a>, &'static str> {
-    const SHAPE: &str = "a button is a button \"label\" playing [playhead] or stopping [playhead]";
-    let rest = lead(that.trim(), "a button \"").ok_or(SHAPE)?;
-    let end = rest.find('"').ok_or(SHAPE)?;
-    let label = &rest[..end];
-    if label.is_empty() || label.len() > 16 || !label.bytes().all(|b| (32..=126).contains(&b)) {
-        return Err("a button label is 1 to 16 printable characters");
-    }
-    let rest = &rest[end + 1..];
-    let (action, rest) = if let Some(r) = lead(rest, " playing ") { (Action::Play, r) }
-        else if let Some(r) = lead(rest, " stopping ") { (Action::Stop, r) }
+    const SHAPE: &str = "a hand-hold is a hand-hold for play, for stop, or for play and stop";
+    let rest = lead(that.trim(), "a hand-hold for ").ok_or(SHAPE)?;
+    let action = if rest.eq_ignore_ascii_case("play") { Action::Play }
+        else if rest.eq_ignore_ascii_case("stop") { Action::Stop }
+        else if rest.eq_ignore_ascii_case("play and stop") { Action::PlayAndStop }
         else { return Err(SHAPE) };
-    let (target, rest) = bracket(rest).ok_or(SHAPE)?;
-    if !rest.is_empty() { return Err("unread words after the button"); }
-    let (window, bounds) = place(there)?;
-    Ok(Button { label, action, target, window, bounds })
+    if there.trim().eq_ignore_ascii_case("the space key") {
+        return Ok(Button { action, key: true, window: "", bounds: [0; 4] });
+    }
+    let (window, bounds) = place(there).map_err(|e| if e.starts_with("a control stands") { "a hand-hold stands inside [a window], from x,y to x,y, or on the space key" } else { e })?;
+    Ok(Button { action, key: false, window, bounds })
 }
 
-/// `a playhead over [clip]`, optionally `, the space key playing and stopping it`.
+/// `a playhead over [clip]`.
 pub fn playhead<'a>(there: &'a str, that: &'a str) -> Result<Playhead<'a>, &'static str> {
     const SHAPE: &str = "a playhead is a playhead over [clip]";
     let rest = lead(that.trim(), "a playhead over ").ok_or(SHAPE)?;
     let (clip, rest) = bracket(rest).ok_or(SHAPE)?;
-    let space = if rest.is_empty() { false }
-        else if rest.eq_ignore_ascii_case(", the space key playing and stopping it") { true }
-        else { return Err("unread words after the playhead") };
+    if !rest.is_empty() { return Err("unread words after the playhead"); }
     let (window, bounds) = place(there)?;
-    Ok(Playhead { clip, space, window, bounds })
+    Ok(Playhead { clip, window, bounds })
 }
 
 /// Duration and frame interval read from an AVI's main header (`avih`) or an MP4's index,
@@ -259,6 +258,7 @@ fn window_of(f: &Field<'_>, name: &str) -> Option<[u8; 4]> {
 pub fn hit(f: &Field<'_>, area: (usize, usize, usize, usize), x: usize, y: usize) -> Option<Action> {
     for it in f.intentions().iter().filter(|i| i.held()) {
         if let Some(Noun::Button(b)) = it.noun {
+            if b.key { continue; }
             let Some(w) = window_of(f, b.window) else { continue };
             let (bx, by, bw, bh) = rect(area, w, b.bounds);
             if x >= bx && x < bx + bw && y >= by && y < by + bh { return Some(b.action); }
@@ -293,8 +293,12 @@ pub fn row_hit(f: &Field<'_>, area: (usize, usize, usize, usize), x: usize, y: u
     if k < l.names().count() && (k + 1) * ROW_H <= lh { Some(k) } else { None }
 }
 
-pub fn has_space_key(f: &Field<'_>) -> bool {
-    f.intentions().iter().any(|i| i.held() && matches!(i.noun, Some(Noun::Playhead(p)) if p.space))
+/// What the space key holds, when a held hand-hold stands on it.
+pub fn space_key(f: &Field<'_>) -> Option<Action> {
+    f.intentions().iter().find_map(|i| match i.noun {
+        Some(Noun::Button(b)) if i.held() && b.key => Some(b.action),
+        _ => None,
+    })
 }
 
 /// A short line of text without a heap.
@@ -332,15 +336,17 @@ pub fn paint(surface: &mut Surface<'_>, f: &Field<'_>, area: (usize, usize, usiz
     for it in f.intentions().iter().filter(|i| i.held()) {
         match it.noun {
             Some(Noun::Button(b)) => {
+                if b.key { continue; }
                 let Some(w) = window_of(f, b.window) else { continue };
                 let (x, y, bw, bh) = rect(area, w, b.bounds);
                 if bw < 4 || bh < 4 { continue; }
                 surface.rect(x, y, bw, bh, edge);
-                let on = (b.action == Action::Play) == st.playing;
+                let on = if b.action == Action::Stop { !st.playing } else { st.playing };
                 surface.rect(x + 1, y + 1, bw - 2, bh - 2, if on { lit } else { face });
-                let tw = b.label.len() * 8;
+                let label = b.action.label();
+                let tw = label.len() * 8;
                 if bh >= 18 && bw > 8 {
-                    surface.text(x + bw.saturating_sub(tw) / 2, y + (bh - 16) / 2, b.label, ink, bw - 4, font);
+                    surface.text(x + bw.saturating_sub(tw) / 2, y + (bh - 16) / 2, label, ink, bw - 4, font);
                 }
             }
             Some(Noun::List(l)) => {
@@ -382,32 +388,32 @@ mod tests {
     use super::*;
     #[test]
     fn controls_read_whole_and_refuse_unread_words() {
-        let b = button("inside [timeline-window], from 2,10 to 14,90", "a button \"Play\" playing [playhead]").unwrap();
-        assert_eq!((b.label, b.action, b.target, b.window, b.bounds), ("Play", Action::Play, "playhead", "timeline-window", [2, 10, 14, 90]));
-        assert_eq!(button("inside [t], from 0,0 to 10,10", "a button \"Stop\" stopping [p]").unwrap().action, Action::Stop);
-        assert!(button("inside [t], from 0,0 to 10,10", "a button \"Stop\" stopping [p] now").is_err());
-        assert!(button("inside [t], from 0,0 to 10,10", "a button \"\" playing [p]").is_err());
-        assert!(button("inside [t], from 0,0 to 10,10", "a button \"Go\" rewinding [p]").is_err());
-        assert!(button("the canvas, from 0,0 to 10,10", "a button \"Go\" playing [p]").is_err());
-        assert!(button("inside [t], from 10,0 to 10,10", "a button \"Go\" playing [p]").is_err());
-        assert!(button("inside [t], from 0,0 to 101,10", "a button \"Go\" playing [p]").is_err());
-        let p = playhead("inside [t], from 30,10 to 98,90", "a playhead over [clip], the space key playing and stopping it").unwrap();
-        assert!(p.space && p.clip == "clip");
-        assert!(!playhead("inside [t], from 30,10 to 98,90", "a playhead over [clip]").unwrap().space);
-        assert!(playhead("inside [t], from 30,10 to 98,90", "a playhead over [clip], the enter key playing it").is_err());
+        let b = button("inside [timeline-window], from 2,10 to 14,90", "a hand-hold for play").unwrap();
+        assert_eq!((b.action, b.key, b.window, b.bounds), (Action::Play, false, "timeline-window", [2, 10, 14, 90]));
+        assert_eq!(button("inside [t], from 0,0 to 10,10", "a hand-hold for stop").unwrap().action, Action::Stop);
+        let k = button("the space key", "a hand-hold for play and stop").unwrap();
+        assert_eq!((k.action, k.key), (Action::PlayAndStop, true));
+        assert!(button("inside [t], from 0,0 to 10,10", "a hand-hold for stop now").is_err());
+        assert!(button("inside [t], from 0,0 to 10,10", "a hand-hold for rewind").is_err());
+        assert!(button("inside [t], from 0,0 to 10,10", "a button \"Stop\" stopping [p]").is_err());
+        assert!(button("the canvas, from 0,0 to 10,10", "a hand-hold for play").is_err());
+        assert!(button("inside [t], from 10,0 to 10,10", "a hand-hold for play").is_err());
+        assert!(button("inside [t], from 0,0 to 101,10", "a hand-hold for play").is_err());
+        let p = playhead("inside [t], from 30,10 to 98,90", "a playhead over [clip]").unwrap();
+        assert_eq!(p.clip, "clip");
+        assert!(playhead("inside [t], from 30,10 to 98,90", "a playhead over [clip], the space key playing and stopping it").is_err());
     }
     #[test]
     fn list_reads_its_members_and_refuses_unread_words() {
-        let l = list("inside [files-window], from 2,4 to 98,98", "a list of [first], [second], the pointer choosing one").unwrap();
+        let l = list("inside [files-window], from 2,4 to 98,98", "a list of [first], [second]").unwrap();
         assert_eq!(l.names().collect::<Vec<_>>(), ["first", "second"]);
         assert_eq!((l.window, l.bounds), ("files-window", [2, 4, 98, 98]));
-        assert_eq!(list("inside [w], from 0,0 to 9,9", "a list of [a], the pointer choosing one").unwrap().names().count(), 1);
-        assert!(list("inside [w], from 0,0 to 9,9", "a list of [a], [b]").is_err());
-        assert!(list("inside [w], from 0,0 to 9,9", "a list of [a] [b], the pointer choosing one").is_err());
-        assert!(list("inside [w], from 0,0 to 9,9", "a list of [a], [b], the pointer choosing one, twice").is_err());
-        assert_eq!(list("inside [w], from 0,0 to 9,9", "a list of [a], [A], the pointer choosing one").err(), Some("a list names each clip once"));
-        assert_eq!(list("inside [w], from 0,0 to 9,9", "a list of [a], [b], [c], [d], [e], [f], [g], [h], [i], the pointer choosing one").err(), Some("a list holds at most 8 clips"));
-        assert!(list("the canvas, from 0,0 to 9,9", "a list of [a], the pointer choosing one").is_err());
+        assert_eq!(list("inside [w], from 0,0 to 9,9", "a list of [a]").unwrap().names().count(), 1);
+        assert!(list("inside [w], from 0,0 to 9,9", "a list of [a], [b], the pointer choosing one").is_err());
+        assert!(list("inside [w], from 0,0 to 9,9", "a list of [a] [b]").is_err());
+        assert_eq!(list("inside [w], from 0,0 to 9,9", "a list of [a], [A]").err(), Some("a list names each clip once"));
+        assert_eq!(list("inside [w], from 0,0 to 9,9", "a list of [a], [b], [c], [d], [e], [f], [g], [h], [i]").err(), Some("a list holds at most 8 clips"));
+        assert!(list("the canvas, from 0,0 to 9,9", "a list of [a]").is_err());
     }
     #[test]
     fn clip_timing_reads_the_sample_header() {

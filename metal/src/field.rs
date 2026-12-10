@@ -150,11 +150,11 @@ pub enum Noun<'a> {
     Environment { bytes: u64 },
     Ship(crate::harbour::Ship<'a>),
     Window(crate::window::Window<'a>),
-    /// `a button "Play" playing [playhead]` inside a window.
+    /// `a hand-hold for play`, `for stop` or `for play and stop`: inside a window, or the space key.
     Button(crate::transport::Button<'a>),
     /// `a playhead over [clip]` inside a window.
     Playhead(crate::transport::Playhead<'a>),
-    /// `a list of [a], [b], the pointer choosing one` inside a window.
+    /// `a list of [a], [b]` inside a window.
     List(crate::transport::List<'a>),
     Binding(crate::bindings::Binding<'a>),
     Face { seconds: bool },
@@ -190,7 +190,7 @@ impl<'a> Noun<'a> {
             Noun::Environment { .. } => "environment",
             Noun::Ship(_) => "ship",
             Noun::Window(_) => "window",
-            Noun::Button(_) => "button",
+            Noun::Button(_) => "hand-hold",
             Noun::Playhead(_) => "playhead",
             Noun::List(_) => "list",
             Noun::Binding(_) => "bound value or text",
@@ -745,8 +745,8 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
                 it.place = place_for(noun, it.there).unwrap_or(Place::Canvas);
                 if !m.canvas { it.why = Some(Why::NotOffered(noun, "a pixel canvas")); }
                 else if !m.clock && !matches!(noun, Noun::List(_)) { it.why = Some(Why::NotOffered(noun, "a clock")); }
+                else if matches!(noun, Noun::Button(b) if b.key) { if !m.keys { it.why = Some(Why::NotOffered(noun, "keys")); } }
                 else if matches!(noun, Noun::Button(_) | Noun::List(_)) && !m.pointer { it.why = Some(Why::NotOffered(noun, "a pointer")); }
-                else if matches!(noun, Noun::Playhead(p) if p.space) && !m.keys { it.why = Some(Why::NotOffered(noun, "keys")); }
             }
             Err(reason) => it.why = Some(Why::Window(reason)),
         }
@@ -1244,6 +1244,7 @@ fn place_for<'a>(noun: Noun<'a>, there: &'a str) -> Option<Place<'a>> {
         Noun::Door(_) => Some(Place::Border),
         Noun::Choice(c) => Some(Place::Inside(c.inside)),
         Noun::Shown { .. } => bracket_after(there.trim(), "inside [").map(Place::Inside),
+        Noun::Button(b) if b.key => Some(Place::Values),
         Noun::Button(b) => Some(Place::Inside(b.window)),
         Noun::Playhead(p) => Some(Place::Inside(p.window)),
         Noun::List(l) => Some(Place::Inside(l.window)),
@@ -1901,8 +1902,8 @@ fn cascade(f: &mut Field<'_>) {
             }
         }
     }
-    // Material named beyond the place: a shown frame's ship, a button's playhead, a
-    // playhead's clip, a ship's playhead. Settled after the cascade, until nothing changes.
+    // Material named beyond the place: a shown frame's ship, a playhead's clip, a ship's
+    // playhead; a hand-hold needs the field's playhead. Settled after the cascade, until nothing changes.
     let mut changed = true;
     while changed {
         changed = false;
@@ -1911,7 +1912,12 @@ fn cascade(f: &mut Field<'_>) {
             let Some(noun) = f.all[i].noun else { continue };
             let (x, fits): (&str, fn(Option<Noun<'_>>) -> bool) = match noun {
                 Noun::Shown { ship } => (ship, |n| matches!(n, Some(Noun::Ship(_)))),
-                Noun::Button(b) => (b.target, |n| matches!(n, Some(Noun::Playhead(_)))),
+                Noun::Button(_) => {
+                    // A hand-hold holds the field's one playhead.
+                    let any = f.all[..f.count].iter().any(|o| o.held() && matches!(o.noun, Some(Noun::Playhead(_))));
+                    if !any { f.all[i].why = Some(Why::Window("a hand-hold for play or stop holds the field's playhead, and no playhead is held")); changed = true; }
+                    continue;
+                }
                 Noun::Playhead(p) => (p.clip, |n| matches!(n, Some(Noun::Clip { .. } | Noun::List(_)))),
                 Noun::Choice(c) => {
                     // Each member is one held door.

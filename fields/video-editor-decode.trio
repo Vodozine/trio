@@ -16,8 +16,8 @@ there: the store
 that: a clip "sample.avi"
 result: [clip]
 
-there: inside [mother.video-room]
-that: [harbour.mjpeg] reading [clip] at 0 ms
+there: inside [mother.video-room], at 0 ms
+that: [clip], through [harbour.mjpeg]
 result: [frame]
 
 there: inside [preview-window]

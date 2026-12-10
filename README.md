@@ -148,7 +148,7 @@ both. Mac is waiting for a Mac to test on.
 
 **AI doors.** `fields/mother-desktop.trio` puts Mother's AI behind doors in
 `there: the border`: a model on this computer and OpenRouter, each naming
-its model, and `one of [local], [openrouter], the hand choosing one` (F6 or
+its model, and `one of [local], [openrouter]`, the hand holding one (F6 or
 `/door name`). A door that opens with a key asks the hand for it once and
 keeps it in Trio's store, never in a field, and never over plain http. The
 field holds 4 of 5. The ChatGPT door is refused by name until its sign-in

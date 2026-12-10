@@ -35,14 +35,17 @@ namespace Trio
         }
     }
 
+    // `"text", through [harbour.ship]` or `[clip], through [harbour.ship]`, standing inside
+    // [mother.room]; a clip's time stands in the there: `, at N ms` or `, at [playhead]`.
     sealed class ShipSpec
     {
         public string Environment, Ship, Literal, ReadsName, Playhead;
         public long AtMs;
-        static readonly Regex Place = new Regex(@"\Ainside \[mother\.([a-z0-9-]+)\]\z", RegexOptions.IgnoreCase);
-        static readonly Regex That = new Regex("\\A\\[harbour\\.([a-z0-9-]+)\\] reading (?:\"(?<lit>[ -!#-~]*)\"|\\[(?<ref>[a-z0-9.-]+)\\](?: at (?<ms>[0-9]{1,10}) ms| at \\[(?<head>[a-z0-9_-]+)\\])?)\\z", RegexOptions.IgnoreCase);
+        static readonly Regex Place = new Regex(@"\Ainside \[mother\.(?<room>[a-z0-9-]+)\](?:, at (?<when>.*))?\z", RegexOptions.IgnoreCase);
+        static readonly Regex That = new Regex("\\A(?:\"(?<lit>[ -!#-~]*)\"|\\[(?<ref>[a-z0-9.-]+)\\]), through \\[harbour\\.(?<ship>[a-z0-9-]+)\\]\\z", RegexOptions.IgnoreCase);
+        static readonly Regex When = new Regex(@"\A(?:(?<ms>[0-9]{1,10}) ms|\[(?<head>[a-z0-9_-]+)\])\z", RegexOptions.IgnoreCase);
         public static bool Claims(Intention it)
-        { return !SpeciesBase.Outside(it) && it.That.Trim().StartsWith("[harbour.", StringComparison.OrdinalIgnoreCase); }
+        { return !SpeciesBase.Outside(it) && it.That.IndexOf(", through [harbour.", StringComparison.OrdinalIgnoreCase) >= 0; }
         public static ShipSpec Read(Intention it, out string why)
         {
             why = null;
@@ -50,10 +53,21 @@ namespace Trio
             if (!t.Success) { why = "unread words after the ship"; return null; }
             var p = Place.Match(it.There.Trim());
             if (!p.Success) { why = "a ship stands inside an environment Mother holds: inside [mother.name]"; return null; }
-            var s = new ShipSpec { Environment = p.Groups[1].Value.ToLowerInvariant(), Ship = t.Groups[1].Value.ToLowerInvariant() };
-            if (t.Groups["lit"].Success) s.Literal = t.Groups["lit"].Value; else s.ReadsName = t.Groups["ref"].Value.ToLowerInvariant();
-            if (t.Groups["ms"].Success) s.AtMs = long.Parse(t.Groups["ms"].Value);
-            if (t.Groups["head"].Success) s.Playhead = t.Groups["head"].Value.ToLowerInvariant();
+            var s = new ShipSpec { Environment = p.Groups["room"].Value.ToLowerInvariant(), Ship = t.Groups["ship"].Value.ToLowerInvariant() };
+            if (t.Groups["lit"].Success)
+            {
+                if (p.Groups["when"].Success) { why = "a time stands with a clip, not with words"; return null; }
+                s.Literal = t.Groups["lit"].Value;
+                return s;
+            }
+            s.ReadsName = t.Groups["ref"].Value.ToLowerInvariant();
+            if (p.Groups["when"].Success)
+            {
+                var w = When.Match(p.Groups["when"].Value);
+                if (!w.Success) { why = "a ship's time is , at N ms or , at [playhead]"; return null; }
+                if (w.Groups["ms"].Success) s.AtMs = long.Parse(w.Groups["ms"].Value);
+                else s.Playhead = w.Groups["head"].Value.ToLowerInvariant();
+            }
             return s;
         }
     }
@@ -192,7 +206,7 @@ namespace Trio
     }
 
     // Ships, clips and environments of one field, shared by every species that holds them.
-    // A ship reading "literal" gets those bytes; a ship reading [clip] at N ms gets the
+    // A ship through which "literal" passes gets those bytes; [clip] at N ms gives the
     // request "TRIOREQ1" + u64 N, then the clip's bytes from the store.
     sealed class HarbourDeck
     {

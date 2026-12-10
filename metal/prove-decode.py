@@ -1,6 +1,6 @@
 """Video decode on metal: one ISO, one boot, fields only. No models, no user disk.
 Mother holds [mother.video-room] as a definition; the decode field names a clip on the disk,
-[harbour.mjpeg] reading it at a time, and the frame shown inside the preview window. The ship,
+[clip], through [harbour.mjpeg], at a time, and the frame shown inside the preview window. The ship,
 its Keep line and the clip live on a fresh TRIOSTOR scratch disk; Mother's image holds none of
 them. The frame Mother shows must be byte-identical to the frame the Windows half decoded with
 the same ship, and every unobscured preview pixel must match it.
@@ -39,7 +39,7 @@ responses = {
     "later": decode.replace("at 0 ms", "at 800 ms").encode(),
     "beyond": decode.replace("at 0 ms", "at 1000 ms").encode(),
     "gone": decode.replace('a clip "sample.avi"', 'a clip "missing.avi"').encode(),
-    "stray": decode.replace("reading [clip]", "reading [tape]").encode(),
+    "stray": decode.replace("that: [clip], through", "that: [tape], through").encode(),
 }
 
 

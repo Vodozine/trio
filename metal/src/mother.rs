@@ -1878,6 +1878,10 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             match crate::transport::hit(&f, self.stage_area.get(), x, y) {
                 Some(crate::transport::Action::Play) => { self.play_start(); return; }
                 Some(crate::transport::Action::Stop) => { self.play_stop(); return; }
+                Some(crate::transport::Action::PlayAndStop) => {
+                    if self.play.playing { self.play_stop(); } else { self.play_start(); }
+                    return;
+                }
                 None => {}
             }
             if let Some(k) = row { self.choose(k, file.as_str()); return; }
@@ -3212,10 +3216,14 @@ pub fn run(
                             dirty = true;
                         }
                     }
-                    // Space plays and stops a playhead that names it, while nothing is typed.
+                    // The space key, when a held hand-hold stands on it and nothing is typed.
                     Key::Char(b' ') if state.play_on && state.prompt.is_empty()
-                        && crate::transport::has_space_key(&field::read(state.live_str(), state.machine)) => {
-                        if state.play.playing { state.play_stop(); } else { state.play_start(); }
+                        && crate::transport::space_key(&field::read(state.live_str(), state.machine)).is_some() => {
+                        match crate::transport::space_key(&field::read(state.live_str(), state.machine)) {
+                            Some(crate::transport::Action::Play) => state.play_start(),
+                            Some(crate::transport::Action::Stop) => state.play_stop(),
+                            _ => if state.play.playing { state.play_stop(); } else { state.play_start(); },
+                        }
                         dirty = true;
                     }
                     Key::Char(b) => {

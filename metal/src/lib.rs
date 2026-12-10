@@ -1678,7 +1678,7 @@ mod decode_tests {
         let s = strip(&f, m);
         assert!(s.contains("disk"), "{}", s);
 
-        let stray = DECODE.replace("reading [clip]", "reading [nothing]");
+        let stray = DECODE.replace("that: [clip], through", "that: [nothing], through");
         let f = field::read(&stray, machine(true));
         let s = strip(&f, machine(true));
         assert!(f.held() < 6 && s.contains("[nothing]"), "{}", s);
@@ -1703,11 +1703,16 @@ mod decode_tests {
     #[test]
     fn play_field_reads_buttons_playhead_and_ship_at_playhead() {
         let f = field::read(PLAY, machine(true));
-        assert_eq!(f.held(), 9);
-        assert!(field::read(PLAY, Machine { pointer: false, ..machine(true) }).held() < 9);
-        assert!(why_of(&PLAY.replace("a playhead over [clip]", "a playhead over [tape]"), "play").contains("[playhead] is not held"));
-        assert!(why_of(&PLAY.replace("stopping [playhead]", "stopping [clip]"), "stop").contains("[clip] is not"));
-        assert!(why_of(&PLAY.replace("at [playhead]", "at [cursor]"), "frame").contains("[cursor] is named by no intention"));
+        assert_eq!(f.held(), 10, "{}", strip(&f, machine(true)));
+        assert!(field::read(PLAY, Machine { pointer: false, ..machine(true) }).held() < 10);
+        assert!(why_of(&PLAY, "space").is_empty());
+        assert!(why_of(&PLAY.replace("that: a hand-hold for play and stop", "that: a hand-hold for rewind"), "space").contains("a hand-hold is a hand-hold for play"));
+        let keyless = field::read(PLAY, Machine { keys: false, ..machine(true) });
+        assert!(!keyless.intentions().iter().find(|i| i.name() == "space").unwrap().held());
+        assert!(keyless.intentions().iter().find(|i| i.name() == "play").unwrap().held());
+        assert!(why_of(&PLAY.replace("a playhead over [clip]", "a playhead over [tape]"), "play").contains("no playhead is held"));
+        assert!(why_of(&PLAY.replace("a playhead over [clip]", "a playhead over [tape]"), "space").contains("no playhead is held"));
+        assert!(why_of(&PLAY.replace(", at [playhead]", ", at [cursor]"), "frame").contains("[cursor] is named by no intention"));
         let other = PLAY.replace("a playhead over [clip]", "a playhead over [other]") + "
 there: the store
 that: a clip \"sample.avi\"
@@ -1729,7 +1734,7 @@ result: [second]
     fn files_field_reads_a_list_the_playhead_and_ship_stand_over() {
         let m = machine(true);
         let f = field::read(FILES, m);
-        assert_eq!(f.held(), 11, "{}", strip(&f, m));
+        assert_eq!(f.held(), 12, "{}", strip(&f, m));
         let l = crate::transport::list_of(&f).unwrap();
         assert_eq!(l.names().collect::<Vec<_>>(), ["first", "second"]);
         assert_eq!(crate::transport::member_file(&f, "second"), Some("screen.avi"));
@@ -1740,19 +1745,19 @@ result: [second]
         assert_eq!(crate::transport::row_hit(&f, area, x + 4, y + 23), Some(1));
         assert_eq!(crate::transport::row_hit(&f, area, x + 4, y + 43), None);
         assert_eq!(crate::transport::row_hit(&f, area, 700, 300), None);
-        assert!(field::read(FILES, Machine { pointer: false, ..m }).held() < 11);
+        assert!(field::read(FILES, Machine { pointer: false, ..m }).held() < 12);
 
         assert!(why_of(&FILES.replace("a list of [first], [second]", "a list of [first], [third]"), "chosen").contains("its material [third] is named by no intention"));
         assert!(why_of(&FILES.replace("a list of [first], [second]", "a list of [first], [playhead]"), "chosen").contains("its material [playhead] is not a clip"));
         assert!(why_of(&FILES.replace("a list of [first], [second]", "a list of [first], [first]"), "chosen").contains("a list names each clip once"));
-        assert!(why_of(&FILES.replace("the pointer choosing one", "the pointer choosing two"), "chosen").contains("a list is a list of"));
+        assert!(why_of(&FILES.replace("a list of [first], [second]", "a list of [first], [second], the pointer choosing one"), "chosen").contains("a list is a list of"));
         // What stands over an unheld list falls with it.
         let broken = FILES.replace("a list of [first], [second]", "a list of [first], [third]");
         assert!(why_of(&broken, "playhead").contains("[chosen] is not held"));
         assert!(why_of(&broken, "frame").contains("[chosen]"));
         let two = FILES.to_string() + "
 there: inside [files-window], from 2,50 to 98,98
-that: a list of [second], the pointer choosing one
+that: a list of [second]
 result: [again]
 ";
         assert!(why_of(&two, "chosen").contains("one list per field"));
@@ -1766,7 +1771,7 @@ result: [again]
     fn h264_field_names_its_ship_and_room() {
         let m = machine(true);
         let f = field::read(H264, m);
-        assert_eq!(f.held(), 11, "{}", strip(&f, m));
+        assert_eq!(f.held(), 12, "{}", strip(&f, m));
         assert_eq!(crate::transport::member_file(&f, "first"), Some("sample.mp4"));
         assert_eq!(crate::transport::member_file(&f, "second"), Some("screen.mp4"));
         assert!(why_of(&H264.replace("a clip \"sample.mp4\"", "a clip \"sample.avi\""), "chosen").contains("a list holds clips of one kind"));
@@ -1849,7 +1854,7 @@ mod door_tests {
 
     #[test]
     fn a_choice_holds_only_doors_and_mother_needs_hers() {
-        let s = strip(&with("there: the border\nthat: a door to \"https://example.org/v1\", the model \"m\"\nresult: [a]\n\nthere: inside [mother]\nthat: one of [a], [mother], the hand choosing one\nresult: [ai]\n"), desktop());
+        let s = strip(&with("there: the border\nthat: a door to \"https://example.org/v1\", the model \"m\"\nresult: [a]\n\nthere: inside [mother]\nthat: one of [a], [mother]\nresult: [ai]\n"), desktop());
         assert!(s.contains("choice of doors: [mother] is not a door"), "{}", s);
         let s = strip(&with(""), desktop());
         assert!(s.contains("its door [ai] is named by no intention"), "{}", s);

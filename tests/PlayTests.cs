@@ -7,9 +7,9 @@ using System.Linq;
 using System.Windows.Forms;
 using Trio;
 
-// Windows: fields/video-editor-play.trio in a scratch store. Play and Stop buttons, a playhead
-// over the clip (the space key playing and stopping it) and [harbour.mjpeg] reading the clip
-// at [playhead]. Time is given explicitly, so every step is deterministic. Also writes the
+// Windows: fields/video-editor-play.trio in a scratch store. Hand-holds for play and stop, a
+// playhead over the clip, a hand-hold for play and stop on the space key, and the clip through
+// [harbour.mjpeg] at [playhead]. Time is given explicitly, so every step is deterministic. Also writes the
 // reference frames (play-frame-<ms>.bmp) the metal proof compares against.
 class PlayTests
 {
@@ -64,7 +64,7 @@ class PlayTests
             File.WriteAllBytes(Path.Combine(store,"sample.avi"),clip);
             using(TrioPaths.StandIn(store,Path.Combine(scratch,"fields"))) {
                 var f=Field();var s=Read(f);
-                Check(f.Count==9,"the play field reads as nine intentions");
+                Check(f.Count==10,"the play field reads as ten intentions");
                 Check(Why(f,"play")==null && Why(f,"stop")==null && Why(f,"playhead")==null,"buttons and playhead held before Mother holds the room");
                 Check(Why(f,"frame")=="Mother holds no [video-room]" && Why(f,"shown-frame")!=null,"the ship waits for Mother's room",Why(f,"frame"));
 
@@ -130,29 +130,31 @@ class PlayTests
                     form.Close();
                 }
 
-                var noSpace=Field(x=>x.Replace(", the space key playing and stopping it",""));var nss=Read(noSpace);
-                Check(noSpace.All(nss.Holds),"without the space key the field still holds");
+                var noSpace=Field(x=>x.Replace("\n\nthere: the space key\nthat: a hand-hold for play and stop\nresult: [space]",""));var nss=Read(noSpace);
+                Check(noSpace.All(nss.Holds),"without the space key's hand-hold the field still holds");
                 using(var form=new SpeciesForm(noSpace,nss)) {
                     form.ClientSize=new Size(800,600);form.Show();Application.DoEvents();
                     var panel=form.Controls.OfType<WindowPanel>().Single();panel.Clock.Stop();   // time is given by the test
-                    Check(!panel.Space(1) && !nss.Transport.Playing,"and space does nothing: the field did not name it");
+                    Check(!panel.Space(1) && !nss.Transport.Playing,"and space does nothing: no hand-hold stands on it");
                     form.Close();
                 }
 
                 Check(Why(Field(x=>x.Replace("a playhead over [clip]","a playhead over [tape]")),"playhead")=="its material [tape] is named by no intention","a playhead over a name nothing carries is refused");
                 var stray=Field(x=>x.Replace("a playhead over [clip]","a playhead over [tape]"));
-                Check(Why(stray,"play")=="its material [playhead] is not held","and its buttons fall with it",Why(stray,"play"));
-                Check(Why(stray,"frame")!=null && Why(stray,"shown-frame")!=null,"and the ship reading at it",Why(stray,"frame"));
-                Check(Why(Field(x=>x.Replace("stopping [playhead]","stopping [clip]")),"stop")=="its material [clip] is not a playhead","a button naming a clip is refused");
-                Check(Why(Field(x=>x.Replace("at [playhead]","at [cursor]")),"frame")=="its material [cursor] is named by no intention","a ship at a playhead nothing carries is refused");
+                Check(Why(stray,"play")=="a hand-hold for play or stop holds the field's playhead, and no playhead is held" && Why(stray,"space")=="a hand-hold for play or stop holds the field's playhead, and no playhead is held","and its hand-holds fall with it",Why(stray,"play"));
+                Check(Why(stray,"frame")!=null && Why(stray,"shown-frame")!=null,"and the ship at it",Why(stray,"frame"));
+                Check(Why(Field(x=>x.Replace("that: a hand-hold for play and stop","that: a hand-hold for rewind")),"space")=="a hand-hold is a hand-hold for play, for stop, or for play and stop","a hand-hold for something else is refused");
+                Check(Why(Field(x=>x.Replace(", at [playhead]",", at [cursor]")),"frame")=="its material [cursor] is named by no intention","a ship at a playhead nothing carries is refused");
                 var other=Field(x=>x.Replace("a playhead over [clip]","a playhead over [other]")+"\nthere: the store\nthat: a clip \"sample.avi\"\nresult: [other]\n");
-                Check(Why(other,"frame")=="its playhead runs over another clip","a ship reading one clip at a playhead over another is refused",Why(other,"frame"));
+                Check(Why(other,"frame")=="its playhead runs over another clip","a clip through a ship at a playhead over another clip is refused",Why(other,"frame"));
                 var two=Field(x=>x+"\nthere: inside [timeline-window], from 30,10 to 60,50\nthat: a playhead over [clip]\nresult: [second]\n");
                 Check(Why(two,"playhead")=="one playhead per field" && Why(two,"second")=="one playhead per field","two playheads are refused (one position, one shown frame)");
-                Check(Why(Field(x=>x.Replace("inside [timeline-window], from 2,10 to 14,90","inside [clip], from 2,10 to 14,90")),"play")=="its place [clip] is not a window","a button inside a clip is refused");
-                Check(Why(Field(x=>x.Replace("from 2,10 to 14,90","from 14,10 to 2,90")),"play")=="control corners must have positive width and height","a button with no width is refused");
-                Check(Why(Field(x=>x.Replace("playing [playhead]","playing [playhead] loudly")),"play")=="unread words after the button","unread words after a button are refused");
-                Check(Why(Field(x=>x.Replace("playing and stopping it","playing it")),"playhead")=="unread words after the playhead","unread words after a playhead are refused");
+                Check(Why(Field(x=>x.Replace("inside [timeline-window], from 2,10 to 14,90","inside [clip], from 2,10 to 14,90")),"play")=="its place [clip] is not a window","a hand-hold inside a clip is refused");
+                Check(Why(Field(x=>x.Replace("from 2,10 to 14,90","from 14,10 to 2,90")),"play")=="control corners must have positive width and height","a hand-hold with no width is refused");
+                Check(Why(Field(x=>x.Replace("that: a hand-hold for play\n","that: a hand-hold for play loudly\n")),"play")=="a hand-hold is a hand-hold for play, for stop, or for play and stop","unread words after a hand-hold are refused");
+                var oldButton=Field(x=>x.Replace("that: a hand-hold for play\n","that: a button \"Play\" playing [playhead]\n"));
+                Check(!Read(oldButton).Holds(Named(oldButton,"play")),"the old button with a verb is no longer read");
+                Check(Why(Field(x=>x.Replace("a playhead over [clip]","a playhead over [clip], the space key playing and stopping it")),"playhead")=="unread words after the playhead","unread words after a playhead are refused");
                 Check(Why(Field(x=>x.Replace("a clip \"sample.avi\"","a clip \"missing.avi\"")),"playhead")=="its material [clip] is not held","a playhead over a clip the store lacks is refused");
                 Check(NativeInstance.LiveRegions==0,"no grant is still held after every run",NativeInstance.LiveRegions+" regions");
             }

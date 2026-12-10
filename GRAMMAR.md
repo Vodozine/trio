@@ -752,14 +752,14 @@ child field only refers:
 
 ```trio
 there: inside [mother.crc-room]
-that: [harbour.crc32-le] reading "123456789"
+that: "123456789", through [harbour.crc32-le]
 result: [checksum]
 ```
 
 The ship runs as a version-1 native module (docs/HARBOUR-NATIVE-AGREEMENT.md)
 with the environment's working memory as its scratch grant. Redefining the
 environment changes the grant without touching the child or the substrate;
-too small a grant is refused before entry. `reading [name]` is read and
+too small a grant is refused before entry. `[name], through [harbour.x]` is read and
 confessed as not held yet. `harbour.` joins `mother.` as a reserved prefix.
 
 Windows Mother also holds the numeric/text values first earned on metal
@@ -777,7 +777,9 @@ before entry, back to 4096 it holds again. Proof: `metal/prove-harbour.py`. On m
 a display that shows an environment is refused as an unheld intention before the
 "no displays" rule is reached; Windows names the display rule.
 
-## Field notes: a clip, a ship reading it, a frame shown (9 December 2026)
+## Field notes: a clip, a ship, a frame shown (9 December 2026)
+
+*(Rewritten without verbs on 10 December 2026: see "Field notes: no verbs".)*
 
 Decided with the user: our own Motion JPEG decoder ship now, H.264 later through a
 version-2 ship format; clips come from the store/disk; three separate intentions.
@@ -787,8 +789,8 @@ there: the store
 that: a clip "sample.avi"
 result: [clip]
 
-there: inside [mother.video-room]
-that: [harbour.mjpeg] reading [clip] at 0 ms
+there: inside [mother.video-room], at 0 ms
+that: [clip], through [harbour.mjpeg]
 result: [frame]
 
 there: inside [preview-window]
@@ -797,8 +799,9 @@ result: [shown-frame]
 ```
 
 - `a clip "<file>"` stands in the store; the file name is `[a-z0-9][a-z0-9._-]{0,30}`.
-  A clip the store does not hold refuses that clip and the ship reading it.
-- `reading [name] at N ms` names a clip in the same field (exactly one, held). The
+  A clip the store does not hold refuses that clip and the ship it passes through.
+- `[name], through [harbour.x]` names a clip in the same field (exactly one, held); its
+  time stands in the there, `inside [mother.room], at N ms`. The
   ship receives `TRIOREQ1`, the time as a little-endian u64, then the clip bytes, and
   answers with one canonical bottom-up 24-bit BMP (at most 320x240).
 - A bare `[name]` placed `inside [window]` shows the frame that ship produced. One
@@ -813,52 +816,61 @@ into Mother. Proof: `tools/test-decode.ps1` (Windows) and `metal/prove-decode.py
 
 ## Field notes: Play and Stop (9 December 2026)
 
-Decided with the user: Play/Stop over the one clip before file selection; the time is
-`at [playhead]` in the ship's that; buttons that the pointer presses, and the space key.
+*(Rewritten without verbs on 10 December 2026: see "Field notes: no verbs".)*
+
+Decided with the user: play and stop over the one clip before file selection; the time is
+`at [playhead]` in the ship's there; hand-holds the pointer presses, and the space key.
 
 ```trio
 there: inside [timeline-window], from 2,10 to 14,90
-that: a button "Play" playing [playhead]
+that: a hand-hold for play
 result: [play]
 
 there: inside [timeline-window], from 16,10 to 28,90
-that: a button "Stop" stopping [playhead]
+that: a hand-hold for stop
 result: [stop]
 
 there: inside [timeline-window], from 30,10 to 98,90
-that: a playhead over [clip], the space key playing and stopping it
+that: a playhead over [clip]
 result: [playhead]
 
-there: inside [mother.video-room]
-that: [harbour.mjpeg] reading [clip] at [playhead]
+there: the space key
+that: a hand-hold for play and stop
+result: [space]
+
+there: inside [mother.video-room], at [playhead]
+that: [clip], through [harbour.mjpeg]
 result: [frame]
 ```
 
 - **Controls stand inside a window**, `from x,y to x,y` in whole percentages of the
   window's body (below its title bar). The there carries the dimensions; the that names
   the thing. A control inside anything but a window is refused (`its place [x] is not a window`).
-- **A button names what it moves**: `playing [x]` or `stopping [x]`, and [x] must be one
-  held playhead. A label is 1 to 16 printable characters.
+- **A hand-hold is for play, for stop, or for play and stop.** It holds the field's one
+  playhead; with no held playhead it is refused. Its label is drawn from what it is for.
 - **A playhead names its clip.** Its length and frame interval come from the clip's own
   AVI header; a clip with no timing is refused. One playhead per field (one position,
   one shown frame).
-- **The space key works only when the playhead names it** (`, the space key playing and
-  stopping it`). On metal, space types into the ask line while anything is typed there.
-- **`at [playhead]`**: the ship reads the clip where the playhead stands, rounded down
+- **The space key is a place**: a hand-hold standing `there: the space key` is the only
+  way space holds play or stop. It needs keys. On metal, space types into the ask line
+  while anything is typed there.
+- **`, at [playhead]`** in the ship's there: the clip passes through the ship where the playhead stands, rounded down
   to the start of its frame. A ship at a playhead over another clip is refused.
 - **Behaviour.** Play from where it stands (from 0 at the end); Stop holds the position;
   playing stops by itself on the last frame. Frames are skipped when the clock moves past
   them; each shown frame is one full ship run with its grants released.
 - **Unheld references fall together**: a playhead over a name nothing carries takes its
-  buttons, the ship reading at it and the shown frame with it.
+  hand-holds, the ship at it and the shown frame with it.
 
-Example: `fields/video-editor-play.trio`. Proof: `tools/test-decode.ps1` (PlayTests, 40
+Example: `fields/video-editor-play.trio`. Proof: `tools/test-decode.ps1` (PlayTests, 41
 checks, deterministic time plus one wall-clock run) and `metal/prove-play.py` (27 checks:
 real pointer clicks and space key in QEMU; every frame Mother witnessed while playing is
 byte-identical to the Windows frame for the same time). The sample clip is a one-second
 test pattern, so successive frames differ only in small details.
 
-## Field notes: choosing a file (9 December 2026)
+## Field notes: a list of files (9 December 2026)
+
+*(Rewritten without verbs on 10 December 2026: see "Field notes: no verbs".)*
 
 Decided with the user: the list's clips are named in the field; a click shows the chosen
 clip's first frame, stopped; the list opens on its first clip.
@@ -873,28 +885,28 @@ that: a clip "screen.avi"
 result: [second]
 
 there: inside [files-window], from 2,4 to 98,98
-that: a list of [first], [second], the pointer choosing one
+that: a list of [first], [second]
 result: [chosen]
 
 there: inside [timeline-window], from 30,10 to 98,90
-that: a playhead over [chosen], the space key playing and stopping it
+that: a playhead over [chosen]
 result: [playhead]
 
-there: inside [mother.video-room]
-that: [harbour.mjpeg] reading [chosen] at [playhead]
+there: inside [mother.video-room], at [playhead]
+that: [chosen], through [harbour.mjpeg]
 result: [frame]
 ```
 
-- **A list is a control**: it stands inside a window, `from x,y to x,y`, like a button. It
+- **A list is a control**: it stands inside a window, `from x,y to x,y`, like a hand-hold. It
   names one to eight clips, each once, each one clip intention of the same field. One list
   per field (one chosen clip).
-- **The list's result stands for the clip chosen in it.** A playhead runs `over [chosen]`
-  and a ship reads `[chosen]`; both follow the choice. Nothing else in the play grammar
+- **The list's result stands for the clip last held in it.** Its rows are hand-holds. A
+  playhead stands `over [chosen]` and `[chosen]` passes through a ship; both follow the row held. Nothing else in the play grammar
   changes.
 - **Rows.** One row per clip, 20 pixels high, in the order written, showing the file name.
   The chosen row is lit. Rows that do not fit the rectangle are not drawn and cannot be
   pressed (no scrolling yet).
-- **Choosing.** A press on a row stops the playhead, stands it at 0 of that clip, reads the
+- **A row held.** A press on a row stops the playhead, stands it at 0 of that clip, reads the
   clip's own length and shows its first frame. Play or space then plays it.
 - **A clip the store lacks refuses only itself.** Its row stays, in the refusal colour;
   pressing it is refused and what was chosen stays. The list opens on its first clip the
@@ -914,7 +926,7 @@ screen.avi`, is the user's 15.3 s screen recording at 320x180, 10 frames a secon
 
 Decided with the user: key frames first, MP4 clips, and the ship is named in the field.
 No new words: `fields/video-editor-h264.trio` is the files field with `.mp4` clips and
-`[harbour.h264] reading [chosen] at [playhead]` inside `[mother.h264-room]`
+`[chosen], through [harbour.h264]` standing `inside [mother.h264-room], at [playhead]`
 (`fields/h264-room.trio`: 262144 bytes of working memory; the H.264 ship in the 64 KB
 MJPEG room is refused before entry, "insufficient scratch grant"). One new refusal:
 **a list holds clips of one kind** (one file ending), because one ship reads every member.
@@ -943,13 +955,13 @@ metal and the desktop hold the same words):
     result:  [openrouter]
 
     there:   inside [mother]
-    that:    one of [local], [openrouter], the hand choosing one
+    that:    one of [local], [openrouter]
     result:  [ai]
 
 Mother's clause gains **and the AI through [ai]**: a door, or a choice of doors. The address
 speaks the OpenAI chat protocol and ends in `/v1`; Mother posts to `<address>/chat/completions`
 with the model named, and the key as a Bearer token. F6 or `/door <name>` is the hand
-choosing; the choice is kept (`door.cfg`). A keyed door with no kept key makes Mother wait
+holding one door; the choice is kept (`door.cfg`). A keyed door with no kept key makes Mother wait
 for the hand: the key is typed as stars and kept as `key-<name>`; the witness says only
 that it was kept and its length.
 
@@ -965,3 +977,34 @@ Proofs: metal host tests 64/64 (7 for doors), `MOTHER_M1_QEMU` 14/14, and
 `desktop/doors.py` 17/17 on Windows and Linux: a local mock door asked with the model and
 no key, F6 to OpenRouter, the key typed once and kept, OpenRouter answering the fake key
 with HTTP 401 over TLS, and a second run asking through the remembered door and kept key.
+
+## Field notes: no verbs (10 December 2026)
+
+Trio is a language with no verbs. The play, list, ship and door words had grown verbs of
+doing (playing, stopping, choosing, reading); they are rewritten as nouns and places, in
+both readers (`metal/src/transport.rs`, `harbour.rs`, `door.rs`; `substrate/Transport.cs`,
+`Harbour.cs`, `Window.cs`), every field, every test and these notes. Behaviour is the same.
+
+| Was | Now |
+|---|---|
+| `a button "Play" playing [playhead]` | `a hand-hold for play` |
+| `a button "Stop" stopping [playhead]` | `a hand-hold for stop` |
+| `a playhead over [clip], the space key playing and stopping it` | `a playhead over [clip]`, and `there: the space key` / `that: a hand-hold for play and stop` |
+| `a list of [a], [b], the pointer choosing one` | `a list of [a], [b]` |
+| `one of [a], [b], the hand choosing one` | `one of [a], [b]` |
+| `there: inside [mother.room]` / `that: [harbour.x] reading [clip] at [playhead]` | `there: inside [mother.room], at [playhead]` / `that: [clip], through [harbour.x]` |
+| `that: [harbour.x] reading "text"` | `that: "text", through [harbour.x]` |
+
+- **The there carries time.** A ship's time is `, at N ms` or `, at [playhead]` after its
+  room; words passing through a ship take no time ("a time stands with a clip, not with
+  words").
+- **A hand-hold holds the field's one playhead**; with none held it is refused ("a
+  hand-hold for play or stop holds the field's playhead, and no playhead is held").
+- **The space key is a place.** Only a hand-hold standing on it makes space hold play or
+  stop; it needs keys. Without one, space does nothing.
+- `through` was already lived for doors (`the AI through [ai]`); `hand-hold` was already
+  lived in the tape field ("hand-holds for play and stop").
+- The old verb forms are no longer read.
+
+Proof: metal host tests 64/64; desktop `editor.py` 9/9, `doors.py` 17/17, `hand.py` 10/10;
+Windows DecodeTests 21, PlayTests 41, FilesTests 36, H264FieldTests 18, Harbour 16.

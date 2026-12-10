@@ -17,19 +17,23 @@ that: a clip "sample.avi"
 result: [clip]
 
 there: inside [timeline-window], from 2,10 to 14,90
-that: a button "Play" playing [playhead]
+that: a hand-hold for play
 result: [play]
 
 there: inside [timeline-window], from 16,10 to 28,90
-that: a button "Stop" stopping [playhead]
+that: a hand-hold for stop
 result: [stop]
 
 there: inside [timeline-window], from 30,10 to 98,90
-that: a playhead over [clip], the space key playing and stopping it
+that: a playhead over [clip]
 result: [playhead]
 
-there: inside [mother.video-room]
-that: [harbour.mjpeg] reading [clip] at [playhead]
+there: the space key
+that: a hand-hold for play and stop
+result: [space]
+
+there: inside [mother.video-room], at [playhead]
+that: [clip], through [harbour.mjpeg]
 result: [frame]
 
 there: inside [preview-window]

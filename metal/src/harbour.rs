@@ -2,8 +2,9 @@
 //! Pure `no_std` Rust: zero `unsafe`, zero heap, zero hardware. Same clauses and refusal
 //! words as substrate/Harbour.cs on Windows:
 //!   there: the harbour              that: an environment with N bytes of working memory
-//!   there: inside [mother.room]     that: [harbour.ship] reading "literal"
-//!                                          or [harbour.ship] reading [clip] at N ms
+//!   there: inside [mother.room]     that: "literal", through [harbour.ship]
+//!   there: inside [mother.room], at N ms   (or , at [playhead])
+//!                                    that: [clip], through [harbour.ship]
 //!   there: the store                 that: a clip "sample.avi"
 //!   there: inside [a window]         that: [frame]        (a ship's result, shown)
 //! The reader holds the shape; whether the ship actually ran is applied afterwards by
@@ -37,8 +38,14 @@ pub fn claims_environment(that: &str) -> bool {
     starts_ci(that.trim(), "an environment")
 }
 
+const THROUGH: &str = ", through [harbour.";
+
+fn find_ci(s: &str, p: &str) -> Option<usize> {
+    (0..=s.len().checked_sub(p.len())?).find(|&i| s.as_bytes()[i..i + p.len()].eq_ignore_ascii_case(p.as_bytes()))
+}
+
 pub fn claims_ship(that: &str) -> bool {
-    starts_ci(that.trim(), "[harbour.")
+    find_ci(that.trim(), THROUGH).is_some()
 }
 
 /// `an environment with N bytes of working memory`, standing in the harbour.
@@ -63,53 +70,63 @@ pub fn environment(there: &str, that: &str) -> Result<u64, &'static str> {
     Ok(n)
 }
 
-/// `[harbour.ship] reading "text"` or `reading [name]`, standing inside [mother.room].
+/// `"text", through [harbour.ship]` or `[name], through [harbour.ship]`, standing
+/// `inside [mother.room]`; a named clip's time stands in the there: `, at N ms` or `, at [playhead]`.
 pub fn ship<'a>(there: &'a str, that: &'a str) -> Result<Ship<'a>, &'static str> {
+    const UNREAD: &str = "unread words after the ship";
     let t = that.trim();
-    let rest = &t["[harbour.".len()..];
-    let end = rest.find(']').ok_or("unread words after the ship")?;
-    let name = &rest[..end];
-    let after = rest[end + 1..].strip_prefix(" reading ").ok_or("unread words after the ship")?;
+    let cut = find_ci(t, THROUGH).ok_or(UNREAD)?;
+    let (material, rest) = (&t[..cut], &t[cut + THROUGH.len()..]);
+    let name = rest.strip_suffix(']').ok_or(UNREAD)?;
     if !plain_name(name) {
-        return Err("unread words after the ship");
+        return Err(UNREAD);
     }
-    let input = if let Some(q) = after.strip_prefix('"') {
-        let lit = q.strip_suffix('"').ok_or("unread words after the ship")?;
-        if lit.contains('"') || !lit.bytes().all(|b| (32..=126).contains(&b)) {
-            return Err("unread words after the ship");
-        }
-        Input::Literal(lit)
-    } else if let Some(r) = after.strip_prefix('[') {
-        let close = r.find(']').ok_or("unread words after the ship")?;
-        let (name, rest) = (&r[..close], &r[close + 1..]);
-        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') {
-            return Err("unread words after the ship");
-        }
-        let mut playhead = None;
-        let at_ms = if rest.is_empty() {
-            0
-        } else if let Some(p) = rest.strip_prefix(" at [").and_then(|p| p.strip_suffix(']')) {
-            if p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-                return Err("unread words after the ship");
-            }
-            playhead = Some(p);
-            0
-        } else {
-            let ms = rest.strip_prefix(" at ").and_then(|m| m.strip_suffix(" ms")).ok_or("unread words after the ship")?;
-            if ms.is_empty() || ms.len() > 10 || !ms.bytes().all(|b| b.is_ascii_digit()) {
-                return Err("unread words after the ship");
-            }
-            ms.parse().map_err(|_| "unread words after the ship")?
-        };
-        Input::Named { name, at_ms, playhead }
-    } else {
-        return Err("unread words after the ship");
-    };
     let p = there.trim();
-    let room = if starts_ci(p, "inside [mother.") && p.ends_with(']') { &p["inside [mother.".len()..p.len() - 1] } else { "" };
+    let (room_place, when) = match find_ci(p, ", at ") {
+        Some(i) => (&p[..i], Some(&p[i + 2..])),
+        None => (p, None),
+    };
+    let room = if starts_ci(room_place, "inside [mother.") && room_place.ends_with(']') { &room_place["inside [mother.".len()..room_place.len() - 1] } else { "" };
     if !plain_name(room) {
         return Err("a ship stands inside an environment Mother holds: inside [mother.name]");
     }
+    let input = if let Some(q) = material.strip_prefix('"') {
+        let lit = q.strip_suffix('"').ok_or(UNREAD)?;
+        if lit.contains('"') || !lit.bytes().all(|b| (32..=126).contains(&b)) {
+            return Err(UNREAD);
+        }
+        if when.is_some() {
+            return Err("a time stands with a clip, not with words");
+        }
+        Input::Literal(lit)
+    } else {
+        let name = material.strip_prefix('[').and_then(|r| r.strip_suffix(']')).ok_or(UNREAD)?;
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') {
+            return Err(UNREAD);
+        }
+        const TIME: &str = "a ship's time is , at N ms or , at [playhead]";
+        let mut playhead = None;
+        let at_ms = match when {
+            None => 0,
+            Some(w) => {
+                let w = &w["at ".len()..];
+                if let Some(h) = w.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+                    if h.is_empty() || !h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+                        return Err(TIME);
+                    }
+                    playhead = Some(h);
+                    0
+                } else {
+                    let ms = w.strip_suffix(" ms").ok_or(TIME)?;
+                    if ms.is_empty() || ms.len() > 10 || !ms.bytes().all(|b| b.is_ascii_digit()) {
+                        return Err(TIME);
+                    }
+                    ms.parse().map_err(|_| TIME)?
+                }
+            }
+        };
+        Input::Named { name, at_ms, playhead }
+    };
     Ok(Ship { environment: room, ship: name, input })
 }
 
@@ -193,21 +210,24 @@ mod tests {
         assert_eq!(environment("the store", "an environment with 4096 bytes of working memory"), Err("an environment stands in the harbour"));
         assert_eq!(environment("the harbour", "an environment with 0 bytes of working memory"), Err("working memory must be at least one byte"));
         assert_eq!(environment("the harbour", "an environment with lots of working memory"), Err("unread words in the environment"));
-        let s = ship("inside [mother.crc-room]", "[harbour.crc32-le] reading \"123456789\"").unwrap();
+        let s = ship("inside [mother.crc-room]", "\"123456789\", through [harbour.crc32-le]").unwrap();
         assert_eq!((s.environment, s.ship, s.input), ("crc-room", "crc32-le", Input::Literal("123456789")));
-        assert_eq!(ship("inside [mother.crc-room]", "[harbour.crc32-le] reading [clip]").unwrap().input, Input::Named { name: "clip", at_ms: 0, playhead: None });
-        assert_eq!(ship("inside [mother.v]", "[harbour.mjpeg] reading [clip] at 800 ms").unwrap().input, Input::Named { name: "clip", at_ms: 800, playhead: None });
-        assert_eq!(ship("inside [mother.v]", "[harbour.mjpeg] reading [clip] at [playhead]").unwrap().input, Input::Named { name: "clip", at_ms: 0, playhead: Some("playhead") });
-        assert_eq!(ship("inside [mother.v]", "[harbour.mjpeg] reading [clip] at soon").err(), Some("unread words after the ship"));
-        assert_eq!(ship("inside [mother.v]", "[harbour.mjpeg] reading [clip] at 800 ms please").err(), Some("unread words after the ship"));
+        assert_eq!(ship("inside [mother.crc-room]", "[clip], through [harbour.crc32-le]").unwrap().input, Input::Named { name: "clip", at_ms: 0, playhead: None });
+        assert_eq!(ship("inside [mother.v], at 800 ms", "[clip], through [harbour.mjpeg]").unwrap().input, Input::Named { name: "clip", at_ms: 800, playhead: None });
+        assert_eq!(ship("inside [mother.v], at [playhead]", "[clip], through [harbour.mjpeg]").unwrap().input, Input::Named { name: "clip", at_ms: 0, playhead: Some("playhead") });
+        assert_eq!(ship("inside [mother.v], at soon", "[clip], through [harbour.mjpeg]").err(), Some("a ship's time is , at N ms or , at [playhead]"));
+        assert_eq!(ship("inside [mother.v], at 800 ms please", "[clip], through [harbour.mjpeg]").err(), Some("a ship's time is , at N ms or , at [playhead]"));
+        assert_eq!(ship("inside [mother.v], at 800 ms", "\"1\", through [harbour.mjpeg]").err(), Some("a time stands with a clip, not with words"));
         assert_eq!(clip("the store", "a clip \"sample.avi\""), Ok("sample.avi"));
         assert_eq!(clip("the canvas", "a clip \"sample.avi\""), Err("a clip stands in the store"));
         assert_eq!(clip("the store", "a clip \"../x\"").is_err(), true);
         assert_eq!(clip("the store", "a clip \"sample.avi\" twice").is_err(), true);
         assert_eq!(shown("inside [preview-window]", "[frame]"), Some(("frame", "preview-window")));
         assert_eq!(shown("inside [preview-window]", "[frame], in white"), None);
-        assert_eq!(ship("inside [crc-room]", "[harbour.crc32-le] reading \"1\"").err(), Some("a ship stands inside an environment Mother holds: inside [mother.name]"));
-        assert_eq!(ship("inside [mother.r]", "[harbour.crc32-le] reading \"1\" twice").err(), Some("unread words after the ship"));
+        assert!(!claims_ship("[harbour.mjpeg] reading [clip]"));
+        assert!(claims_ship("[clip], through [harbour.mjpeg]"));
+        assert_eq!(ship("inside [crc-room]", "\"1\", through [harbour.crc32-le]").err(), Some("a ship stands inside an environment Mother holds: inside [mother.name]"));
+        assert_eq!(ship("inside [mother.r]", "\"1\", through [harbour.crc32-le] twice").err(), Some("unread words after the ship"));
         assert_eq!(kept("crc32-le abc\ncrc32-be def\n", "crc32-be"), Some("def"));
         assert_eq!(kept("crc32-le abc\n", "crc32-liar"), None);
     }

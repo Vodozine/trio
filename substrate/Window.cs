@@ -56,8 +56,9 @@ namespace Trio
                 slot.Error=slot.FromShip ? NotSailed : "frame has not crossed the border";
             }
         }
-        // Buttons and the playhead stand inside a held window; a button names one playhead, a
-        // playhead one clip, and a ship reading `at [playhead]` reads that playhead's clip.
+        // Hand-holds and the playhead stand inside a held window (or a hand-hold on the space key);
+        // a hand-hold holds the field's playhead, a playhead one clip, and a ship at [playhead]
+        // takes that playhead's clip.
         void ReadControls() {
             var heads=new List<Intention>();
             var lists=new List<Intention>();
@@ -68,7 +69,7 @@ namespace Trio
                 else if(PlayheadSpec.Claims(it)) {var p=PlayheadSpec.Read(it,out why);if(p!=null) {heads.Add(it);head=p;headIt=it;place=p.Place;}}
                 else if(ListSpec.Claims(it)) {var l=ListSpec.Read(it,out why);if(l!=null) {lists.Add(it);list=l;listIt=it;place=l.Place;}}
                 else continue;
-                if(why==null) why=WindowRef(place.Window);
+                if(why==null && place!=null) why=WindowRef(place.Window);
                 controls[it]=why;
             }
             // One list per field; each member is one clip intention. A clip the store lacks stays a row.
@@ -90,9 +91,7 @@ namespace Trio
                 if(controls[headIt]==null && IsList(head.Clip) && !ListHeld) controls[headIt]="its material ["+head.Clip+"] is not held";
             }
             foreach(var kv in buttons) if(controls[kv.Key]==null) {
-                string why=Material(kv.Value.Target,"a playhead",n=>headIt!=null && ResultName.Of(headIt)==n);
-                if(why==null && controls[headIt]!=null) why="its material ["+kv.Value.Target+"] is not held";
-                controls[kv.Key]=why;
+                controls[kv.Key]=headIt!=null && controls[headIt]==null ? null : NoPlayhead;
             }
             foreach(var s in deck.Slots) {
                 if(s.Spec==null || s.Spec.Playhead==null) continue;
@@ -102,6 +101,7 @@ namespace Trio
                 if(why!=null) deck.Refuse(s,why); else headShip=s;
             }
         }
+        const string NoPlayhead="a hand-hold for play or stop holds the field's playhead, and no playhead is held";
         bool ListHeld { get { return listIt!=null && controls[listIt]==null; } }
         string ListName { get { return listIt==null ? null : ResultName.Of(listIt); } }
         bool IsList(string name) { return lists_named(name); }
@@ -159,7 +159,7 @@ namespace Trio
             if(clip==null) controls[headIt]="its material ["+head.Clip+"] is not held";
             else if(!Transport.Timing(clip,out d,out us)) controls[headIt]="its clip carries no frame timing";
             else {Transport.DurationMs=d;Transport.FrameUs=us;}
-            foreach(var kv in buttons) if(controls[kv.Key]==null && controls[headIt]!=null) controls[kv.Key]="its material ["+kv.Value.Target+"] is not held";
+            foreach(var kv in buttons) if(controls[kv.Key]==null && controls[headIt]!=null) controls[kv.Key]=NoPlayhead;
             if(headShip!=null) headFrame=frames.Find(f=>f.FromShip && f.Spec.Ship==ResultName.Of(headShip.It));
         }
         // The playhead moved into another frame: its ship reads the clip there, the frame shows it.
@@ -178,7 +178,9 @@ namespace Trio
             bool shown=ms<0 || ShowAt(ms);
             if(shown && Transport.Ended) Transport.Witness.Add("end at "+Transport.PositionMs+" ms");
         }
-        public bool HasSpaceKey { get { return headIt!=null && controls[headIt]==null && head.Space; } }
+        // What the space key holds, when a held hand-hold stands on it; null otherwise.
+        public ButtonSpec SpaceKey { get { foreach(var kv in buttons) if(controls[kv.Key]==null && kv.Value.Key) return kv.Value; return null; } }
+        public bool HasSpaceKey { get { return SpaceKey!=null; } }
         public IEnumerable<KeyValuePair<Intention,ButtonSpec>> HeldButtons { get { foreach(var kv in buttons) if(controls[kv.Key]==null) yield return kv; } }
         public PlayheadSpec HeldPlayhead { get { return headIt!=null && controls[headIt]==null ? head : null; } }
         public WindowSpec WindowNamed(string name) { foreach(var it in field) if(ResultName.Of(it)==name) return WindowSpec.Read(it); return null; }
@@ -271,13 +273,19 @@ namespace Trio
             }
             PaintControls(e.Graphics);
         }
-        // A click on a held button plays or stops; the space key does when the playhead names it.
+        // A held hand-hold under the pointer, or on the space key, holds play, stop, or both in turn.
+        void Hold(ButtonSpec b,long now) {
+            if(b.Action==ButtonSpec.Play) species.Transport.Play(now);
+            else if(b.Action==ButtonSpec.Stop) species.Transport.Stop();
+            else species.Transport.Toggle(now);
+        }
         public bool Press(Point p,long now)
         {
             foreach(var kv in species.HeldButtons) {
+                if(kv.Value.Key) continue;
                 var w=species.WindowNamed(kv.Value.Place.Window);
                 if(w!=null && kv.Value.Place.Bounds(w.Bounds(ClientSize)).Contains(p)) {
-                    if(kv.Value.Plays) species.Transport.Play(now); else species.Transport.Stop();
+                    Hold(kv.Value,now);
                     Invalidate();return true;
                 }
             }
@@ -289,7 +297,7 @@ namespace Trio
             }
             return false;
         }
-        public bool Space(long now) {if(!species.HasSpaceKey) return false;species.Transport.Toggle(now);Invalidate();return true;}
+        public bool Space(long now) {var b=species.SpaceKey;if(b==null) return false;Hold(b,now);Invalidate();return true;}
         protected override void OnMouseDown(MouseEventArgs e) {Focus();if(e.Button==MouseButtons.Left) Press(e.Location,Environment.TickCount);base.OnMouseDown(e);}
         protected override bool IsInputKey(Keys k) {return k==Keys.Space || base.IsInputKey(k);}
         protected override void OnKeyDown(KeyEventArgs e) {if(e.KeyCode==Keys.Space && Space(Environment.TickCount)) e.Handled=true;base.OnKeyDown(e);}
@@ -297,10 +305,11 @@ namespace Trio
         {
             var t=species.Transport;
             foreach(var kv in species.HeldButtons) {
+                if(kv.Value.Key) continue;
                 var w=species.WindowNamed(kv.Value.Place.Window);if(w==null) continue;
                 var r=kv.Value.Place.Bounds(w.Bounds(ClientSize));
                 if(r.Width<4 || r.Height<4) continue;
-                bool on=kv.Value.Plays==t.Playing;
+                bool on=kv.Value.Action==ButtonSpec.Stop ? !t.Playing : t.Playing;
                 using(var b=new SolidBrush(on ? Color.FromArgb(70,110,190) : Color.FromArgb(34,34,56))) g.FillRectangle(b,r);
                 using(var p=new Pen(Color.FromArgb(68,68,92))) g.DrawRectangle(p,r.X,r.Y,r.Width-1,r.Height-1);
                 TextRenderer.DrawText(g,kv.Value.Label,Font,r,Theme.Text,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);

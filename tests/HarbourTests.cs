@@ -41,15 +41,15 @@ class HarbourTests
                 MotherScope.Install(Path.GetFullPath("tests/native/mother-room-4096.trio"),out refusal);
 
                 string tmp=Path.Combine(scratch,"f");Directory.CreateDirectory(tmp);
-                var be=Harvester.Evaluate(Field(tmp,"be.trio","field: be\n\nthere: inside [mother.crc-room]\nthat: [harbour.crc32-be] reading \"123456789\"\nresult: [sum]\n"));
+                var be=Harvester.Evaluate(Field(tmp,"be.trio","field: be\n\nthere: inside [mother.crc-room]\nthat: \"123456789\", through [harbour.crc32-be]\nresult: [sum]\n"));
                 Check(be.Held==1 && be.Strip.Contains("[sum] = cbf43926"),"[harbour.crc32-be] gives the other byte order, no rebuild");
-                var unnamed=Harvester.Evaluate(Field(tmp,"u.trio","field: u\n\nthere: inside [mother.crc-room]\nthat: [harbour.crc32-liar] reading \"1\"\nresult: [x]\n"));
+                var unnamed=Harvester.Evaluate(Field(tmp,"u.trio","field: u\n\nthere: inside [mother.crc-room]\nthat: \"1\", through [harbour.crc32-liar]\nresult: [x]\n"));
                 Check(unnamed.Held==0 && unnamed.Strip.Contains("the Keep names no ship [harbour.crc32-liar]"),"ship not admitted by the Keep is refused");
-                var named=Harvester.Evaluate(Field(tmp,"n.trio","field: n\n\nthere: inside [mother.crc-room]\nthat: [harbour.crc32-le] reading [clip]\nresult: [x]\n"));
-                Check(named.Held==0 && named.Strip.Contains("its material [clip] names no clip in this field"),"reading [name] with no clip of that name in the field is refused before entry");
+                var named=Harvester.Evaluate(Field(tmp,"n.trio","field: n\n\nthere: inside [mother.crc-room]\nthat: [clip], through [harbour.crc32-le]\nresult: [x]\n"));
+                Check(named.Held==0 && named.Strip.Contains("its material [clip] names no clip in this field"),"[name] through a ship with no clip of that name in the field is refused before entry");
                 var local=Harvester.Evaluate(Field(tmp,"l.trio","field: l\n\nthere: the harbour\nthat: an environment with 4096 bytes of working memory\nresult: [room]\n"));
                 Check(local.Held==0 && local.Strip.Contains("environments are defined in Mother"),"local environment refused: environments are defined in Mother");
-                var nomother=Harvester.Evaluate(Field(tmp,"m.trio","field: m\n\nthere: inside [crc-room]\nthat: [harbour.crc32-le] reading \"1\"\nresult: [x]\n"));
+                var nomother=Harvester.Evaluate(Field(tmp,"m.trio","field: m\n\nthere: inside [crc-room]\nthat: \"1\", through [harbour.crc32-le]\nresult: [x]\n"));
                 Check(nomother.Held==0 && nomother.Strip.Contains("inside [mother.name]"),"unqualified place: no fallback from local to Mother");
                 Check(MotherScope.Install(Field(tmp,"r.trio","field: r\n\nthere: the harbour\nthat: an environment with 16 bytes of working memory\nresult: [harbour.room]\n"),out refusal)==null && refusal.Contains("reserved"),"reserved harbour./mother. names refused in definitions");
                 string keep=Path.Combine(harbour,"keep.ships");

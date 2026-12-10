@@ -98,7 +98,7 @@ if __name__ == "__main__":
     print(w[-2500:])
     check("Mother ends cleanly", r.returncode == 0, f"exit {r.returncode} {r.stderr[-400:]}")
     check("The room is defined", 'settled "h264-room"' in w)
-    check("The H.264 editor holds 11 of 11", 'settled "video-editor-h264"' in w and "11 of 11" in w)
+    check("The H.264 editor holds 12 of 12", 'settled "video-editor-h264"' in w and "12 of 12" in w)
     opened = [l.split("CRC32 0x")[1].split()[0] for l in w.splitlines() if l.startswith("frame: decoded by a ship")]
     check("A ship ran on the desktop: [h264] read sample.mp4 at 0 ms", 'ship [h264] read "sample.mp4" at 0 ms' in w)
     check("Frame 0 of sample.mp4 is the Windows ship's bytes", opened[:1] == [sample0], f"{opened} want {sample0}")
