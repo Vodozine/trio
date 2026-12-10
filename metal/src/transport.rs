@@ -7,6 +7,10 @@ use crate::pixels::Surface;
 pub enum Action {
     Play,
     Stop,
+    /// `removing the chosen piece of [track]`: the piece becomes black of its own length.
+    Remove,
+    /// The razor's own button: the pointer takes it up or puts it down.
+    Razor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +39,46 @@ pub struct List<'a> {
     pub bounds: [u8; 4],
 }
 
+/// `a track of [a], [b], in turn, the pointer choosing a piece`: pieces one after another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Track<'a> {
+    pub members: &'a str,
+    pub window: &'a str,
+    pub bounds: [u8; 4],
+}
+
+impl<'a> Track<'a> {
+    pub fn names(&self) -> impl Iterator<Item = &'a str> {
+        self.members.split(", ").filter_map(|m| m.strip_prefix('[')?.strip_suffix(']'))
+    }
+}
+
+/// Inside a track: `[clip] from 4.2 to 9.1 seconds` (a span of a clip) or `black for 2
+/// seconds` (a gap). Times are whole milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Piece<'a> {
+    pub track: &'a str,
+    /// The clip it plays; empty for black.
+    pub material: &'a str,
+    pub from_ms: u64,
+    pub to_ms: u64,
+}
+
+impl Piece<'_> {
+    pub fn black(&self) -> bool { self.material.is_empty() }
+    pub fn len_ms(&self) -> u64 { self.to_ms - self.from_ms }
+}
+
+/// `a razor cutting [track], carried by the pointer`, inside a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Razor<'a> {
+    pub target: &'a str,
+    pub window: &'a str,
+    pub bounds: [u8; 4],
+}
+
 pub const LIST_MAX: usize = 8;
+pub const TRACK_MAX: usize = 16;
 pub const ROW_H: usize = 20;
 
 impl<'a> List<'a> {
@@ -88,6 +131,94 @@ fn point(s: &str) -> Result<(u8, u8), &'static str> {
 pub fn claims_button(that: &str) -> bool { lead(that.trim(), "a button").is_some() }
 pub fn claims_playhead(that: &str) -> bool { lead(that.trim(), "a playhead").is_some() }
 pub fn claims_list(that: &str) -> bool { lead(that.trim(), "a list of [").is_some() }
+pub fn claims_track(that: &str) -> bool { lead(that.trim(), "a track of ").is_some() }
+pub fn claims_razor(that: &str) -> bool { lead(that.trim(), "a razor").is_some() }
+/// A piece names its clip and a span; black names only a length.
+pub fn claims_piece(that: &str) -> bool {
+    let t = that.trim();
+    lead(t, "black for ").is_some() || bracket(t).map_or(false, |(_, rest)| lead(rest, " from ").is_some())
+}
+
+/// `4.2` → 4200: whole seconds and up to three decimals, as milliseconds.
+pub fn seconds(s: &str) -> Option<u64> {
+    let (whole, frac) = s.split_once('.').unwrap_or((s, ""));
+    if whole.is_empty() || whole.len() > 6 || frac.len() > 3 || !whole.bytes().all(|b| b.is_ascii_digit()) || !frac.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if s.contains('.') && frac.is_empty() { return None; }
+    let mut ms = whole.parse::<u64>().ok()? * 1000;
+    let mut scale = 100;
+    for b in frac.bytes() { ms += (b - b'0') as u64 * scale; scale /= 10; }
+    Some(ms)
+}
+
+/// 4200 → `4.2`, 4000 → `4`: as a field writes seconds.
+pub fn write_seconds(w: &mut impl core::fmt::Write, ms: u64) -> core::fmt::Result {
+    write!(w, "{}", ms / 1000)?;
+    let mut frac = ms % 1000;
+    if frac == 0 { return Ok(()); }
+    let mut digits = 3;
+    while frac % 10 == 0 { frac /= 10; digits -= 1; }
+    write!(w, ".{:0width$}", frac, width = digits)
+}
+
+/// `a track of [a], [b], in turn, the pointer choosing a piece`, inside a window.
+pub fn track<'a>(there: &'a str, that: &'a str) -> Result<Track<'a>, &'static str> {
+    const SHAPE: &str = "a track is a track of [piece], [piece], in turn, the pointer choosing a piece";
+    let rest = lead(that.trim(), "a track of ").ok_or(SHAPE)?;
+    const TAIL: &str = ", in turn, the pointer choosing a piece";
+    let cut = rest.len().checked_sub(TAIL.len()).ok_or(SHAPE)?;
+    if !rest.is_char_boundary(cut) || !rest[cut..].eq_ignore_ascii_case(TAIL) { return Err(SHAPE); }
+    let members = &rest[..cut];
+    let mut count = 0;
+    for m in members.split(", ") {
+        let (n, after) = bracket(m).ok_or(SHAPE)?;
+        if !after.is_empty() { return Err(SHAPE); }
+        count += 1;
+        if count > TRACK_MAX { return Err("a track holds at most 16 pieces"); }
+        if members.split(", ").take(count - 1).any(|o| bracket(o).map_or(false, |(o, _)| o.eq_ignore_ascii_case(n))) {
+            return Err("a track names each piece once");
+        }
+    }
+    let (window, bounds) = place(there)?;
+    Ok(Track { members, window, bounds })
+}
+
+/// Inside [track]: `[clip] from A to B seconds` or `black for N seconds`.
+pub fn piece<'a>(there: &'a str, that: &'a str) -> Result<Piece<'a>, &'static str> {
+    const PLACE: &str = "a piece stands inside [a track]";
+    let rest = lead(there.trim(), "inside ").ok_or(PLACE)?;
+    let (track, after) = bracket(rest).ok_or(PLACE)?;
+    if !after.is_empty() { return Err(PLACE); }
+    let t = that.trim();
+    if let Some(r) = lead(t, "black for ") {
+        let n = r.len().checked_sub(" seconds".len()).filter(|n| r.is_char_boundary(*n) && r[*n..].eq_ignore_ascii_case(" seconds"))
+            .ok_or("black is black for N seconds")?;
+        let ms = seconds(&r[..n]).ok_or("seconds are whole, or with up to three decimals")?;
+        if ms == 0 { return Err("black lasts longer than no time"); }
+        return Ok(Piece { track, material: "", from_ms: 0, to_ms: ms });
+    }
+    const SHAPE: &str = "a piece is [clip] from A to B seconds";
+    let (material, r) = bracket(t).ok_or(SHAPE)?;
+    let r = lead(r, " from ").ok_or(SHAPE)?;
+    let split = r.as_bytes().windows(4).position(|w| w.eq_ignore_ascii_case(b" to ")).ok_or(SHAPE)?;
+    let tail = &r[split + 4..];
+    let n = tail.len().checked_sub(" seconds".len()).filter(|n| tail.is_char_boundary(*n) && tail[*n..].eq_ignore_ascii_case(" seconds")).ok_or(SHAPE)?;
+    let from_ms = seconds(&r[..split]).ok_or("seconds are whole, or with up to three decimals")?;
+    let to_ms = seconds(&tail[..n]).ok_or("seconds are whole, or with up to three decimals")?;
+    if to_ms <= from_ms { return Err("a piece ends after it begins"); }
+    Ok(Piece { track, material, from_ms, to_ms })
+}
+
+/// `a razor cutting [track], carried by the pointer`, inside a window.
+pub fn razor<'a>(there: &'a str, that: &'a str) -> Result<Razor<'a>, &'static str> {
+    const SHAPE: &str = "a razor is a razor cutting [track], carried by the pointer";
+    let rest = lead(that.trim(), "a razor cutting ").ok_or(SHAPE)?;
+    let (target, rest) = bracket(rest).ok_or(SHAPE)?;
+    if !rest.eq_ignore_ascii_case(", carried by the pointer") { return Err(SHAPE); }
+    let (window, bounds) = place(there)?;
+    Ok(Razor { target, window, bounds })
+}
 
 /// `a list of [a], [b], the pointer choosing one`, inside a window.
 pub fn list<'a>(there: &'a str, that: &'a str) -> Result<List<'a>, &'static str> {
@@ -113,7 +244,7 @@ pub fn list<'a>(there: &'a str, that: &'a str) -> Result<List<'a>, &'static str>
 
 /// `a button "Play" playing [playhead]` or `a button "Stop" stopping [playhead]`.
 pub fn button<'a>(there: &'a str, that: &'a str) -> Result<Button<'a>, &'static str> {
-    const SHAPE: &str = "a button is a button \"label\" playing [playhead] or stopping [playhead]";
+    const SHAPE: &str = "a button is a button \"label\" playing [playhead], stopping [playhead] or removing the chosen piece of [track]";
     let rest = lead(that.trim(), "a button \"").ok_or(SHAPE)?;
     let end = rest.find('"').ok_or(SHAPE)?;
     let label = &rest[..end];
@@ -123,6 +254,7 @@ pub fn button<'a>(there: &'a str, that: &'a str) -> Result<Button<'a>, &'static 
     let rest = &rest[end + 1..];
     let (action, rest) = if let Some(r) = lead(rest, " playing ") { (Action::Play, r) }
         else if let Some(r) = lead(rest, " stopping ") { (Action::Stop, r) }
+        else if let Some(r) = lead(rest, " removing the chosen piece of ") { (Action::Remove, r) }
         else { return Err(SHAPE) };
     let (target, rest) = bracket(rest).ok_or(SHAPE)?;
     if !rest.is_empty() { return Err("unread words after the button"); }
@@ -132,7 +264,7 @@ pub fn button<'a>(there: &'a str, that: &'a str) -> Result<Button<'a>, &'static 
 
 /// `a playhead over [clip]`, optionally `, the space key playing and stopping it`.
 pub fn playhead<'a>(there: &'a str, that: &'a str) -> Result<Playhead<'a>, &'static str> {
-    const SHAPE: &str = "a playhead is a playhead over [clip]";
+    const SHAPE: &str = "a playhead is a playhead over [clip] or over [track]";
     let rest = lead(that.trim(), "a playhead over ").ok_or(SHAPE)?;
     let (clip, rest) = bracket(rest).ok_or(SHAPE)?;
     let space = if rest.is_empty() { false }
@@ -255,16 +387,75 @@ fn window_of(f: &Field<'_>, name: &str) -> Option<[u8; 4]> {
     })
 }
 
-/// The held button under a point, if any.
+/// The held button (or the razor's button) under a point, if any.
 pub fn hit(f: &Field<'_>, area: (usize, usize, usize, usize), x: usize, y: usize) -> Option<Action> {
     for it in f.intentions().iter().filter(|i| i.held()) {
-        if let Some(Noun::Button(b)) = it.noun {
-            let Some(w) = window_of(f, b.window) else { continue };
-            let (bx, by, bw, bh) = rect(area, w, b.bounds);
-            if x >= bx && x < bx + bw && y >= by && y < by + bh { return Some(b.action); }
-        }
+        let (window, bounds, action) = match it.noun {
+            Some(Noun::Button(b)) => (b.window, b.bounds, b.action),
+            Some(Noun::Razor(r)) => (r.window, r.bounds, Action::Razor),
+            _ => continue,
+        };
+        let Some(w) = window_of(f, window) else { continue };
+        let (bx, by, bw, bh) = rect(area, w, bounds);
+        if x >= bx && x < bx + bw && y >= by && y < by + bh { return Some(action); }
     }
     None
+}
+
+/// The held track of a field, if it has one.
+pub fn track_of<'a>(f: &Field<'a>) -> Option<Track<'a>> {
+    f.intentions().iter().find_map(|i| match i.noun {
+        Some(Noun::Track(t)) if i.held() => Some(t),
+        _ => None,
+    })
+}
+
+/// The held piece a track member names: its result name and the piece.
+pub fn piece_of<'a>(f: &Field<'a>, member: &str) -> Option<(&'a str, Piece<'a>)> {
+    f.intentions().iter().find_map(|i| match i.noun {
+        Some(Noun::Piece(p)) if i.held() && i.name().eq_ignore_ascii_case(member) => Some((i.name(), p)),
+        _ => None,
+    })
+}
+
+/// The track's pieces in turn, each with where it starts on the track.
+pub fn pieces<'a>(f: &'a Field<'a>) -> impl Iterator<Item = (u64, &'a str, Piece<'a>)> + 'a {
+    let t = track_of(f);
+    let mut at = 0u64;
+    t.into_iter().flat_map(|t| t.names()).filter_map(move |m| piece_of(f, m)).map(move |(n, p)| {
+        let start = at;
+        at += p.len_ms();
+        (start, n, p)
+    })
+}
+
+/// How long the track plays: its pieces end to end.
+pub fn track_ms(f: &Field<'_>) -> u64 {
+    pieces(f).map(|(_, _, p)| p.len_ms()).sum()
+}
+
+/// The piece standing at a time on the track: its index, start and the piece.
+pub fn piece_at<'a>(f: &'a Field<'a>, ms: u64) -> Option<(usize, u64, &'a str, Piece<'a>)> {
+    let mut last = None;
+    for (k, (start, n, p)) in pieces(f).enumerate() {
+        if ms < start + p.len_ms() { return Some((k, start, n, p)); }
+        last = Some((k, start, n, p));
+    }
+    last
+}
+
+/// The track's rectangle on the stage.
+pub fn track_rect(f: &Field<'_>, area: (usize, usize, usize, usize)) -> Option<(usize, usize, usize, usize)> {
+    let t = track_of(f)?;
+    let w = window_of(f, t.window)?;
+    Some(rect(area, w, t.bounds))
+}
+
+/// The time on the track under a point, if the point is on the track.
+pub fn track_hit(f: &Field<'_>, area: (usize, usize, usize, usize), x: usize, y: usize) -> Option<u64> {
+    let (tx, ty, tw, th) = track_rect(f, area)?;
+    if x < tx || x >= tx + tw || y < ty || y >= ty + th || tw == 0 { return None; }
+    Some((x - tx) as u64 * track_ms(f) / tw as u64)
 }
 
 /// The clip file a list member names, when that member is one held-or-not clip intention.
@@ -321,8 +512,12 @@ pub fn label(st: &State) -> Line {
     l
 }
 
+/// What the hand holds in a track: the chosen piece (usize::MAX for none) and the razor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hand { pub piece: usize, pub razor: bool }
+
 /// `chosen` is the list row the playhead runs over; bit k of `here` says the store holds row k.
-pub fn paint(surface: &mut Surface<'_>, f: &Field<'_>, area: (usize, usize, usize, usize), st: &State, chosen: usize, here: u8, font: &[u8; 4096]) {
+pub fn paint(surface: &mut Surface<'_>, f: &Field<'_>, area: (usize, usize, usize, usize), st: &State, chosen: usize, here: u8, hand: Hand, font: &[u8; 4096]) {
     let edge = surface.rgb(68, 68, 92);
     let face = surface.rgb(34, 34, 56);
     let lit = surface.rgb(70, 110, 190);
@@ -336,11 +531,50 @@ pub fn paint(surface: &mut Surface<'_>, f: &Field<'_>, area: (usize, usize, usiz
                 let (x, y, bw, bh) = rect(area, w, b.bounds);
                 if bw < 4 || bh < 4 { continue; }
                 surface.rect(x, y, bw, bh, edge);
-                let on = (b.action == Action::Play) == st.playing;
+                let on = match b.action { Action::Play => st.playing, Action::Stop => !st.playing, _ => false };
                 surface.rect(x + 1, y + 1, bw - 2, bh - 2, if on { lit } else { face });
                 let tw = b.label.len() * 8;
                 if bh >= 18 && bw > 8 {
                     surface.text(x + bw.saturating_sub(tw) / 2, y + (bh - 16) / 2, b.label, ink, bw - 4, font);
+                }
+            }
+            Some(Noun::Razor(r)) => {
+                let Some(w) = window_of(f, r.window) else { continue };
+                let (x, y, bw, bh) = rect(area, w, r.bounds);
+                if bw < 4 || bh < 4 { continue; }
+                surface.rect(x, y, bw, bh, edge);
+                surface.rect(x + 1, y + 1, bw - 2, bh - 2, if hand.razor { done } else { face });
+                if bh >= 18 && bw > 8 {
+                    surface.text(x + bw.saturating_sub(40) / 2, y + (bh - 16) / 2, "Razor", if hand.razor { surface.rgb(20, 20, 30) } else { ink }, bw - 4, font);
+                }
+            }
+            Some(Noun::Track(t)) => {
+                let Some(w) = window_of(f, t.window) else { continue };
+                let (x, y, tw, th) = rect(area, w, t.bounds);
+                let total = track_ms(f);
+                if tw < 8 || th < 8 || total == 0 { continue; }
+                let clip = surface.rgb(60, 92, 150);
+                let gap = surface.rgb(8, 8, 10);
+                let mut left = x;
+                for (k, (start, name, p)) in pieces(f).enumerate() {
+                    let right = x + ((start + p.len_ms()) * tw as u64 / total) as usize;
+                    let pw = right.saturating_sub(left);
+                    if pw >= 2 {
+                        let sel = k == hand.piece;
+                        surface.rect(left, y, pw, th, if sel { lit } else { edge });
+                        let b = if sel { 2 } else { 1 };
+                        if pw > 2 * b && th > 2 * b {
+                            surface.rect(left + b, y + b, pw - 2 * b, th - 2 * b, if p.black() { gap } else { clip });
+                        }
+                        if th >= 20 && pw > 12 {
+                            surface.text(left + 4, y + 3, if p.black() { "black" } else { name }, ink, pw - 6, font);
+                        }
+                    }
+                    left = right;
+                }
+                if st.duration_ms > 0 {
+                    let nx = x + (tw as u64 * st.position_ms.min(total) / total) as usize;
+                    surface.rect(nx.min(x + tw - 2), y.saturating_sub(4), 2, th + 8, done);
                 }
             }
             Some(Noun::List(l)) => {

@@ -965,3 +965,90 @@ Proofs: metal host tests 64/64 (7 for doors), `MOTHER_M1_QEMU` 14/14, and
 `desktop/doors.py` 17/17 on Windows and Linux: a local mock door asked with the model and
 no key, F6 to OpenRouter, the key typed once and kept, OpenRouter answering the fake key
 with HTTP 401 over TLS, and a second run asking through the remembered door and kept key.
+
+## Field notes: the razor and Delete, the hand writing prose (10 December 2026)
+
+Decided with the user: a cut lives **in the field, as prose**; the razor is **carried by the
+pointer**; Delete leaves **a gap of black**; first proven on the desktop (Windows and Linux),
+which now runs ships. `fields/video-editor-razor.trio` is the H.264 editor with a track
+in place of the files list:
+
+```trio
+there: inside [timeline-window], from 30,4 to 42,42
+that: a razor cutting [track], carried by the pointer
+result: [razor]
+
+there: inside [timeline-window], from 44,4 to 56,42
+that: a button "Delete" removing the chosen piece of [track]
+result: [delete]
+
+there: inside [timeline-window], from 2,52 to 98,96
+that: a track of [whole], in turn, the pointer choosing a piece
+result: [track]
+
+there: inside [track]
+that: [screen] from 0 to 15.3 seconds
+result: [whole]
+```
+
+The hand cut it at about 4.2 s, chose the second piece and pressed Delete. F2 kept this,
+written by Mother, not by the author:
+
+```trio
+there: inside [timeline-window], from 2,52 to 98,96
+that: a track of [whole], [whole-2], in turn, the pointer choosing a piece
+result: [track]
+
+there: inside [track]
+that: [screen] from 0 to 4.1 seconds
+result: [whole]
+
+there: inside [track]
+that: black for 11.2 seconds
+result: [whole-2]
+```
+
+- **The cut's `in turn` joins the editor.** A track names its pieces in order, as the cut's
+  reels do (`[x], [y], in turn`); no piece says where on the track it starts. A piece stands
+  `inside [track]` and its track must name it (a piece the track does not name is refused:
+  "its track does not name it in turn"). One track per field, at most 16 pieces, of one
+  kind of clip (one ship reads every piece).
+- **A piece names a span of its clip: `[clip] from A to B seconds`.** This is the source
+  in-point the cut notes listed as a hole. Seconds are whole or have up to three decimals;
+  a piece ends after it begins. The playhead and the ship run over the track
+  (`a playhead over [track]`, `reading [track] at [playhead]`): at track time t the piece
+  standing there plays its clip at `A + (t - start)`, so pieces may play out of the
+  clip's order.
+- **`black for N seconds` is a gap.** It holds the length of what was removed, so nothing
+  after it moves; it shows a black frame the size of the last frame decoded.
+- **The razor is a control the pointer carries**: its button takes it up and puts it down
+  (lit while carried). A press on a piece cuts it on the edge of the frame under the
+  pointer. The first half keeps the name; the second takes the first free `stem-n`
+  (`[whole-2]`, `[late-2]`) and follows it in the track's turn. Black can be cut too.
+  A press on an edge between pieces is refused.
+- **Without the razor, a press on a piece chooses it** (outlined); **Delete** turns the
+  chosen piece into black of its own length. Refused by name: Delete with nothing chosen,
+  Delete on black.
+- **The hand writes prose, then Mother reads it again.** Each cut and Delete rewrites the
+  live field's own words in place (the intentions point into the text), the field is read
+  again and the playhead keeps its place. The edit is in RAM until F2 keeps it, as any
+  field.
+- Witness lines: `transport: razor taken up`, `transport: cut [whole] at 4100 ms: [whole]
+  [screen] from 0 to 4.1 seconds, [whole-2] [screen] from 4.1 to 15.3 seconds`,
+  `transport: removed [whole-2]: black for 11.2 seconds`, and per frame `… [piece] reads
+  <clip> at <ms>` or `transport: black at <ms> [piece]`.
+
+Ships on the desktop: metal's reviewed runner (`native.rs`) takes its arena from the host;
+the desktop asks its operating system for one executable block. Same honest boundary as
+metal: trusted, cooperative code on Mother's thread.
+
+Proofs: `desktop/razor.py` 21/21 on Windows and Linux. Every frame before the cut is the
+Windows ship's frame for its time (`screen-mp4.crc`), every frame after is black, the kept
+prose is read back from the store, and pieces played out of order read the clip at the
+right place. Also `desktop/editor.py` 9/9 on both, metal host tests 67/67 (3 for these
+words) and metal's `prove-h264` 17/17.
+
+Limits: the razor and Delete are proven on the desktop only. Metal compiles the same code
+but has no QEMU proof for them yet, and the Windows substrate does not read these words.
+Nothing adds a clip to the track from a list, and there is no trimming, dragging, ripple or
+undo. A press on the track does not move the playhead.

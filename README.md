@@ -139,7 +139,9 @@ hands, the parts that touch the machine:
   disk, and the font is the same public-domain VGA font QEMU's BIOS gives
   metal.
 - **Border:** the operating system's TCP, with `rustls` for HTTPS.
-- **Ships:** not yet. A native ship is refused by name.
+- **Ships:** one block of executable memory from the operating system;
+  metal's own reviewed runner enters the ship. Same trusted, cooperative
+  boundary as on metal.
 
 Proved on Windows and Linux (Ubuntu 24.04, under Xvfb) with the same smoke
 test, `desktop/smoke.py`. A scripted hand types `clock`, Mother asks a
@@ -155,6 +157,14 @@ field holds 4 of 5. The ChatGPT door is refused by name until its sign-in
 way is decided. The words live in metal's reader, so bare metal holds them
 too. Proved with `desktop/doors.py` (17/17 on Windows and Linux) and metal's
 host tests; see GRAMMAR.md, "doors in the border".
+
+**The video editor, with a razor.** The H.264 editor plays in the window
+(`desktop/editor.py`, 9/9: every frame byte-identical to the Windows ship's).
+`fields/video-editor-razor.trio` adds a track of pieces in turn
+(`[clip] from A to B seconds`, `black for N seconds`), a razor carried by the
+pointer and a Delete button. Each cut and each Delete rewrites the field's own
+prose, so F2 keeps the edit as a field. Proved with `desktop/razor.py` (21/21 on
+Windows and Linux); see GRAMMAR.md, "the razor and Delete".
 
 Build with `cargo build --release` in `desktop/`, then run
 `trio-desktop [field.trio] [--store path]`.

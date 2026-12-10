@@ -156,6 +156,12 @@ pub enum Noun<'a> {
     Playhead(crate::transport::Playhead<'a>),
     /// `a list of [a], [b], the pointer choosing one` inside a window.
     List(crate::transport::List<'a>),
+    /// `a track of [a], [b], in turn, the pointer choosing a piece` inside a window.
+    Track(crate::transport::Track<'a>),
+    /// Inside a track: `[clip] from A to B seconds`, or `black for N seconds`.
+    Piece(crate::transport::Piece<'a>),
+    /// `a razor cutting [track], carried by the pointer` inside a window.
+    Razor(crate::transport::Razor<'a>),
     Binding(crate::bindings::Binding<'a>),
     Face { seconds: bool },
     Timer,
@@ -193,6 +199,9 @@ impl<'a> Noun<'a> {
             Noun::Button(_) => "button",
             Noun::Playhead(_) => "playhead",
             Noun::List(_) => "list",
+            Noun::Track(_) => "track",
+            Noun::Piece(p) => if p.black() { "black" } else { "piece" },
+            Noun::Razor(_) => "razor",
             Noun::Binding(_) => "bound value or text",
             Noun::Face { .. } => "face",
             Noun::Timer => "timer",
@@ -270,7 +279,8 @@ impl<'a> Noun<'a> {
             Noun::Environment { .. } => "an environment stands in the harbour",
             Noun::Ship(_) => "a ship stands inside an environment Mother holds: inside [mother.name]",
             Noun::Window(_) => "a window needs canvas bounds",
-            Noun::Button(_) | Noun::Playhead(_) | Noun::List(_) => "a control stands inside [a window], from x,y to x,y",
+            Noun::Button(_) | Noun::Playhead(_) | Noun::List(_) | Noun::Track(_) | Noun::Razor(_) => "a control stands inside [a window], from x,y to x,y",
+            Noun::Piece(_) => "a piece stands inside [a track]",
             Noun::Binding(_) => "values stand at the clock or the field itself; text stands at pixels, at x,y, size 1..8",
             Noun::Face { .. } => "the time of day is shown only on pixels, at the middle or under a shown result",
             Noun::Timer => "the seconds awake are shown only on pixels, at the middle or under a shown result",
@@ -379,7 +389,11 @@ impl fmt::Display for Why<'_> {
                 RefWhy::Twice => write!(f, "{}: its material [{}] is named twice", n.name(), x),
                 RefWhy::Itself => write!(f, "{}: its material [{}] is itself", n.name(), x),
                 RefWhy::NotShown => write!(f, "{}: its material [{}] is not {}", n.name(), x, match n {
-                    Noun::Ship(_) | Noun::Playhead(_) | Noun::List(_) => "a clip",
+                    Noun::Ship(_) | Noun::Playhead(_) => "a clip or a track",
+                    Noun::List(_) | Noun::Piece(_) => "a clip",
+                    Noun::Track(_) => "a piece inside this track",
+                    Noun::Razor(_) => "a track",
+                    Noun::Button(b) if b.action == crate::transport::Action::Remove => "a track",
                     Noun::Button(_) => "a playhead",
                     Noun::Shown { .. } => "a ship",
                     _ => "a tone",
@@ -731,8 +745,25 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
         }
         return;
     }
-    if crate::transport::claims_button(it.that) || crate::transport::claims_playhead(it.that) || crate::transport::claims_list(it.that) {
-        let read = if crate::transport::claims_button(it.that) {
+    if crate::transport::claims_piece(it.that) {
+        match crate::transport::piece(it.there, it.that) {
+            Ok(p) => {
+                let noun = Noun::Piece(p);
+                it.noun = Some(noun);
+                it.place = Place::Inside(p.track);
+                if !m.canvas { it.why = Some(Why::NotOffered(noun, "a pixel canvas")); }
+            }
+            Err(reason) => it.why = Some(Why::Window(reason)),
+        }
+        return;
+    }
+    if crate::transport::claims_button(it.that) || crate::transport::claims_playhead(it.that) || crate::transport::claims_list(it.that)
+        || crate::transport::claims_track(it.that) || crate::transport::claims_razor(it.that) {
+        let read = if crate::transport::claims_track(it.that) {
+            crate::transport::track(it.there, it.that).map(Noun::Track)
+        } else if crate::transport::claims_razor(it.that) {
+            crate::transport::razor(it.there, it.that).map(Noun::Razor)
+        } else if crate::transport::claims_button(it.that) {
             crate::transport::button(it.there, it.that).map(Noun::Button)
         } else if crate::transport::claims_list(it.that) {
             crate::transport::list(it.there, it.that).map(Noun::List)
@@ -744,8 +775,8 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
                 it.noun = Some(noun);
                 it.place = place_for(noun, it.there).unwrap_or(Place::Canvas);
                 if !m.canvas { it.why = Some(Why::NotOffered(noun, "a pixel canvas")); }
-                else if !m.clock && !matches!(noun, Noun::List(_)) { it.why = Some(Why::NotOffered(noun, "a clock")); }
-                else if matches!(noun, Noun::Button(_) | Noun::List(_)) && !m.pointer { it.why = Some(Why::NotOffered(noun, "a pointer")); }
+                else if !m.clock && !matches!(noun, Noun::List(_) | Noun::Track(_) | Noun::Razor(_)) { it.why = Some(Why::NotOffered(noun, "a clock")); }
+                else if matches!(noun, Noun::Button(_) | Noun::List(_) | Noun::Track(_) | Noun::Razor(_)) && !m.pointer { it.why = Some(Why::NotOffered(noun, "a pointer")); }
                 else if matches!(noun, Noun::Playhead(p) if p.space) && !m.keys { it.why = Some(Why::NotOffered(noun, "keys")); }
             }
             Err(reason) => it.why = Some(Why::Window(reason)),
@@ -871,7 +902,7 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
     }
 
     match noun {
-        Noun::Frame {..} | Noun::Shown { .. } | Noun::Clip { .. } | Noun::Environment { .. } | Noun::Ship(_) | Noun::Button(_) | Noun::Playhead(_) | Noun::List(_) | Noun::Door(_) | Noun::Choice(_) => {},
+        Noun::Frame {..} | Noun::Shown { .. } | Noun::Clip { .. } | Noun::Environment { .. } | Noun::Ship(_) | Noun::Button(_) | Noun::Playhead(_) | Noun::List(_) | Noun::Track(_) | Noun::Piece(_) | Noun::Razor(_) | Noun::Door(_) | Noun::Choice(_) => {},
         Noun::Binding(_) => {}
         Noun::Face { .. } | Noun::Timer => {
             if !m.pixels {
@@ -1247,6 +1278,9 @@ fn place_for<'a>(noun: Noun<'a>, there: &'a str) -> Option<Place<'a>> {
         Noun::Button(b) => Some(Place::Inside(b.window)),
         Noun::Playhead(p) => Some(Place::Inside(p.window)),
         Noun::List(l) => Some(Place::Inside(l.window)),
+        Noun::Track(t) => Some(Place::Inside(t.window)),
+        Noun::Razor(r) => Some(Place::Inside(r.window)),
+        Noun::Piece(p) => Some(Place::Inside(p.track)),
         Noun::Binding(b) => crate::bindings::place(b, there),
         Noun::Face { .. } | Noun::Timer => {
             if same(t, "pixels") || same(t, "pixels, at the middle") {
@@ -1831,7 +1865,8 @@ fn cascade(f: &mut Field<'_>) {
                 continue;
             }
             let (x, expect_kind, is_material) = match (it.place, it.noun) {
-                (Place::Inside(x), Some(Noun::Frame {..} | Noun::Shown { .. } | Noun::Button(_) | Noun::Playhead(_) | Noun::List(_))) => (x,5u8,false),
+                (Place::Inside(x), Some(Noun::Frame {..} | Noun::Shown { .. } | Noun::Button(_) | Noun::Playhead(_) | Noun::List(_) | Noun::Track(_) | Noun::Razor(_))) => (x,5u8,false),
+                (Place::Inside(x), Some(Noun::Piece(_))) => (x, 8u8, false),
                 (Place::Inside(x), Some(Noun::Choice(_))) => (x, 7u8, false),
                 (_, Some(Noun::Ship(crate::harbour::Ship { input: crate::harbour::Input::Named { name, .. }, .. }))) => (name, 6u8, true),
                 (Place::Under(x), _) => (x, 0u8, false),
@@ -1871,8 +1906,9 @@ fn cascade(f: &mut Field<'_>) {
                     (3, Some(Noun::DaysHeading)) => true,
                     (4, Some(Noun::Tone)) => true,
                     (5, Some(Noun::Window(_))) => true,
-                    (6, Some(Noun::Clip { .. } | Noun::List(_))) => true,
+                    (6, Some(Noun::Clip { .. } | Noun::List(_) | Noun::Track(_))) => true,
                     (7, Some(Noun::Mother { .. })) => true,
+                    (8, Some(Noun::Track(_))) => true,
                     _ => false,
                 }
             } else {
@@ -1911,8 +1947,43 @@ fn cascade(f: &mut Field<'_>) {
             let Some(noun) = f.all[i].noun else { continue };
             let (x, fits): (&str, fn(Option<Noun<'_>>) -> bool) = match noun {
                 Noun::Shown { ship } => (ship, |n| matches!(n, Some(Noun::Ship(_)))),
+                Noun::Button(b) if b.action == crate::transport::Action::Remove => (b.target, |n| matches!(n, Some(Noun::Track(_)))),
                 Noun::Button(b) => (b.target, |n| matches!(n, Some(Noun::Playhead(_)))),
-                Noun::Playhead(p) => (p.clip, |n| matches!(n, Some(Noun::Clip { .. } | Noun::List(_)))),
+                Noun::Playhead(p) => (p.clip, |n| matches!(n, Some(Noun::Clip { .. } | Noun::List(_) | Noun::Track(_)))),
+                Noun::Razor(r) => (r.target, |n| matches!(n, Some(Noun::Track(_)))),
+                Noun::Piece(p) if !p.black() => (p.material, |n| matches!(n, Some(Noun::Clip { .. }))),
+                Noun::Track(t) => {
+                    // Each member is one held piece standing inside this track.
+                    let own = f.all[i].name();
+                    let mut bad = None;
+                    for member in t.names() {
+                        let mut named = 0;
+                        let mut target = 0;
+                        for j in 0..f.count {
+                            if f.all[j].name().eq_ignore_ascii_case(member) { named += 1; target = j; }
+                        }
+                        let w = if named == 0 { Some(RefWhy::Nobody) }
+                            else if named > 1 { Some(RefWhy::Twice) }
+                            else if target == i { Some(RefWhy::Itself) }
+                            else if f.all[target].outside || !matches!(f.all[target].noun, Some(Noun::Piece(p)) if p.track.eq_ignore_ascii_case(own)) { Some(RefWhy::NotShown) }
+                            else if !f.all[target].held() { Some(RefWhy::NotHeld) }
+                            else { None };
+                        if let Some(w) = w { bad = Some((w, member)); break; }
+                    }
+                    if let Some((w, member)) = bad { f.all[i].why = Some(Why::MaterialRef(noun, w, member)); changed = true; continue; }
+                    // One ship reads every piece: a track holds clips of one kind (one file ending).
+                    let mut kind: Option<&str> = None;
+                    let mut mixed = false;
+                    for member in t.names() {
+                        let Some(Noun::Piece(p)) = f.all[..f.count].iter().find(|x| x.name().eq_ignore_ascii_case(member)).and_then(|x| x.noun) else { continue };
+                        if p.black() { continue; }
+                        let Some(Noun::Clip { file }) = f.all[..f.count].iter().find(|x| x.name().eq_ignore_ascii_case(p.material)).and_then(|x| x.noun) else { continue };
+                        let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+                        match kind { None => kind = Some(ext), Some(k) => if !k.eq_ignore_ascii_case(ext) { mixed = true; } }
+                    }
+                    if mixed { f.all[i].why = Some(Why::Window("a track holds clips of one kind")); changed = true; }
+                    continue;
+                }
                 Noun::Choice(c) => {
                     // Each member is one held door.
                     let mut bad = None;
@@ -1990,6 +2061,23 @@ fn cascade(f: &mut Field<'_>) {
     if heads > 1 {
         for it in &mut f.all[..f.count] {
             if it.held() && matches!(it.noun, Some(Noun::Playhead(_))) { it.why = Some(Why::Window("one playhead per field")); }
+        }
+    }
+    // A piece the track does not name stands nowhere in its turn.
+    for i in 0..f.count {
+        let Some(Noun::Piece(p)) = f.all[i].noun else { continue };
+        if !f.all[i].held() { continue; }
+        let me = f.all[i].name();
+        let named = f.all[..f.count].iter().any(|t| matches!(t.noun, Some(Noun::Track(tr)) if t.name().eq_ignore_ascii_case(p.track) && tr.names().any(|n| n.eq_ignore_ascii_case(me))));
+        if !named { f.all[i].why = Some(Why::Window("its track does not name it in turn")); }
+    }
+    // One track and one razor per field: one turn of pieces, one hand cutting it.
+    for (one, why) in [(0u8, "one track per field"), (1u8, "one razor per field")] {
+        let fits = |n: Option<Noun<'_>>| if one == 0 { matches!(n, Some(Noun::Track(_))) } else { matches!(n, Some(Noun::Razor(_))) };
+        if f.intentions().iter().filter(|i| !i.outside && fits(i.noun)).count() > 1 {
+            for it in &mut f.all[..f.count] {
+                if it.held() && fits(it.noun) { it.why = Some(Why::Window(why)); }
+            }
         }
     }
     // One list per field: one chosen clip.
