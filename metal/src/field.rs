@@ -2265,7 +2265,7 @@ pub fn strip(f: &Field<'_>, m: Machine, witness: bool, out: &mut impl Room) -> f
     } else if f.intentions().iter().any(|i| matches!(i.noun,Some(Noun::Ship(_)))) {
         write!(out,"  ·  a ship's cargo is read from the disk and run in working memory Mother grants; trusted, cooperative native code with no hardware isolation")?;
     } else if f.intentions().iter().any(|i| matches!(i.noun,Some(Noun::Environment {..}))) {
-        write!(out,"  ·  an environment is a grant held by Mother once installed; nothing runs from this field")?;
+        write!(out,"  ·  an environment is a grant Mother holds, from her own field or once installed; nothing runs from the grant itself")?;
     } else if has_bindings {
         write!(out, "  ·  bounded values and text bindings; results name definitions, arbitrary result prose is not checked")?;
     } else if clock_only {

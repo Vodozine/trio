@@ -1078,8 +1078,33 @@ result:  [h264-room]
   what a whole app suite needs; a binding still joins at most 16.
 - Mother's field holds 5 of 6: the ChatGPT door is still refused by name.
 
-Proofs: `desktop/mother.py` 11/11 on Windows and Linux. First start shows only the harness
-(nothing settles); asked "a video editor with a razor", a mock AI on the local door answers
-with `fields/video-editor-razor.trio`; it settles 12 of 12, decodes in Mother's room, the
-razor cuts at 4100 ms and Delete leaves 11.2 seconds of black; F2 keeps it with the edited
-prose, and the next start shows `shelf 1 fields` with still nothing settled.
+Checked by `desktop/mother.py`: first start shows only the harness (nothing settles); a
+stand-in AI on the local door answers with a field whose ship runs in Mother's room with
+nothing sent to define it; F2 keeps it and the next start shows `shelf 1 fields`; a room
+Mother does not hold is refused by name.
+
+## Review: the razor words against the lived grammar (10 December 2026)
+
+The user's reading: the video editor exists only to farm grammar for the language Mother
+holds. Read against SPEC.md and the cut notes above, the razor words of 10 December are
+not sound yet. They stay readable while this is decided; nothing below is a new rule.
+
+- **A second list grammar.** The lived cut says a list is a noun whose result is made of
+  results: `there: inside [film], the picture lane` / `that: [opening], [closing], in turn`.
+  The razor field invented `a track of [x], [y], in turn` beside it, a new noun for the same
+  thing.
+- **The hand inside a that.** `…, the pointer choosing a piece` puts a binding to the hand
+  in the that. The user's rule is that the there carries every dimension and the that only
+  names the thing.
+- **Verbs of doing.** `a razor cutting [track]` and `a button "Delete" removing the chosen
+  piece` are actions. The lived reading is that a cut is a place in time (the edge
+  `between [x] and [y]`), not an action.
+- **A piece's span.** The lived form is `[a] for 3 seconds`; the source in-point was a named
+  hole. `[clip] from A to B seconds` fills it with a new form instead of extending the
+  lived one. `black for N seconds` follows the lived form.
+- **Words in Rust, not in Mother.** The track, piece, razor and Delete were added to the
+  reader's closed noun list and to Rust code. Mother is meant to hold the language, with
+  new meanings defined in Trio and loaded while she runs (`docs/MOTHER-LANGUAGE-PILOT.md`).
+
+Next, by the protocol: write the razor and Delete again as fields in the lived grammar, read
+their confession, and let it say what is missing.
