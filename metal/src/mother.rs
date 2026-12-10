@@ -276,6 +276,13 @@ struct State<'n, 's, 'w> {
     /// What the last clip sailing left in the receive room: cargo length, clip length, the
     /// Keep's hash and the grant. None as soon as anything else writes that room.
     play_held: Option<(usize, usize, [u8; 32], u64)>,
+    /// The reel whose bytes the receive room holds while play_held is Some.
+    held_clip: SmallText<32>,
+    /// A held turn: the playhead runs over its pieces; the hand holds a razor or an eraser.
+    turn_on: bool,
+    hand_tool: usize,
+    /// The size of the last frame a ship decoded: black is shown at that size.
+    frame_dims: (usize, usize),
     /// The live stage as last drawn, for clicks on the field's own controls.
     stage_area: core::cell::Cell<(usize, usize, usize, usize)>,
     web_kind: Kind,
@@ -781,6 +788,8 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         self.play = crate::transport::State::new();
         self.play_on = false;
         self.play_held = None;
+        self.turn_on = false;
+        self.hand_tool = 0;
         self.child_left.clear();
         self.child_right.clear();
         self.focus_right = false;
@@ -819,6 +828,10 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         let mut list_files: [SmallText<32>; 8]=core::array::from_fn(|_| SmallText::new());
         let mut list_count=0;
         let mut clip_count=0;
+        let mut turn_total=0u64;
+        let mut turn_black_at_0=false;
+        let mut turn_seen=false;
+        let mut film_us=0u64;
         {
             let defs = field::read(self.definitions.as_str(), m);
             let values = bindings::settle(&defs, self.last_clock.map(|t| [t.h, t.m, t.s]));
@@ -836,7 +849,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             }
             if let Some(Noun::Frame {url})=f.holds(|n| matches!(n,Noun::Frame {..})) {frame_url.set(url);}
             for it in f.intentions() {
-                if let (true, Some(Noun::Clip {file})) = (it.held(), it.noun) {
+                if let (true, Some(Noun::Clip {file} | Noun::Reel {file})) = (it.held(), it.noun) {
                     if clip_count < clips.len() { clips[clip_count].set(file); clip_count += 1; }
                 }
             }
@@ -859,6 +872,20 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                             ship_clip.set(file);
                             ship_at=at_ms;
                             play_wanted=playhead.is_some();
+                        }
+                        // A turn shows its pieces one after another: the ship first takes the
+                        // first piece of a reel, where its in-point stands.
+                        if let Some(Noun::Turn(_))=clip {
+                            play_wanted=playhead.is_some();
+                            turn_seen=true;
+                            turn_total=crate::film::turn_ms(&f);
+                            turn_black_at_0=crate::film::piece_at(&f, 0).map_or(false, |(_, _, _, p)| p.black());
+                            if let Some((_, _, p))=crate::film::pieces(&f).find(|x| !x.2.black()) {
+                                ship_wanted=true;
+                                ship_clip.set(crate::film::reel_file(&f, p.material).unwrap_or(""));
+                                ship_at=p.into_ms;
+                            }
+                            if let Some(Noun::Film(fm))=f.holds(|n| matches!(n, Noun::Film(_))) { film_us=1_000_000/fm.fps.max(1) as u64; }
                         }
                         // A list stands for the clip chosen in it; which one is settled below, on the disk.
                         if let Some(Noun::List(l))=clip {
@@ -895,6 +922,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             }
         }
         self.days = next_days;
+        self.turn_on = turn_seen;
         self.days_focused = next_days.is_some();
         self.days_date_err = next_date_err;
         if list_count>0 {
@@ -948,6 +976,11 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                         self.play.duration_ms = duration;
                         self.play.frame_us = us;
                     }
+                    // Over a turn the playhead runs the length of its pieces, on the film's frames.
+                    if self.turn_on {
+                        self.play.duration_ms = turn_total;
+                        if film_us > 0 { self.play.frame_us = film_us; }
+                    }
                     self.banner.set(line.as_str());
                     if self.witness {
                         let mut w = SmallText::<320>::new();
@@ -975,6 +1008,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             self.frame_error = if self.ship_error.is_some() || self.ship_frame_len == 0 { Some("its ship did not run") } else {
                 match crate::frame::decode(&self.ship_frame[..self.ship_frame_len]) {
                     Ok(bmp) => {
+                        self.frame_dims = (bmp.width, bmp.height);
                         if self.witness {
                             let mut w = SmallText::<200>::new();
                             let _ = write!(w, "frame: decoded by a ship {}x{} BMP, {} bytes, CRC32 {:#010X}\r\n", bmp.width, bmp.height, self.ship_frame_len, crate::png::crc32(bmp.bytes));
@@ -990,6 +1024,9 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 self.banner.set(if self.play_on { "Video decoded by a native ship from the disk - Play / Stop or space" } else { "Video frame decoded by a native ship from the disk - still frame only" });
             }
         }
+        // A turn that opens on black shows black at 0, once the ship has told the frame size.
+        if self.turn_on && turn_black_at_0 && self.frame_from_ship { self.play_frame(0); }
+        if self.turn_on { self.hand_said(); }
         if self.days.is_some() {
             self.witness_days("open");
         }
@@ -1079,6 +1116,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 let o = crate::native::run(&cargo[..n], &kept, grant, size as u32, 64 * 1024, 1 << 30, crate::frame::MAX_BYTES,
                     |i| { let i = i as usize; if i < 16 { req[i] } else { clip_bytes[i - 16] } }, self.ship_frame)?;
                 self.play_held = Some((n, c, kept, bytes));
+                self.held_clip.set(file);
                 o
             }
         };
@@ -1106,8 +1144,10 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         Ok(Sailed { bytes, written: o.written, calls: o.calls, timing: None })
     }
 
-    /// The playhead moved to a new frame: the same ship reads the same clip there.
+    /// The playhead moved to a new frame: the same ship reads the same clip there. Over a
+    /// turn, the piece standing there says which reel and where in it; black is black.
     fn play_frame(&mut self, at_ms: u64) {
+        if self.turn_on { self.turn_frame(at_ms); return; }
         let m = Machine { disk: self.disk_usable(), ..self.machine };
         let (mut room, mut ship, mut clip) = (SmallText::<32>::new(), SmallText::<32>::new(), SmallText::<32>::new());
         room.set(self.play_room.as_str());
@@ -1149,6 +1189,221 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             }
         }
         if self.witness { hands::send(w.as_str()); }
+    }
+
+    /// What the hand holds over the turn: the banner says it, and so does the witness.
+    fn hand_said(&mut self) {
+        let mut word = "";
+        let mut next = "";
+        let mut over = SmallText::<32>::new();
+        let mut k = self.hand_tool;
+        {
+            let f = field::read(self.live_str(), self.machine);
+            let n = crate::film::tools(&f).count();
+            if n == 0 { return; }
+            if k >= n { k = 0; }
+            if let Some(t) = crate::film::tools(&f).nth(k) { word = t.word(); over.set(t.over); }
+            if n > 1 { next = crate::film::tools(&f).nth((k + 1) % n).map_or("", |t| t.word()); }
+        }
+        self.hand_tool = k;
+        self.banner.clear();
+        let _ = write!(self.banner, "The hand holds {} over [{}]", word, over.as_str());
+        if !next.is_empty() { let _ = write!(self.banner, " - F7 gives it {}", next); }
+        if self.witness {
+            let mut w = SmallText::<96>::new();
+            let _ = write!(w, "mother: the hand holds {} over [{}]\r\n", word, over.as_str());
+            hands::send(w.as_str());
+        }
+    }
+
+    fn turn_frame(&mut self, at_ms: u64) {
+        let m = Machine { disk: self.disk_usable(), ..self.machine };
+        self.play_shown = at_ms;
+        let (mut name, mut file) = (SmallText::<32>::new(), SmallText::<32>::new());
+        let mut src = 0u64;
+        let black;
+        {
+            let f = field::read(self.live_str(), m);
+            match crate::film::piece_at(&f, at_ms) {
+                Some((_, start, n, p)) => {
+                    name.set(n);
+                    black = p.black();
+                    src = p.into_ms + at_ms.saturating_sub(start).min(p.len_ms.saturating_sub(1));
+                    if !black { file.set(crate::film::reel_file(&f, p.material).unwrap_or("")); }
+                }
+                None => black = true,
+            }
+        }
+        let mut w = SmallText::<256>::new();
+        if black {
+            self.ship_frame_len = black_bmp(self.ship_frame, self.frame_dims.0, self.frame_dims.1);
+            self.frame_error = None;
+            self.frame_from_ship = true;
+            let _ = write!(w, "transport: black at {} ms [{}]\r\n", at_ms, name.as_str());
+            if self.witness { hands::send(w.as_str()); }
+            return;
+        }
+        let t0 = hands::millis();
+        let held = self.play_held.filter(|_| self.held_clip.as_str() == file.as_str());
+        let sailed = match held {
+            Some(h) => self.sail_held(h, src),
+            None => {
+                let (mut room, mut ship) = (SmallText::<32>::new(), SmallText::<32>::new());
+                room.set(self.play_room.as_str());
+                ship.set(self.play_ship.as_str());
+                self.play_clip.set(file.as_str());
+                self.ship_sail(room.as_str(), ship.as_str(), ShipIn::Clip { file: file.as_str(), at_ms: src }, m)
+            }
+        };
+        let result = sailed
+            .and_then(|sailed| crate::frame::decode(&self.ship_frame[..sailed.written]).map(|b| (sailed.written, crate::png::crc32(b.bytes), b.width, b.height)));
+        match result {
+            Ok((written, crc, bw, bh)) => {
+                self.ship_frame_len = written;
+                self.frame_dims = (bw, bh);
+                self.ship_error = None;
+                self.frame_error = None;
+                self.frame_from_ship = true;
+                let _ = write!(w, "transport: frame at {} ms, CRC32 {:#010X} (held {}), [{}] is {} at {} ms, {} ms ({})\r\n", at_ms, crc, crate::native::held(),
+                    name.as_str(), file.as_str(), src, hands::millis() - t0, if held.is_some() { "from the receive room" } else { "from the disk" });
+            }
+            Err(reason) => {
+                self.play.playing = false;
+                self.frame_error = Some(reason);
+                self.frame_from_ship = false;
+                let _ = write!(w, "transport: refused at {} ms: {} [{}] (held {})\r\n", at_ms, reason, name.as_str(), crate::native::held());
+            }
+        }
+        if self.witness { hands::send(w.as_str()); }
+    }
+
+    /// Replaces live text [at, end) with `new`; the field stays within Mother's room.
+    fn splice(&mut self, at: usize, end: usize, new: &[u8]) -> Result<(), &'static str> {
+        let len = self.live_len - (end - at) + new.len();
+        if len > MAX_FIELD_BYTES { return Err("the field would outgrow Mother's room"); }
+        self.live_buf.copy_within(end..self.live_len, at + new.len());
+        self.live_buf[at..at + new.len()].copy_from_slice(new);
+        self.live_len = len;
+        Ok(())
+    }
+
+    /// The hand presses on the pieces at `at`: with the razor, an edge (two pieces in turn
+    /// where one was); with the eraser, black of the same length. The field's own words are
+    /// rewritten and read again; the playhead keeps its place.
+    fn turn_edit(&mut self, at: u64, razor: bool, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
+        use crate::film::write_length;
+        let base = self.live_buf.as_ptr() as usize;
+        let mut edits: [(usize, usize, SmallText<200>); 3] = core::array::from_fn(|_| (0, 0, SmallText::new()));
+        let mut count = 0;
+        let mut said = SmallText::<160>::new();
+        let result: Result<(), &'static str> = (|| {
+            let f = field::read(self.live_str(), self.machine);
+            let (_, t) = crate::film::turn_of(&f).ok_or("no turn is held")?;
+            let off = |x: &str| -> Result<usize, &'static str> {
+                let p = x.as_ptr() as usize;
+                if p < base || p + x.len() > base + self.live_len { Err("this field's words are not where they were read") } else { Ok(p - base) }
+            };
+            let (_, start, name, p) = crate::film::piece_at(&f, at).ok_or("the hand stands on no piece")?;
+            let it = f.intentions().iter().find(|i| i.held() && i.name().eq_ignore_ascii_case(name)).ok_or("the piece is not held")?;
+            let that_at = off(it.that.trim())?;
+            let that_end = that_at + it.that.trim().len();
+            let mut first = SmallText::<200>::new();
+            if !razor {
+                if p.black() { return Err("the eraser stands on black already"); }
+                let _ = first.write_str("black for ");
+                let _ = write_length(&mut first, p.len_ms);
+                edits[0] = (that_at, that_end, first);
+                count = 1;
+                let _ = write!(said, "the eraser: [{}] is black for ", name);
+                let _ = write_length(&mut said, p.len_ms);
+                return Ok(());
+            }
+            let into = at - start;
+            if into == 0 || into >= p.len_ms { return Err("the razor stands on an edge between pieces"); }
+            // A name for the second piece: the stem and the first free number.
+            let stem = match name.rsplit_once('-') { Some((a, b)) if !a.is_empty() && !b.is_empty() && b.bytes().all(|c| c.is_ascii_digit()) => a, _ => name };
+            let mut fresh = SmallText::<32>::new();
+            let mut n = 2;
+            loop {
+                fresh.clear();
+                let _ = write!(fresh, "{}-{}", stem, n);
+                if !f.intentions().iter().any(|i| i.name().eq_ignore_ascii_case(fresh.as_str())) { break; }
+                n += 1;
+                if n > 999 || fresh.as_str().len() > 32 { return Err("no free name for the second piece"); }
+            }
+            // The first piece keeps its place and is shorter; the second stands after the edge.
+            let mut second = SmallText::<200>::new();
+            if p.black() {
+                let _ = first.write_str("black for ");
+                let _ = second.write_str("black for ");
+            } else {
+                let _ = write!(first, "[{}] for ", p.material);
+                let _ = write!(second, "[{}] for ", p.material);
+            }
+            let _ = write_length(&mut first, into);
+            let _ = write_length(&mut second, p.len_ms - into);
+            let mut there = SmallText::<96>::new();
+            let _ = write!(there, "inside [{}]", p.turn);
+            let reel = if p.black() { p.into } else { p.material };
+            if !reel.is_empty() {
+                let _ = there.write_str(", ");
+                let _ = write_length(&mut there, p.into_ms + into);
+                let _ = write!(there, " into [{}]", reel);
+            }
+            // After the piece's result line: the second piece, standing in the same turn.
+            let r_at = off(it.result)?;
+            let line_end = self.live_str()[r_at..].find('\n').map_or(self.live_len, |e| r_at + e);
+            let mut block = SmallText::<200>::new();
+            let _ = write!(block, "\n\nthere: {}\nthat: {}\nresult: [{}]", there.as_str(), second.as_str(), fresh.as_str());
+            // In the turn, the second piece follows the first.
+            let member = t.names().find(|m| m.eq_ignore_ascii_case(name)).ok_or("the turn does not name the piece")?;
+            let m_end = off(member)? + member.len() + 1;
+            let mut follow = SmallText::<200>::new();
+            let _ = write!(follow, ", [{}]", fresh.as_str());
+            let _ = write!(said, "the razor: an edge in [{}] at {} ms: [{}] then [{}]", name, at, name, fresh.as_str());
+            edits[0] = (that_at, that_end, first);
+            edits[1] = (line_end, line_end, block);
+            edits[2] = (m_end, m_end, follow);
+            count = 3;
+            Ok(())
+        })();
+        let mut w = SmallText::<400>::new();
+        if let Err(why) = result {
+            self.banner.clear();
+            let _ = write!(self.banner, "{}", why);
+            let _ = write!(w, "transport: refused: {}\r\n", why);
+            if self.witness { hands::send(w.as_str()); }
+            return;
+        }
+        // From the back of the text to the front, so each edit's place still holds.
+        let mut order = [0usize, 1, 2];
+        order[..count].sort_unstable_by(|a, b| edits[*b].0.cmp(&edits[*a].0));
+        let grown: usize = edits[..count].iter().map(|e| e.2.as_str().len()).sum::<usize>() + self.live_len;
+        if grown > MAX_FIELD_BYTES {
+            self.banner.set("the field would outgrow Mother's room");
+            if self.witness { hands::send("transport: refused: the field would outgrow Mother's room\r\n"); }
+            return;
+        }
+        for &e in &order[..count] {
+            let (a, b) = (edits[e].0, edits[e].1);
+            let new = edits[e].2.as_str().as_bytes();
+            let mut tmp = [0u8; 200];
+            tmp[..new.len()].copy_from_slice(new);
+            let _ = self.splice(a, b, &tmp[..new.len()]);
+        }
+        let _ = write!(w, "transport: {}\r\n", said.as_str());
+        if self.witness { hands::send(w.as_str()); }
+        let (pos, tool) = (self.play.position_ms, self.hand_tool);
+        self.live_kept = false;
+        self.settle_and_witness(s, back, font);
+        self.hand_tool = tool;
+        if self.play_on {
+            self.play.position_ms = pos.min(self.play.last_ms());
+            let fr = self.play.frame_ms(self.play.position_ms);
+            self.play_frame(fr);
+        }
+        self.banner.clear();
+        let _ = write!(self.banner, "{} - F2 keeps the field", said.as_str());
     }
 
     /// A row of the list was pressed: the playhead stops and stands at the start of that clip.
@@ -1875,6 +2130,9 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 let member = crate::transport::list_of(&f).and_then(|l| l.names().nth(k));
                 file.set(member.and_then(|m| crate::transport::member_file(&f, m)).unwrap_or(""));
             }
+            // The hand over the pieces, holding a razor or an eraser.
+            let on_turn = if self.turn_on { crate::film::turn_hit(&f, self.stage_area.get(), x, y) } else { None };
+            let razor = crate::film::tools(&f).nth(self.hand_tool).or_else(|| crate::film::tools(&f).next()).map(|t| t.razor);
             match crate::transport::hit(&f, self.stage_area.get(), x, y) {
                 Some(crate::transport::Action::Play) => { self.play_start(); return; }
                 Some(crate::transport::Action::Stop) => { self.play_stop(); return; }
@@ -1883,6 +2141,13 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                     return;
                 }
                 None => {}
+            }
+            if let (Some(at), Some(razor)) = (on_turn, razor) {
+                self.play_stop();
+                // The razor leaves its edge where a frame of the film begins.
+                let at = if razor { self.play.frame_ms(at) } else { at };
+                self.turn_edit(at, razor, s, back, font);
+                return;
             }
             if let Some(k) = row { self.choose(k, file.as_str()); return; }
         }
@@ -2494,6 +2759,8 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
                 let frame_bytes: &[u8] = if self.frame_from_ship { &self.ship_frame[..self.ship_frame_len] } else { &self.web_reply[self.frame_body.0..self.frame_body.1] };
                 crate::frame::paint(&mut surface,&f,frame_bytes,(0,STAGE_TOP,stage_w,stage_h),self.frame_error,font);
                 crate::transport::paint(&mut surface,&f,(0,STAGE_TOP,stage_w,stage_h),&self.play,self.chosen,self.list_here,font);
+                let hand=crate::film::tools(&f).nth(self.hand_tool);
+                crate::film::paint(&mut surface,&f,(0,STAGE_TOP,stage_w,stage_h),hand,font);
                 self.stage_area.set((0,STAGE_TOP,stage_w,stage_h));
             }
         } else {
@@ -2758,6 +3025,10 @@ pub fn run(
         play_drawn: 0,
         sail_ms: [0; 4],
         play_held: None,
+        held_clip: SmallText::new(),
+        turn_on: false,
+        hand_tool: 0,
+        frame_dims: (320, 180),
         stage_area: core::cell::Cell::new((0, 0, 0, 0)),
         web_kind: Kind::Html,
         web_latin1: false,
@@ -2902,6 +3173,16 @@ pub fn run(
                     _ => {}
                 }
                 dirty = true;
+                continue;
+            }
+            // F7 gives the hand the next tool the field puts at the hand.
+            if matches!(k, Key::F7) && state.turn_on && !state.shelf_mode {
+                let n = crate::film::tools(&field::read(state.live_str(), state.machine)).count();
+                if n > 1 {
+                    state.hand_tool = (state.hand_tool + 1) % n;
+                    state.hand_said();
+                    dirty = true;
+                }
                 continue;
             }
             if matches!(k, Key::F6) && state.door_count > 1 && !state.shelf_mode {
@@ -3277,4 +3558,23 @@ pub fn run(
         }
         core::hint::spin_loop();
     }
+}
+
+/// A black frame of the given size, as the canonical BMP a ship writes.
+fn black_bmp(out: &mut [u8], w: usize, h: usize) -> usize {
+    let stride = (w * 3 + 3) & !3;
+    let n = 54 + stride * h;
+    if n > out.len() { return 0; }
+    out[..n].fill(0);
+    out[0] = b'B';
+    out[1] = b'M';
+    out[2..6].copy_from_slice(&(n as u32).to_le_bytes());
+    out[10..14].copy_from_slice(&54u32.to_le_bytes());
+    out[14..18].copy_from_slice(&40u32.to_le_bytes());
+    out[18..22].copy_from_slice(&(w as u32).to_le_bytes());
+    out[22..26].copy_from_slice(&(h as u32).to_le_bytes());
+    out[26..28].copy_from_slice(&1u16.to_le_bytes());
+    out[28..30].copy_from_slice(&24u16.to_le_bytes());
+    out[34..38].copy_from_slice(&((stride * h) as u32).to_le_bytes());
+    n
 }

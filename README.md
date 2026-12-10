@@ -156,6 +156,15 @@ way is decided. The words live in metal's reader, so bare metal holds them
 too. Proved with `desktop/doors.py` (17/17 on Windows and Linux) and metal's
 host tests; see GRAMMAR.md, "doors in the border".
 
+**The razor and the eraser.** The video editor is a grammar farm, and its
+words have no verbs. `fields/video-editor-razor.trio` holds a film, a reel,
+pieces in turn, and `a razor` and `an eraser` standing at `the hand, over
+[reels]`. A press with the razor leaves an edge: two pieces in turn, the
+second `N seconds into` its reel. A press with the eraser leaves `black for
+N seconds`. Each press rewrites the field's own words, and F2 keeps them.
+Proved with `desktop/razor.py` (27/27 on Windows and Linux); see
+GRAMMAR.md, "the razor and the eraser" and "no verbs".
+
 Build with `cargo build --release` in `desktop/`, then run
 `trio-desktop [field.trio] [--store path]`.
 

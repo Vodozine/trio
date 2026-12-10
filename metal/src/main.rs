@@ -35,6 +35,7 @@ mod arena;
 mod native;
 mod harbour;
 mod transport;
+mod film;
 mod door;
 
 use core::fmt::{self, Write};

@@ -747,11 +747,12 @@ namespace Trio
             return clip;
         }
 
+        // A new piece's name is one prose can say: the old name, a dash, the first free number.
         static string UniqueClipId(CutProject p, string baseId)
         {
             for (int n = 2; ; n++)
             {
-                string id = baseId + "." + n;
+                string id = baseId + "-" + n;
                 if (CutModel.FindClip(p, id) == null) return id;
             }
         }

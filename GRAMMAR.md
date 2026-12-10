@@ -1008,3 +1008,71 @@ both readers (`metal/src/transport.rs`, `harbour.rs`, `door.rs`; `substrate/Tran
 
 Proof: metal host tests 64/64; desktop `editor.py` 9/9, `doors.py` 17/17, `hand.py` 10/10;
 Windows DecodeTests 21, PlayTests 41, FilesTests 36, H264FieldTests 18, Harbour 16.
+
+## Field notes: the razor and the eraser (10 December 2026)
+
+Decided with the user: the tools are named **a razor** and **an eraser**; their place is
+**the hand, over [reels]**; a piece's in-point is a time place, **inside [reels], N seconds
+into [a]**; a gap is **black for N seconds**; lists are the lived cut grammar. No new verbs:
+the razor and the eraser are things the hand carries, and the hand over the pieces is their
+place. Written first as `tests/razor/razor-turn.trio`, then `fields/video-editor-razor.trio`:
+
+```trio
+there: the workspace
+that: a film, 320 by 180, 10 frames a second
+result: [film]
+
+there: the shelf
+that: a reel from "screen.mp4"
+result: [screen]
+
+there: inside [film], the picture lane
+that: [whole], in turn
+result: [reels]
+
+there: inside [reels]
+that: [screen] for 15.3 seconds
+result: [whole]
+
+there: inside [timeline-window], from 16,10 to 98,90
+that: a playhead over [reels]
+result: [playhead]
+
+there: the hand, over [reels]
+that: a razor
+result: [razor]
+
+there: the hand, over [reels]
+that: an eraser
+result: [eraser]
+
+there: inside [mother.h264-room], at [playhead]
+that: [reels], through [harbour.h264]
+result: [frame]
+```
+
+- **Metal's reader now holds the lived cut words** (`metal/src/film.rs`, so bare metal and
+  the desktop): a film in the workspace, a reel on the shelf (a name in the store), a turn
+  in the picture lane, pieces in turn, black, and the two tools. A playhead stands over a
+  turn and a ship takes a turn; the playhead draws the pieces along its foot.
+- **The hand.** A press with the razor leaves an edge on the film's frame under the hand:
+  two pieces in turn where one was, the second standing that far into the reel. A press with
+  the eraser leaves black of the piece's length, its there unchanged. Each press rewrites the
+  live field's own words and Mother reads it again; F2 keeps it. F7 gives the hand the next
+  tool the field puts at the hand.
+- **Refused by name:** a piece its turn does not name; an in-point in another reel; black
+  outside a turn; a turn of reels of two kinds (one ship takes every piece); the eraser on
+  black; the razor on an edge; a length in frames on metal (seconds only there, for now);
+  the sound lane on metal.
+- **Windows** reads the same words (`substrate/CutProse.cs`): black is a gap, an in-point
+  sets the piece's start in its reel. The cut editor's own freeze now says both instead of
+  refusing ("prose has no word for an in-point / a gap yet"), so a split piece keeps its
+  in-point and a piece removed without closing the gap freezes as black. Lengths freeze as
+  exact decimal seconds when they can (`1.5 seconds`, not `45 frames`); a split's second
+  half is named `x-2`, a name prose can say.
+- Metal's reader holds up to 24 intentions (was 16), so a few edges fit in one field.
+
+Proof: `desktop/razor.py` 27/27 on Windows and Linux (every frame before the edge is the
+Windows ship's frame for its time, black after; the kept words read back from the store; two
+pieces out of the reel's order show the right reel time); `tools/test-razor.ps1` 16/16
+(razor-turn.trio holds 7 of 7; freezes read back as the same film); metal host tests 66/66.

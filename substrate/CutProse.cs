@@ -7,6 +7,9 @@
 //   [opening], [closing], in turn                     [reels]     — a result made of results
 //   [a] for 3 seconds                                 [opening]   — inside [reels]
 //   a dissolve                                        [crossing]  — between [opening] and [closing], half a second wide
+//   [a] for 2 seconds                                 [rest]      — inside [reels], 1 second into [a]: its in-point
+//   black for 2 seconds                               [gap]       — inside [reels]: nothing shown, the same length
+//   a razor / an eraser                               [razor]     — the hand, over [reels]: things the hand carries
 //
 // The cut is not the film and not a verb: it is a place in time, the edge where one piece
 // of a turn meets the next. With no intention there, the edge is a plain cut. An intention
@@ -62,10 +65,11 @@ namespace Trio
                 PlaceSay = "inside [film], the picture|sound lane", InsideKinds = new[] { "film" },
                 PlaceWhy = "a turn stands inside [a film], in the picture lane or the sound lane" },
 
-            new Noun { Name = "piece", Head = M + " for " + Named("len"), Say = "[name] for <length>", Flag = "piece",
+            // A piece, or black of a length. Its in-point is a time place: "N seconds into [its reel]".
+            new Noun { Name = "piece", Head = "(?:" + M + "|(?<black>black))" + " for " + Named("len"), Say = "[name] for <length> / black for <length>", Flag = "piece",
                 MaterialKinds = new[] { "reel", "voice" },
-                Place = "inside " + S + @"(?:, the (?<lane>picture|sound) lane)?(?:, while " + T + ")?",
-                PlaceSay = "inside [turn] | inside [film], the picture|sound lane, while [turn]",
+                Place = "inside " + S + @"(?:, the (?<lane>picture|sound) lane)?(?:, while " + T + ")?(?:, " + Named("into") + @" into \[(?<into>[\w-]+)\])?",
+                PlaceSay = "inside [turn][, <length> into [reel]] | inside [film], the picture|sound lane, while [turn]",
                 InsideKinds = new[] { "turn", "film" }, TimeKinds = new[] { "turn" },
                 PlaceWhy = "a piece stands inside [a turn], or inside [a film], in a lane, while [a turn]",
                 Mods = new[] {
@@ -81,6 +85,14 @@ namespace Trio
                 PlaceSay = "between [a] and [b][, <length> wide]", TimeKinds = new[] { "piece" },
                 PlaceWhy = "a cut stands between [a piece] and [the next], as wide as it lasts",
                 CheckHead = h => h.Groups["old"].Success ? "how long it lasts belongs to the place: between [a piece] and [the next], " + h.Groups["old"].Value.Substring(6) + " wide" : null },
+
+            // The razor and the eraser: things the hand carries; the hand over the pieces is their place.
+            new Noun { Name = "razor", Head = "a razor", Flag = "razor",
+                Place = "the hand, over " + S, PlaceSay = "the hand, over [turn]", InsideKinds = new[] { "turn" },
+                PlaceWhy = "a razor stands at the hand, over [a turn]" },
+            new Noun { Name = "eraser", Head = "an eraser", Flag = "eraser",
+                Place = "the hand, over " + S, PlaceSay = "the hand, over [turn]", InsideKinds = new[] { "turn" },
+                PlaceWhy = "an eraser stands at the hand, over [a turn]" },
 
             // Saving and copying: shared across every species (Keeping in Words.cs).
             Keeping.For("film"),
@@ -270,10 +282,19 @@ namespace Trio
                     case "piece":
                     {
                         var place = First(r, "place"); var time = First(r, "time");
-                        var material = Of(First(r, "material").Name);
+                        bool black = r.Head.Groups["black"].Success;
+                        var material = black ? null : Of(First(r, "material").Name);
                         string lane = r.Place.Groups["lane"].Value.ToLowerInvariant();
                         long len = Len(r, fps);
                         if (len <= 0) { fell |= Unhold(r, "a piece lasts longer than no time"); break; }
+                        if (r.Place.Groups["into"].Success)
+                        {
+                            string into = r.Place.Groups["into"].Value.ToLowerInvariant();
+                            if (!black && into != First(r, "material").Name) { fell |= Unhold(r, "a piece's in-point names its own reel: [a] for …, inside [turn], N seconds into [a]"); break; }
+                            var reel = Of(into);
+                            if (black && (reel == null || !reel.Held || reel.Noun.Name != "reel")) { fell |= Unhold(r, "its in-point names [" + into + "], which is not a held reel"); break; }
+                        }
+                        if (black && place.Kind != "turn") { fell |= Unhold(r, "black stands inside [a turn], between pieces"); break; }
                         if (place.Kind == "turn")
                         {
                             if (lane.Length > 0 || time != null) { fell |= Unhold(r, "a piece in turn takes its lane and time from [" + place.Name + "]"); break; }
@@ -285,6 +306,11 @@ namespace Trio
                         {
                             if (lane.Length == 0) { fell |= Unhold(r, "a piece standing in the film needs a lane"); break; }
                             if (time == null) { fell |= Unhold(r, "a piece standing in the film needs a time: while [a turn]"); break; }
+                        }
+                        if (black)
+                        {
+                            if (lane != "picture") fell |= Unhold(r, "black is a picture; the sound lane has no word for silence yet");
+                            break;
                         }
                         string kind = material.Noun.Name;
                         if (lane == "picture" && kind != "reel") { fell |= Unhold(r, "the picture lane shows reels; [" + First(r, "material").Name + "] is a voice"); break; }
@@ -432,6 +458,7 @@ namespace Trio
             {
                 Reading r = pair.Value; Intention it = pair.Key;
                 if (!r.Held || r.Noun.Name != "piece") continue;
+                if (r.Head.Groups["black"].Success) continue;   // black: nothing shown there, a gap of its length
                 string name = Clause.NameOf(it);
                 var place = First(r, "place"); var time = First(r, "time");
                 string lane = place.Kind == "turn" ? Of(place.Name).Place.Groups["lane"].Value : r.Place.Groups["lane"].Value;
@@ -440,7 +467,7 @@ namespace Trio
                     Id = name, AssetId = First(r, "material").Name,
                     TrackId = TrackFor(lane.ToLowerInvariant()),
                     Start = place.Kind == "turn" ? starts[name] : starts[time.Name],
-                    In = 0, Length = Len(r, fps),
+                    In = r.Place.Groups["into"].Success ? Math.Max(0, CutWords.Frames(r.Place, "into", fps)) : 0, Length = Len(r, fps),
                     FadeIn = easeIn.ContainsKey(name) ? easeIn[name] : Ease(r, "fade-in", "in", fps),
                     FadeOut = easeOut.ContainsKey(name) ? easeOut[name] : Ease(r, "fade-out", "out", fps),
                     Gain = r.Mods.ContainsKey("gain") ? double.Parse(r.Mods["gain"].Groups["gain"].Value, CultureInfo.InvariantCulture) / 100 : 1,
@@ -463,6 +490,9 @@ namespace Trio
                 if (f == frames) return n + " seconds";
                 if (f > frames) break;
             }
+            // Seconds with up to three decimals when they say the length exactly; frames otherwise.
+            string d = (frames / fps).ToString("0.###", CultureInfo.InvariantCulture);
+            if (frames > 0 && d.Contains(".") && (long)Math.Round(double.Parse(d, CultureInfo.InvariantCulture) * fps) == frames) return d + " seconds";
             return frames == 1 ? "1 frame" : frames + " frames";
         }
 
@@ -507,7 +537,6 @@ namespace Trio
                 if (used.Contains(c.Id)) { why = "[" + c.Id + "] names two things"; return null; }
                 used.Add(c.Id);
                 if (string.IsNullOrEmpty(c.AssetId)) { why = "[" + c.Id + "] is a title; prose has no titles yet"; return null; }
-                if (c.In != 0) { why = "[" + c.Id + "] starts " + Word(c.In, fps) + " into its reel; prose has no word for an in-point yet"; return null; }
                 if (c.Opacity != 1 || c.X != 0 || c.Y != 0 || c.Scale != 1) { why = "[" + c.Id + "] is moved, scaled or faded in place; prose has no words for that yet"; return null; }
                 if (!string.IsNullOrEmpty(c.LinkId)) { why = "[" + c.Id + "] is linked to another piece; prose has no link yet"; return null; }
                 if (c.Length <= 0) { why = "[" + c.Id + "] lasts no time"; return null; }
@@ -550,20 +579,31 @@ namespace Trio
                 if (standing.ContainsKey(lane))
                 {
                     var c = clips[0];
-                    pieceBlocks.Add(Block("inside [" + film + "], the " + lane + " lane, while [" + laneTurn[lane == "picture" ? "sound" : "picture"] + "]",
+                    pieceBlocks.Add(Block("inside [" + film + "], the " + lane + " lane, while [" + laneTurn[lane == "picture" ? "sound" : "picture"] + "]" + Into(c, fps),
                         Piece(c, c.FadeIn, c.FadeOut, fps), Result(c.Note, c.Id, "a piece")));
                     continue;
                 }
                 string turn = laneTurn[lane];
                 var ins = new Dictionary<string, long>(); var outs = new Dictionary<string, long>();
                 foreach (var c in clips) { ins[c.Id] = c.FadeIn; outs[c.Id] = c.FadeOut; }
-                if (clips[0].Start != 0) { why = "[" + clips[0].Id + "] starts " + Word(clips[0].Start, fps) + " in; a turn begins with the film, and prose has no word for a gap yet"; return null; }
+                // A gap in the picture lane is black of its length; the sound lane has no word for silence yet.
+                var blackBefore = new Dictionary<string, long>();
+                if (clips[0].Start != 0)
+                {
+                    if (lane != "picture") { why = "[" + clips[0].Id + "] starts " + Word(clips[0].Start, fps) + " in; the sound lane has no word for silence yet"; return null; }
+                    blackBefore[clips[0].Id] = clips[0].Start;
+                }
                 for (int i = 1; i < clips.Count; i++)
                 {
                     CutClip x = clips[i - 1], y = clips[i];
                     long overlap = x.Start + x.Length - y.Start;
                     string[] k; kept.Cuts.TryGetValue(x.Id + "|" + y.Id, out k);
-                    if (overlap < 0) { why = "a gap of " + Word(-overlap, fps) + " between [" + x.Id + "] and [" + y.Id + "]; prose has no word for a gap yet"; return null; }
+                    if (overlap < 0)
+                    {
+                        if (lane != "picture") { why = "a gap of " + Word(-overlap, fps) + " between [" + x.Id + "] and [" + y.Id + "]; the sound lane has no word for silence yet"; return null; }
+                        blackBefore[y.Id] = -overlap;
+                        continue;
+                    }
                     if (overlap > 0)
                     {
                         if (x.FadeOut != overlap || y.FadeIn != overlap) { why = "[" + x.Id + "] and [" + y.Id + "] overlap by " + Word(overlap, fps) + " without dissolving into each other"; return null; }
@@ -577,8 +617,15 @@ namespace Trio
                 var names = new List<string>();
                 foreach (var c in clips)
                 {
+                    long gap;
+                    if (blackBefore.TryGetValue(c.Id, out gap))
+                    {
+                        string b = claim(null, "black");
+                        names.Add("[" + b + "]");
+                        pieceBlocks.Add(Block("inside [" + turn + "]", "black for " + Word(gap, fps), Result(null, b, "black, nothing shown")));
+                    }
                     names.Add("[" + c.Id + "]");
-                    pieceBlocks.Add(Block("inside [" + turn + "]", Piece(c, ins[c.Id], outs[c.Id], fps), Result(c.Note, c.Id, "a piece")));
+                    pieceBlocks.Add(Block("inside [" + turn + "]" + Into(c, fps), Piece(c, ins[c.Id], outs[c.Id], fps), Result(c.Note, c.Id, "a piece")));
                 }
                 var tk = kept.Turns.ContainsKey(lane) ? kept.Turns[lane] : null;
                 turnBlocks.Add(Block("inside [" + film + "], the " + lane + " lane", string.Join(", ", names.ToArray()) + ", in turn",
@@ -613,6 +660,12 @@ namespace Trio
         static string Block(string there, string that, string result)
         {
             return "\r\nthere:   " + there + "\r\nthat:    " + that + "\r\nresult:  " + result + "\r\n";
+        }
+
+        // A piece's in-point, said as a time place: ", 4 seconds into [a]".
+        static string Into(CutClip c, double fps)
+        {
+            return c.In == 0 ? "" : ", " + Word(c.In, fps) + " into [" + c.AssetId + "]";
         }
 
         static string Piece(CutClip c, long fadeIn, long fadeOut, double fps)

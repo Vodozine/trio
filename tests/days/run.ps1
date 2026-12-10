@@ -66,11 +66,13 @@ foreach ($c in $cases.Keys) {
 }
 # Freezing, as the editor's Save does: edits prose can say are frozen and read back the same;
 # the rest are refused by name (exit 2), never written.
+# Since 10 December 2026 prose says an in-point ("N seconds into [a]") and a gap in the picture
+# lane ("black for N seconds"), so opening.In=10 and closing.Start=100 freeze and read back.
 & $csc /nologo /out:"$out\CutFreeze.exe" "$root\tools\days\CutFreeze.cs"
 & $csc /nologo /out:"$out\CutCompare.exe" "$root\tools\days\CutCompare.cs"
 $freezes = [ordered]@{
   '' = 0; 'closing.Length=120' = 0; 'line.Gain=0.5' = 0; 'opening.Length=97 closing.Start=82' = 0
-  'closing.Start=100' = 2; 'line.Length=240' = 2; 'opening.In=10' = 2; 'opening.Scale=2' = 2
+  'closing.Start=100' = 0; 'line.Length=240' = 2; 'opening.In=10' = 0; 'opening.Scale=2' = 2
 }
 foreach ($e in $freezes.Keys) {
   $edits = @($e -split ' ' | Where-Object { $_ })

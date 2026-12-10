@@ -5,7 +5,7 @@
 
 use core::fmt::{self, Write};
 
-pub const MAX: usize = 16;
+pub const MAX: usize = 24;
 
 /// Which host holds the field. The reader and Mother are the same everywhere; only what
 /// they say about the machine's own clock, screen and witness differs. Metal unless the
@@ -156,6 +156,16 @@ pub enum Noun<'a> {
     Playhead(crate::transport::Playhead<'a>),
     /// `a list of [a], [b]` inside a window.
     List(crate::transport::List<'a>),
+    /// The lived cut grammar (film.rs): `a film, …` in the workspace.
+    Film(crate::film::Film),
+    /// `a reel from "file"` on the shelf.
+    Reel { file: &'a str },
+    /// `[a], [b], in turn`, inside [film], the picture lane.
+    Turn(crate::film::Turn<'a>),
+    /// `[reel] for N seconds` or `black for N seconds`, inside [turn].
+    Piece(crate::film::Piece<'a>),
+    /// `a razor` or `an eraser`, at the hand, over [turn].
+    Tool(crate::film::Tool<'a>),
     Binding(crate::bindings::Binding<'a>),
     Face { seconds: bool },
     Timer,
@@ -193,6 +203,11 @@ impl<'a> Noun<'a> {
             Noun::Button(_) => "hand-hold",
             Noun::Playhead(_) => "playhead",
             Noun::List(_) => "list",
+            Noun::Film(_) => "film",
+            Noun::Reel { .. } => "reel",
+            Noun::Turn(_) => "turn",
+            Noun::Piece(p) => if p.black() { "black" } else { "piece" },
+            Noun::Tool(t) => if t.razor { "razor" } else { "eraser" },
             Noun::Binding(_) => "bound value or text",
             Noun::Face { .. } => "face",
             Noun::Timer => "timer",
@@ -271,6 +286,11 @@ impl<'a> Noun<'a> {
             Noun::Ship(_) => "a ship stands inside an environment Mother holds: inside [mother.name]",
             Noun::Window(_) => "a window needs canvas bounds",
             Noun::Button(_) | Noun::Playhead(_) | Noun::List(_) => "a control stands inside [a window], from x,y to x,y",
+            Noun::Film(_) => "a film stands in the workspace",
+            Noun::Reel { .. } => "a reel waits on the shelf",
+            Noun::Turn(_) => "a turn stands inside [a film], in the picture lane",
+            Noun::Piece(_) => "a piece stands inside [a turn]",
+            Noun::Tool(_) => "a razor or an eraser stands at the hand, over [a turn]",
             Noun::Binding(_) => "values stand at the clock or the field itself; text stands at pixels, at x,y, size 1..8",
             Noun::Face { .. } => "the time of day is shown only on pixels, at the middle or under a shown result",
             Noun::Timer => "the seconds awake are shown only on pixels, at the middle or under a shown result",
@@ -345,6 +365,10 @@ pub enum Why<'a> {
     StoreRefused(&'static str),
     DaysRefused(Noun<'a>, &'static str),
     SoundRefused(Noun<'a>, &'static str),
+    /// A film word read but refused by its own rule.
+    Cut(Noun<'a>, &'static str),
+    /// A film word refused before it was read whole.
+    CutWords(&'static str),
     TooLong,
 }
 
@@ -380,6 +404,8 @@ impl fmt::Display for Why<'_> {
                 RefWhy::Itself => write!(f, "{}: its material [{}] is itself", n.name(), x),
                 RefWhy::NotShown => write!(f, "{}: its material [{}] is not {}", n.name(), x, match n {
                     Noun::Ship(_) | Noun::Playhead(_) | Noun::List(_) => "a clip",
+                    Noun::Piece(_) => "a reel",
+                    Noun::Turn(_) => "a piece standing inside this turn",
                     Noun::Button(_) => "a playhead",
                     Noun::Shown { .. } => "a ship",
                     _ => "a tone",
@@ -389,6 +415,8 @@ impl fmt::Display for Why<'_> {
             Why::StoreRefused(reason) => write!(f, "the store: {}", reason),
             Why::DaysRefused(n, reason) => write!(f, "{}: {}", n.name(), reason),
             Why::SoundRefused(n, reason) => write!(f, "{}: {}", n.name(), reason),
+            Why::Cut(n, reason) => write!(f, "{}: {}", n.name(), reason),
+            Why::CutWords(reason) => write!(f, "cut: {}", reason),
             Why::TooLong => write!(f, "more than this hand can read at once"),
         }
     }
@@ -717,6 +745,30 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
         }
         return;
     }
+    if crate::film::claims_film(it.that) || crate::film::claims_reel(it.that) || crate::film::claims_turn(it.that)
+        || crate::film::claims_piece(it.that) || crate::film::claims_tool(it.that) {
+        let read = if crate::film::claims_film(it.that) {
+            crate::film::film(it.there, it.that).map(Noun::Film)
+        } else if crate::film::claims_reel(it.that) {
+            crate::film::reel(it.there, it.that).map(|file| Noun::Reel { file })
+        } else if crate::film::claims_turn(it.that) {
+            crate::film::turn(it.there, it.that).map(Noun::Turn)
+        } else if crate::film::claims_piece(it.that) {
+            crate::film::piece(it.there, it.that).map(Noun::Piece)
+        } else {
+            crate::film::tool(it.there, it.that).map(Noun::Tool)
+        };
+        match read {
+            Ok(noun) => {
+                it.noun = Some(noun);
+                it.place = place_for(noun, it.there).unwrap_or(Place::Values);
+                if matches!(noun, Noun::Reel { .. }) && !m.disk { it.why = Some(Why::NotOffered(noun, "a disk")); }
+                else if matches!(noun, Noun::Tool(_)) && !m.pointer { it.why = Some(Why::NotOffered(noun, "a pointer")); }
+            }
+            Err(reason) => it.why = Some(Why::CutWords(reason)),
+        }
+        return;
+    }
     if crate::frame::claims(it.that.trim()) {
         match crate::frame::parse(it.that) {
             Ok(url) => {
@@ -872,6 +924,7 @@ fn reading<'a>(it: &mut Intention<'a>, m: Machine) {
 
     match noun {
         Noun::Frame {..} | Noun::Shown { .. } | Noun::Clip { .. } | Noun::Environment { .. } | Noun::Ship(_) | Noun::Button(_) | Noun::Playhead(_) | Noun::List(_) | Noun::Door(_) | Noun::Choice(_) => {},
+        Noun::Film(_) | Noun::Reel { .. } | Noun::Turn(_) | Noun::Piece(_) | Noun::Tool(_) => {},
         Noun::Binding(_) => {}
         Noun::Face { .. } | Noun::Timer => {
             if !m.pixels {
@@ -1248,6 +1301,10 @@ fn place_for<'a>(noun: Noun<'a>, there: &'a str) -> Option<Place<'a>> {
         Noun::Button(b) => Some(Place::Inside(b.window)),
         Noun::Playhead(p) => Some(Place::Inside(p.window)),
         Noun::List(l) => Some(Place::Inside(l.window)),
+        Noun::Film(_) | Noun::Reel { .. } => Some(Place::Values),
+        Noun::Turn(t) => Some(Place::Inside(t.film)),
+        Noun::Piece(p) => Some(Place::Inside(p.turn)),
+        Noun::Tool(t) => Some(Place::Inside(t.over)),
         Noun::Binding(b) => crate::bindings::place(b, there),
         Noun::Face { .. } | Noun::Timer => {
             if same(t, "pixels") || same(t, "pixels, at the middle") {
@@ -1834,6 +1891,8 @@ fn cascade(f: &mut Field<'_>) {
             let (x, expect_kind, is_material) = match (it.place, it.noun) {
                 (Place::Inside(x), Some(Noun::Frame {..} | Noun::Shown { .. } | Noun::Button(_) | Noun::Playhead(_) | Noun::List(_))) => (x,5u8,false),
                 (Place::Inside(x), Some(Noun::Choice(_))) => (x, 7u8, false),
+                (Place::Inside(x), Some(Noun::Turn(_))) => (x, 8u8, false),
+                (Place::Inside(x), Some(Noun::Piece(_) | Noun::Tool(_))) => (x, 9u8, false),
                 (_, Some(Noun::Ship(crate::harbour::Ship { input: crate::harbour::Input::Named { name, .. }, .. }))) => (name, 6u8, true),
                 (Place::Under(x), _) => (x, 0u8, false),
                 (Place::Beside(x), _) => (x, 1u8, false),
@@ -1872,7 +1931,9 @@ fn cascade(f: &mut Field<'_>) {
                     (3, Some(Noun::DaysHeading)) => true,
                     (4, Some(Noun::Tone)) => true,
                     (5, Some(Noun::Window(_))) => true,
-                    (6, Some(Noun::Clip { .. } | Noun::List(_))) => true,
+                    (6, Some(Noun::Clip { .. } | Noun::List(_) | Noun::Turn(_))) => true,
+                    (8, Some(Noun::Film(_))) => true,
+                    (9, Some(Noun::Turn(_))) => true,
                     (7, Some(Noun::Mother { .. })) => true,
                     _ => false,
                 }
@@ -1902,6 +1963,14 @@ fn cascade(f: &mut Field<'_>) {
             }
         }
     }
+    // A piece stands inside a turn that names it.
+    for i in 0..f.count {
+        let Some(Noun::Piece(p)) = f.all[i].noun else { continue };
+        if !f.all[i].held() { continue; }
+        let me = f.all[i].name();
+        let listed = f.all[..f.count].iter().any(|t| matches!(t.noun, Some(Noun::Turn(tn)) if t.name().eq_ignore_ascii_case(p.turn) && tn.names().any(|n| n.eq_ignore_ascii_case(me))));
+        if !listed { f.all[i].why = Some(Why::Cut(Noun::Piece(p), "it stands inside its turn but is not one of its pieces")); }
+    }
     // Material named beyond the place: a shown frame's ship, a playhead's clip, a ship's
     // playhead; a hand-hold needs the field's playhead. Settled after the cascade, until nothing changes.
     let mut changed = true;
@@ -1918,7 +1987,42 @@ fn cascade(f: &mut Field<'_>) {
                     if !any { f.all[i].why = Some(Why::Window("a hand-hold for play or stop holds the field's playhead, and no playhead is held")); changed = true; }
                     continue;
                 }
-                Noun::Playhead(p) => (p.clip, |n| matches!(n, Some(Noun::Clip { .. } | Noun::List(_)))),
+                Noun::Playhead(p) => (p.clip, |n| matches!(n, Some(Noun::Clip { .. } | Noun::List(_) | Noun::Turn(_)))),
+                Noun::Piece(p) if !p.black() => (p.material, |n| matches!(n, Some(Noun::Reel { .. }))),
+                Noun::Piece(p) if !p.into.is_empty() => (p.into, |n| matches!(n, Some(Noun::Reel { .. }))),
+                Noun::Tool(t) => (t.over, |n| matches!(n, Some(Noun::Turn(_)))),
+                Noun::Turn(t) => {
+                    // Each member is one piece standing inside this turn, held.
+                    let me = f.all[i].name();
+                    let mut bad = None;
+                    for member in t.names() {
+                        let mut named = 0;
+                        let mut target = 0;
+                        for j in 0..f.count {
+                            if f.all[j].name().eq_ignore_ascii_case(member) { named += 1; target = j; }
+                        }
+                        let w = if named == 0 { Some(RefWhy::Nobody) }
+                            else if named > 1 { Some(RefWhy::Twice) }
+                            else if target == i { Some(RefWhy::Itself) }
+                            else if f.all[target].outside || !matches!(f.all[target].noun, Some(Noun::Piece(p)) if p.turn.eq_ignore_ascii_case(me)) { Some(RefWhy::NotShown) }
+                            else if !f.all[target].held() { Some(RefWhy::NotHeld) }
+                            else { None };
+                        if let Some(w) = w { bad = Some((w, member)); break; }
+                    }
+                    if let Some((w, member)) = bad { f.all[i].why = Some(Why::MaterialRef(noun, w, member)); changed = true; continue; }
+                    // One ship takes every piece: a turn holds reels of one kind (one file ending).
+                    let mut kind: Option<&str> = None;
+                    let mut mixed = false;
+                    for member in t.names() {
+                        let Some(p) = crate::film::piece_named(f, member) else { continue };
+                        if p.black() { continue; }
+                        let Some(file) = crate::film::reel_file(f, p.material) else { continue };
+                        let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+                        match kind { None => kind = Some(ext), Some(k) => if !k.eq_ignore_ascii_case(ext) { mixed = true; } }
+                    }
+                    if mixed { f.all[i].why = Some(Why::Cut(noun, "a turn holds reels of one kind")); changed = true; }
+                    continue;
+                }
                 Noun::Choice(c) => {
                     // Each member is one held door.
                     let mut bad = None;
@@ -1979,7 +2083,7 @@ fn cascade(f: &mut Field<'_>) {
                 else if f.all[target].outside || !fits(f.all[target].noun) { Some(RefWhy::NotShown) }
                 else if !f.all[target].held() { Some(RefWhy::NotHeld) }
                 else { None };
-            if let Some(w) = why { f.all[i].why = Some(Why::MaterialRef(noun, w, x)); changed = true; continue; }
+            if let Some(w) = why { f.all[i].why = Some(if matches!(noun, Noun::Tool(_)) { Why::Ref(noun, w, x) } else { Why::MaterialRef(noun, w, x) }); changed = true; continue; }
             // A ship reads its clip where the playhead over that same clip stands.
             if let Noun::Ship(crate::harbour::Ship { input: crate::harbour::Input::Named { name, .. }, .. }) = noun {
                 if let Some(Noun::Playhead(p)) = f.all[target].noun {
@@ -1996,6 +2100,16 @@ fn cascade(f: &mut Field<'_>) {
     if heads > 1 {
         for it in &mut f.all[..f.count] {
             if it.held() && matches!(it.noun, Some(Noun::Playhead(_))) { it.why = Some(Why::Window("one playhead per field")); }
+        }
+    }
+    // One film, one turn in the picture lane.
+    for film in [true, false] {
+        let is = |n: Option<Noun<'_>>| if film { matches!(n, Some(Noun::Film(_))) } else { matches!(n, Some(Noun::Turn(_))) };
+        let why = if film { "the room holds one film" } else { "the picture lane holds one turn" };
+        if f.intentions().iter().filter(|i| !i.outside && is(i.noun)).count() > 1 {
+            for it in &mut f.all[..f.count] {
+                if it.held() && is(it.noun) { it.why = Some(Why::Cut(it.noun.unwrap(), why)); }
+            }
         }
     }
     // One list per field: one chosen clip.

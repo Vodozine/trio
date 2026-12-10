@@ -53,6 +53,8 @@ mod ship;
 mod store;
 #[path = "../../metal/src/transport.rs"]
 mod transport;
+#[path = "../../metal/src/film.rs"]
+mod film;
 #[path = "../../metal/src/web.rs"]
 mod web;
 #[path = "../../metal/src/window.rs"]

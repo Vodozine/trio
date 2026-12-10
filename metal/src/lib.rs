@@ -22,6 +22,7 @@ pub mod frame;
 pub mod ship;
 pub mod harbour;
 pub mod transport;
+pub mod film;
 pub mod door;
 
 #[cfg(test)]

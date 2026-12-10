@@ -177,6 +177,9 @@ pub fn apply(f: &mut Field<'_>, ship_error: Option<&'static str>, missing_clip: 
             Some(Noun::Clip { file }) if missing_clip.map_or(false, |m| m.split(' ').any(|m| m.eq_ignore_ascii_case(file))) => {
                 it.why = Some(Why::Harbour("no such clip in the store"));
             }
+            Some(Noun::Reel { file }) if missing_clip.map_or(false, |m| m.split(' ').any(|m| m.eq_ignore_ascii_case(file))) => {
+                it.why = Some(Why::Harbour("no such reel in the store"));
+            }
             _ => {}
         }
     }

@@ -371,7 +371,7 @@ namespace Trio
             Check(first.Clips.Count == 3 && CutModel.FindClip(first, "c1").Length == 90,
                 "split: source project untouched");
             var left = CutModel.FindClip(split, "c1");
-            var right = CutModel.FindClip(split, "c1.2");
+            var right = CutModel.FindClip(split, "c1-2");
             Check(left != null && right != null && left.Length == 40 && right.Length == 50
                 && right.Start == 40 && right.In == 40, "split: [0,90) becomes [0,40)+[40,90), source in follows");
             Check(left.FadeOut == 0 && right.FadeOut == 15 && right.FadeIn == 0,
@@ -381,11 +381,11 @@ namespace Trio
 
             // linked split cuts the companion too, right halves re-linked together
             var lsplit = CutEdits.Split(layers, "base", 60);
-            Check(CutModel.FindClip(lsplit, "base.2") != null && CutModel.FindClip(lsplit, "voice.2") != null,
+            Check(CutModel.FindClip(lsplit, "base-2") != null && CutModel.FindClip(lsplit, "voice-2") != null,
                 "split: linked companion cut at the same frame");
-            Check(CutModel.FindClip(lsplit, "base.2").LinkId == CutModel.FindClip(lsplit, "voice.2").LinkId
-                && CutModel.FindClip(lsplit, "base.2").LinkId != "pair"
-                && CutModel.FindClip(lsplit, "base.2").LinkId.Length > 0,
+            Check(CutModel.FindClip(lsplit, "base-2").LinkId == CutModel.FindClip(lsplit, "voice-2").LinkId
+                && CutModel.FindClip(lsplit, "base-2").LinkId != "pair"
+                && CutModel.FindClip(lsplit, "base-2").LinkId.Length > 0,
                 "split: right halves share a fresh link");
             ThrowsArg(delegate { CutEdits.Split(first, "c1", 0); }, "split: frame on the edge rejected");
             ThrowsArg(delegate { CutEdits.Split(first, "ghost", 10); }, "split: unknown clip rejected");
@@ -430,7 +430,7 @@ namespace Trio
             var h = new CutHistory(first);
             var v1 = CutEdits.Split(h.Current, "c1", 40);
             h.Apply(v1);
-            var v2 = CutEdits.Remove(h.Current, "c1.2", true);
+            var v2 = CutEdits.Remove(h.Current, "c1-2", true);
             h.Apply(v2);
             Check(h.Current.Clips.Count == v2.Clips.Count, "history: current is the last applied");
             Check(h.Undo() && Diff(h.Current, v1) == null, "history: undo returns the prior snapshot");

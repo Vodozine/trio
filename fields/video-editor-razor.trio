@@ -1,0 +1,53 @@
+field: video-editor-razor
+
+there: the canvas, from 2,2 to 98,70
+that: a window titled "Preview", saying ""
+result: [preview-window]
+
+there: the canvas, from 2,72 to 98,98
+that: a window titled "Timeline", saying ""
+result: [timeline-window]
+
+there: the workspace
+that: a film, 320 by 180, 10 frames a second
+result: [film]
+
+there: the shelf
+that: a reel from "screen.mp4"
+result: [screen]
+
+there: inside [film], the picture lane
+that: [whole], in turn
+result: [reels]
+
+there: inside [reels]
+that: [screen] for 15.3 seconds
+result: [whole]
+
+there: inside [timeline-window], from 2,10 to 14,90
+that: a hand-hold for play and stop
+result: [play]
+
+there: inside [timeline-window], from 16,10 to 98,90
+that: a playhead over [reels]
+result: [playhead]
+
+there: the space key
+that: a hand-hold for play and stop
+result: [space]
+
+there: the hand, over [reels]
+that: a razor
+result: [razor]
+
+there: the hand, over [reels]
+that: an eraser
+result: [eraser]
+
+there: inside [mother.h264-room], at [playhead]
+that: [reels], through [harbour.h264]
+result: [frame]
+
+there: inside [preview-window]
+that: [frame]
+result: [shown-frame]
