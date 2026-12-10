@@ -14,7 +14,7 @@ Each window uses this grammar:
 
 ```trio
 there: the canvas, from 2,2 to 24,70
-that: a window titled "Video files", saying "No video reader yet"
+that: a window titled "Video files", earlier discussion "No video reader yet"
 result: [files-window]
 ```
 

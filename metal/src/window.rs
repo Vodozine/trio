@@ -28,7 +28,7 @@ pub fn parse<'a>(there: &'a str, that: &'a str) -> Result<Window<'a>, &'static s
     let rest = lead(that.trim(), "a window titled ").ok_or("expected a window titled quoted text")?;
     let (title, rest) = quoted(rest).ok_or("window title must be quoted printable ASCII")?;
     if title.is_empty() { return Err("window title is empty"); }
-    let rest = lead(rest, ", saying ").ok_or("expected saying quoted text")?;
+    let rest = lead(rest, ", earlier discussion ").ok_or("expected earlier discussion, then quoted text")?;
     let (message, rest) = quoted(rest).ok_or("window message must be quoted printable ASCII")?;
     if !rest.is_empty() { return Err("unread words after window message"); }
     let rest = lead(there.trim(), "the canvas, from ").ok_or("window needs the canvas, from x,y to x,y")?;
@@ -98,12 +98,12 @@ mod tests {
     }
     #[test]
     fn refuses_bad_geometry_and_unread_words() {
-        let head="a window titled \"Test\", saying \"Empty\"";
+        let head="a window titled \"Test\", earlier discussion \"Empty\"";
         assert!(parse("THE CANVAS, FROM 2,2 TO 98,98",head).is_ok());
         for place in ["the canvas, from 2,2 to 101,98","the canvas, from 24,2 to 2,70","the canvas, from 2,2 to 2,70","the canvas, from -1,2 to 98,98","the canvas, from 2.5,2 to 98,98","elsewhere"] {
             assert!(parse(place,head).is_err(),"{}",place);
         }
-        for bad in ["a window titled \"\", saying \"Empty\"","a window titled \"Test\", saying \"Empty\", playing","a window titled \"Test\", saying \"unclosed"] {
+        for bad in ["a window titled \"\", earlier discussion \"Empty\"","a window titled \"Test\", earlier discussion \"Empty\", playing","a window titled \"Test\", earlier discussion \"unclosed","a window titled \"Test\", saying \"Empty\""] {
             assert!(parse("the canvas, from 2,2 to 98,98",bad).is_err());
         }
     }

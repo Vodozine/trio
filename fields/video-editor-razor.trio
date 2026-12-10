@@ -1,11 +1,11 @@
 field: video-editor-razor
 
 there: the canvas, from 2,2 to 98,70
-that: a window titled "Preview", saying ""
+that: a window titled "Preview", earlier discussion ""
 result: [preview-window]
 
 there: the canvas, from 2,72 to 98,98
-that: a window titled "Timeline", saying ""
+that: a window titled "Timeline", earlier discussion ""
 result: [timeline-window]
 
 there: the workspace

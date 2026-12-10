@@ -705,7 +705,7 @@ Exact installation, semantics and limits: `docs/MOTHER-SHARED-DEFINITIONS.md`.
 
 ## Field notes: shared window layout (9 December 2026)
 
-Windows and metal both read `a window titled "Title", saying "Message"` at
+Windows and metal both read `a window titled "Title", earlier discussion "Message"` at
 `the canvas, from x1,y1 to x2,y2`. Coordinates are whole percentages 0..100,
 with positive width and height. Quoted titles and messages contain printable
 ASCII; titles must not be empty. Each intention paints a bordered pane with a

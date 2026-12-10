@@ -16,7 +16,7 @@ namespace Trio
         public static WindowSpec Read(Intention it)
         {
             if (SpeciesBase.Outside(it)) return null;
-            var head = Regex.Match(it.That.Trim(), "\\Aa window titled \"(?<title>[ -!#-~]+)\", saying \"(?<message>[ -!#-~]*)\"\\z", RegexOptions.IgnoreCase);
+            var head = Regex.Match(it.That.Trim(), "\\Aa window titled \"(?<title>[ -!#-~]+)\", earlier discussion \"(?<message>[ -!#-~]*)\"\\z", RegexOptions.IgnoreCase);
             var place = Regex.Match(it.There.Trim(), @"\Athe canvas, from ([0-9]+),([0-9]+) to ([0-9]+),([0-9]+)\z", RegexOptions.IgnoreCase);
             if (!head.Success || !place.Success) return null;
             var n = new int[4];

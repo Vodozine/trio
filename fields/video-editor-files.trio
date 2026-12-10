@@ -1,15 +1,15 @@
 field: video-editor-files
 
 there: the canvas, from 2,2 to 24,70
-that: a window titled "Video files", saying ""
+that: a window titled "Video files", earlier discussion ""
 result: [files-window]
 
 there: the canvas, from 26,2 to 98,70
-that: a window titled "Preview", saying ""
+that: a window titled "Preview", earlier discussion ""
 result: [preview-window]
 
 there: the canvas, from 2,72 to 98,98
-that: a window titled "Timeline", saying ""
+that: a window titled "Timeline", earlier discussion ""
 result: [timeline-window]
 
 there: the store
