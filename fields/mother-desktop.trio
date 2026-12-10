@@ -1,8 +1,9 @@
 field: mother
 
-# Mother holds everything together. At first start only the AI harness is there: it calls
-# the apps, and the hand keeps what it makes (F2). The room is a capability, not a window:
-# any app the harness calls may run a ship in it as [mother.h264-room].
+# Mother holds everything together and knows what can be done. At first start only the AI
+# harness is there: the AI puts together what the user asks for, from what Mother holds, and
+# the hand keeps it (F2). The room is a capability, not a window: what the AI puts together
+# may run a ship in it as [mother.h264-room].
 
 there:   the canvas
 that:    a shelf of fields, open to the hand and the AI through [ai]

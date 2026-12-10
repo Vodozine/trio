@@ -168,9 +168,10 @@ Windows and Linux); see GRAMMAR.md, "the razor and Delete".
 
 **Mother's field, the harness first.** `fields/mother-desktop.trio` is the field
 that holds everything together: the AI harness (`[ai-harness]`), its doors and
-the H.264 room. At first start only the harness is there. It calls the apps; F2
-keeps what the hand makes, and the shelf shows it at the next start. An app the
-harness calls runs its ship in Mother's room as `[mother.h264-room]`, with
+the H.264 room. At first start only the harness is there. There are no apps: Mother
+knows what can be done, and the AI puts together what the user asks for from
+it. F2 keeps it, and the shelf shows it at the next start. What the AI puts
+together runs its ship in Mother's room as `[mother.h264-room]`, with
 nothing sent to define it. Proved with `desktop/mother.py` (11/11 on Windows and
 Linux); see GRAMMAR.md, "Mother's field, the harness first".
 

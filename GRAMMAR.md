@@ -1057,8 +1057,8 @@ undo. A press on the track does not move the playhead.
 
 Decided with the user: **Mother is the field that holds everything together**; the AI
 harness is one intention in it, named `[ai-harness]`. At first start only the harness is
-there. It calls the apps; the hand keeps what it makes with F2, and the shelf shows it at
-the next start. `fields/mother-desktop.trio` holds the harness, its doors and one room:
+there. There are no apps: Mother knows what can be done, and the AI puts together what the
+user asks for from it. The hand keeps it with F2, and the shelf shows it at the next start. `fields/mother-desktop.trio` holds the harness, its doors and one room:
 
 ```trio
 there:   the canvas
@@ -1070,8 +1070,8 @@ that:    an environment with 262144 bytes of working memory
 result:  [h264-room]
 ```
 
-- **A room in Mother's own field is a capability, not a window.** Nothing draws it. Any app
-  the harness calls may run a ship in it as `inside [mother.h264-room]`, with nothing sent
+- **A room in Mother's own field is a capability, not a window.** Nothing draws it. Whatever the
+  AI puts together may run a ship in it as `inside [mother.h264-room]`, with nothing sent
   to define it first. A ship's `inside [room]` also reads in Mother's own field. A name
   Mother does not hold is refused: "Mother holds no environment by that name".
 - **The field reader holds up to 48 intentions** (was 16), so one Mother field can hold
