@@ -165,8 +165,11 @@ N seconds`. Each press rewrites the field's own words, and F2 keeps them.
 Proved with `desktop/razor.py` (27/27 on Windows and Linux); see
 GRAMMAR.md, "the razor and the eraser" and "no verbs".
 
-Build with `cargo build --release` in `desktop/`, then run
-`trio-desktop [field.trio] [--store path]`.
+Build with `cargo build --release` in `desktop/`, then run `trio-desktop`.
+The program alone is enough: with no field named it holds Mother's desktop
+field, which is built in, and keeps her store in the user's own data folder
+(`%APPDATA%\Trio` on Windows, `~/.local/share/trio` on Linux). A field and a
+store can still be named: `trio-desktop [field.trio] [--store path]`.
 
 ## Runtime proofs and the harvester
 

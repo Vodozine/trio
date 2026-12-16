@@ -7,6 +7,7 @@
 //! `arena.rs` (executable memory for ships; metal's `native.rs` runs them).
 //!
 //! Usage: trio-desktop [field.trio] [--store path.img] [--quiet]
+//! Alone, it holds Mother's desktop field (built in) and keeps her store in the user's data folder.
 //! With no field, it reads fields/mother.trio beside it or in the working folder.
 
 #![allow(dead_code, unused_imports, unused_variables, unused_mut, static_mut_refs)]
@@ -79,15 +80,19 @@ fn main() {
         }
         i += 1;
     }
-    let field_path = field_path.unwrap_or_else(default_field);
-    let source = match std::fs::read_to_string(&field_path) {
-        Ok(s) => s.replace("\r\n", "\n"),
-        Err(e) => {
-            eprintln!("trio-desktop: cannot read {}: {}", field_path.display(), e);
-            std::process::exit(2);
-        }
+    // With no field named, Mother's own desktop field: the one beside the program if it is
+    // there, else the one built in, so the program alone is enough.
+    let source = match field_path.or_else(field_beside) {
+        Some(path) => match std::fs::read_to_string(&path) {
+            Ok(s) => s.replace("\r\n", "\n"),
+            Err(e) => {
+                eprintln!("trio-desktop: cannot read {}: {}", path.display(), e);
+                std::process::exit(2);
+            }
+        },
+        None => MOTHER_FIELD.replace("\r\n", "\n"),
     };
-    let store_path = store_path.unwrap_or_else(|| PathBuf::from("trio-store.img"));
+    let store_path = store_path.unwrap_or_else(default_store);
     // Mother keeps her rooms on the stack, as on metal; give her thread room for them.
     let worker = std::thread::Builder::new()
         .name("mother".into())
@@ -97,11 +102,29 @@ fn main() {
     let _ = worker.join();
 }
 
-fn default_field() -> PathBuf {
-    let beside = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("fields").join("mother.trio")));
-    match beside {
-        Some(p) if p.exists() => p,
-        _ => PathBuf::from("fields").join("mother.trio"),
+/// Mother's desktop field, built into the program.
+const MOTHER_FIELD: &str = include_str!("../../fields/mother-desktop.trio");
+
+fn field_beside() -> Option<PathBuf> {
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let p = dir.join("fields").join("mother-desktop.trio");
+    p.exists().then_some(p)
+}
+
+/// Mother's store in the user's own data folder, so it is the same store from wherever
+/// the program starts. If no such folder can be made, a file where the program started.
+fn default_store() -> PathBuf {
+    let home = |v: &str| std::env::var_os(v).map(PathBuf::from);
+    let dir = if cfg!(windows) {
+        home("APPDATA").map(|d| d.join("Trio"))
+    } else if cfg!(target_os = "macos") {
+        home("HOME").map(|d| d.join("Library").join("Application Support").join("Trio"))
+    } else {
+        home("XDG_DATA_HOME").or_else(|| home("HOME").map(|d| d.join(".local").join("share"))).map(|d| d.join("trio"))
+    };
+    match dir {
+        Some(d) if std::fs::create_dir_all(&d).is_ok() => d.join("trio-store.img"),
+        _ => PathBuf::from("trio-store.img"),
     }
 }
 
