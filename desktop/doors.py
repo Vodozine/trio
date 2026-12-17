@@ -27,12 +27,29 @@ FIELD = ROOT / "tests" / "desktop" / "doors.trio"
 CLOCK = (ROOT / "tests" / "metal" / "clock.trio").read_text(encoding="utf-8")
 FAKE_KEY = "sk-or-v1-trio-doors-proof-not-a-real-key"
 asked = []
+asked2 = []
 
 
 class Mock(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
         asked.append((self.path, body.get("model"), self.headers.get("Authorization"), body["messages"][-1]["content"]))
+        reply = json.dumps({"choices": [{"message": {"role": "assistant", "content": CLOCK}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(reply)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(reply)
+
+    def log_message(self, *a):
+        pass
+
+
+class Mock2(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        asked2.append((self.path, body.get("model"), self.headers.get("Authorization"), body["messages"][-1]["content"]))
         reply = json.dumps({"choices": [{"message": {"role": "assistant", "content": CLOCK}}]}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -56,7 +73,9 @@ def run(name, script_lines):
 
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 8788), Mock)
+server2 = http.server.ThreadingHTTPServer(("127.0.0.1", 8789), Mock2)
 threading.Thread(target=server.serve_forever, daemon=True).start()
+threading.Thread(target=server2.serve_forever, daemon=True).start()
 (OUT / "store.img").unlink(missing_ok=True)
 
 code1, w1, err1 = run("run1", [
@@ -73,7 +92,22 @@ code2, w2, err2 = run("run2", [
     "type clock", "key enter", "wait 8000",
     "quit",
 ])
+code3, w3, err3 = run("run3", [
+    "wait 1500",
+    "key f6", "wait 300",
+    "key f8", "wait 300",
+    "type http://127.0.0.1:8789/v1", "key enter", "wait 300",
+    "type custom-model", "key enter", "wait 300",
+    "type clock", "key enter", "wait 3000",
+    "quit",
+])
+code4, w4, err4 = run("run4", [
+    "wait 1500",
+    "type clock", "key enter", "wait 3000",
+    "quit",
+])
 server.shutdown()
+server2.shutdown()
 
 checks = [
     ("run 1 ends cleanly", code1 == 0),
@@ -93,6 +127,12 @@ checks = [
     ("run 2 does not wait for the key", "waits for the key" not in w2),
     ("run 2 asks OpenRouter with the kept key", "door [openrouter] https://openrouter.ai:443" in w2 and "mother: ai error: HTTP 401" in w2),
     ("only the local ask reached the mock", len(asked) == 1),
+    ("run 3 ends cleanly", code3 == 0),
+    ("F8 saves custom address and model", "mother: door [local] saved: http://127.0.0.1:8789/v1, the model custom-model" in w3),
+    ("run 3 asks the custom door", len(asked2) >= 1 and asked2[0] == ("/v1/chat/completions", "custom-model", None, "clock")),
+    ("run 4 ends cleanly", code4 == 0),
+    ("run 4 remembers saved custom address and model", "mother: door [local] chosen: http://127.0.0.1:8789/v1, the model custom-model" in w4),
+    ("run 4 asks the custom door again", len(asked2) == 2 and asked2[1] == ("/v1/chat/completions", "custom-model", None, "clock")),
 ]
 for label, ok in checks:
     print(("PASS " if ok else "FAIL ") + label)
@@ -101,7 +141,9 @@ print(f"DOORS: {passed} passed, {len(checks) - passed} failed")
 if passed != len(checks):
     print("--- run 1 witness ---\n" + w1 + "\n" + err1[-600:])
     print("--- run 2 witness ---\n" + w2 + "\n" + err2[-600:])
-    print("asked:", asked)
+    print("--- run 3 witness ---\n" + w3 + "\n" + err3[-600:])
+    print("--- run 4 witness ---\n" + w4 + "\n" + err4[-600:])
+    print("asked:", asked, "asked2:", asked2)
 try:
     from PIL import Image
     for n in ("local", "key-wait", "key-typed", "openrouter"):

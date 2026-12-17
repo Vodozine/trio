@@ -149,11 +149,11 @@ both. Mac is waiting for a Mac to test on.
 **AI doors.** `fields/mother-desktop.trio` puts Mother's AI behind doors in
 `there: the border`: a model on this computer and OpenRouter, each naming
 its model, and `one of [local], [openrouter]`, the hand holding one (F6 or
-`/door name`). A door that opens with a key asks the hand for it once and
+`/door name`). Press F8 (or type `/door set`) to set a door's address, model, and optional key right inside the app without editing a field; Mother saves the door settings in her store and remembers them on the next start. A door that opens with a key asks the hand for it once and
 keeps it in Trio's store, never in a field, and never over plain http. The
 field holds 4 of 5. The ChatGPT door is refused by name until its sign-in
 way is decided. The words live in metal's reader, so bare metal holds them
-too. Proved with `desktop/doors.py` (17/17 on Windows and Linux) and metal's
+too. Proved with `desktop/doors.py` (23/23 on Windows) and metal's
 host tests; see GRAMMAR.md, "doors in the border".
 
 **The razor and the eraser.** The video editor is a grammar farm, and its

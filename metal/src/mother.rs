@@ -193,6 +193,15 @@ impl DoorSlot {
 /// The longest key the hand may type.
 const KEY_MAX: usize = 200;
 
+/// Step of the in-app door setup flow (`F8` or `/door set`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DoorEdit {
+    Off,
+    Address,
+    Model,
+    Key,
+}
+
 struct ChildSlot {
     asked: SmallText<32>,
     buf: [u8; MAX_FIELD_BYTES],
@@ -234,6 +243,10 @@ struct State<'n, 's, 'w> {
     pending_ask: SmallText<160>,
     /// A key the store could not keep, held in RAM until Trio closes.
     key_ram: [SmallText<KEY_MAX>; crate::door::CHOICE_MAX],
+    door_edit: DoorEdit,
+    door_draft_addr: SmallText<96>,
+    door_draft_model: SmallText<64>,
+    door_configured: bool,
     prompt: SmallText<160>,
     banner: SmallText<160>,
     live_buf: [u8; MAX_FIELD_BYTES],
@@ -1500,6 +1513,40 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         }
     }
 
+    /// Load any saved per-door overrides (`door-<name>.cfg`) from the store.
+    fn load_door_overrides(&mut self) {
+        if !self.disk_usable() {
+            return;
+        }
+        for k in 0..self.door_count {
+            let mut entry_name = SmallText::<48>::new();
+            let _ = write!(entry_name, "door-{}.cfg", self.doors[k].name.as_str());
+            let mut buf = [0u8; 256];
+            let n = {
+                let Some(ref mut d) = self.disk else { return };
+                let Ok(Some((_, e))) = store::find_entry(d, entry_name.as_str()) else { continue };
+                let Ok(n) = store::read_bytes(d, &e, &mut buf) else { continue };
+                n
+            };
+            let text = core::str::from_utf8(&buf[..n]).unwrap_or("");
+            let mut lines = text.lines();
+            let addr = lines.next().unwrap_or("").trim();
+            let model = lines.next().unwrap_or("").trim();
+            let key_name = lines.next().unwrap_or("").trim();
+            let Ok(https) = crate::door::check_address(addr) else { continue };
+            if crate::door::check_model(model).is_err() {
+                continue;
+            }
+            if !key_name.is_empty() && !https {
+                continue;
+            }
+            self.doors[k].address.set(addr);
+            self.doors[k].model.set(model);
+            self.doors[k].key.set(key_name);
+            self.door_configured = true;
+        }
+    }
+
     /// The door the hand chose last time, kept in the store as `door.cfg`; else the first.
     fn load_door_choice(&mut self) -> usize {
         let mut chosen = 0;
@@ -1511,6 +1558,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                         let name = core::str::from_utf8(&buf[..n]).unwrap_or("").trim();
                         if let Some(k) = self.doors[..self.door_count].iter().position(|x| x.name.as_str().eq_ignore_ascii_case(name)) {
                             chosen = k;
+                            self.door_configured = true;
                         }
                     }
                 }
@@ -1541,6 +1589,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             hands::send(line.as_str());
         }
         if keep && self.disk_usable() {
+            self.door_configured = true;
             let mut name = SmallText::<32>::new();
             name.set(d.name.as_str());
             if let Some(ref mut disk) = self.disk {
@@ -1611,6 +1660,184 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         if !ask.is_empty() {
             self.ask_ai(ask.as_str(), s, back, font);
         }
+    }
+
+    /// Begin in-app setup for the currently chosen door (address, model, optional key).
+    fn begin_door_edit(&mut self) {
+        if self.door_count == 0 {
+            self.banner.set("no doors in this field");
+            return;
+        }
+        let k = self.door_sel;
+        self.key_wait = false;
+        self.pending_ask.clear();
+        self.chat.focused = false;
+        self.prompt.clear();
+        self.door_draft_addr.clear();
+        self.door_draft_model.clear();
+        self.door_edit = DoorEdit::Address;
+        self.banner.clear();
+        let _ = write!(
+            self.banner,
+            "door [{}] address (Enter keeps {}, Esc cancels)",
+            self.doors[k].name.as_str(),
+            self.doors[k].address.as_str()
+        );
+    }
+
+    /// Advance the in-app door setup flow when the hand presses Enter.
+    fn step_door_edit(&mut self) {
+        let k = self.door_sel;
+        let mut typed = SmallText::<160>::new();
+        typed.set(self.prompt.as_str().trim());
+        self.prompt.clear();
+
+        match self.door_edit {
+            DoorEdit::Off => {}
+            DoorEdit::Address => {
+                let mut candidate = SmallText::<96>::new();
+                if typed.is_empty() {
+                    candidate.set(self.doors[k].address.as_str());
+                } else {
+                    candidate.set(typed.as_str());
+                }
+                if let Err(reason) = crate::door::check_address(candidate.as_str()) {
+                    self.banner.clear();
+                    let _ = write!(self.banner, "{} (Esc cancels)", reason);
+                    return;
+                }
+                self.door_draft_addr.set(candidate.as_str());
+                self.door_edit = DoorEdit::Model;
+                self.banner.clear();
+                let _ = write!(
+                    self.banner,
+                    "door [{}] model (Enter keeps {}, Esc cancels)",
+                    self.doors[k].name.as_str(),
+                    self.doors[k].model.as_str()
+                );
+            }
+            DoorEdit::Model => {
+                let mut candidate = SmallText::<64>::new();
+                if typed.is_empty() {
+                    candidate.set(self.doors[k].model.as_str());
+                } else {
+                    candidate.set(typed.as_str());
+                }
+                if let Err(reason) = crate::door::check_model(candidate.as_str()) {
+                    self.banner.clear();
+                    let _ = write!(self.banner, "{} (Esc cancels)", reason);
+                    return;
+                }
+                self.door_draft_model.set(candidate.as_str());
+                let is_https = crate::door::check_address(self.door_draft_addr.as_str()).unwrap_or(false);
+                if !is_https {
+                    // Keys never cross http:// in the clear; save immediately without a key.
+                    self.key_ram[k].clear();
+                    self.finish_door_edit("");
+                    return;
+                }
+                let has_key = !self.doors[k].key.is_empty() && self.door_key(k).is_some();
+                self.door_edit = DoorEdit::Key;
+                self.banner.clear();
+                if has_key {
+                    let _ = write!(
+                        self.banner,
+                        "door [{}] key (Enter keeps saved key, \"-\" clears, Esc cancels)",
+                        self.doors[k].name.as_str()
+                    );
+                } else {
+                    let _ = write!(
+                        self.banner,
+                        "door [{}] key (Enter = no key, Esc cancels)",
+                        self.doors[k].name.as_str()
+                    );
+                }
+            }
+            DoorEdit::Key => {
+                let mut key_name = SmallText::<32>::new();
+                if typed.is_empty() {
+                    key_name.set(self.doors[k].key.as_str());
+                } else if typed.as_str() == "-" {
+                    self.key_ram[k].clear();
+                } else {
+                    if !typed.as_str().bytes().all(|b| (33..=126).contains(&b)) {
+                        self.banner.set("a key is printable characters without spaces (Esc cancels)");
+                        return;
+                    }
+                    if self.doors[k].key.is_empty() {
+                        key_name.set(self.doors[k].name.as_str());
+                    } else {
+                        key_name.set(self.doors[k].key.as_str());
+                    }
+                    let mut entry = SmallText::<40>::new();
+                    let _ = write!(entry, "key-{}", key_name.as_str());
+                    let mut kept = false;
+                    if self.disk_usable() {
+                        if let Some(ref mut d) = self.disk {
+                            let b = typed.as_str().as_bytes();
+                            kept = store::put_stream(d, entry.as_str(), b.len() as u64, FLAG_CONFIG, |sink| sink.write(b)).is_ok();
+                        }
+                    }
+                    if kept {
+                        self.key_ram[k].clear();
+                    } else {
+                        self.key_ram[k].set(typed.as_str());
+                    }
+                    if self.witness {
+                        let mut line = SmallText::<160>::new();
+                        let _ = write!(
+                            line,
+                            "mother: the key \"{}\" {} ({} characters, never shown)\r\n",
+                            key_name.as_str(),
+                            if kept { "kept in the store" } else { "held in RAM only: the store is not usable" },
+                            typed.as_str().len()
+                        );
+                        hands::send(line.as_str());
+                    }
+                }
+                self.finish_door_edit(key_name.as_str());
+            }
+        }
+    }
+
+    /// Commit the drafted address, model, and key name to the chosen door and the store.
+    fn finish_door_edit(&mut self, key_name: &str) {
+        let k = self.door_sel;
+        self.doors[k].address.set(self.door_draft_addr.as_str());
+        self.doors[k].model.set(self.door_draft_model.as_str());
+        self.doors[k].key.set(key_name);
+        self.door_edit = DoorEdit::Off;
+        self.door_configured = true;
+
+        if self.disk_usable() {
+            let mut entry_name = SmallText::<48>::new();
+            let _ = write!(entry_name, "door-{}.cfg", self.doors[k].name.as_str());
+            let mut payload = SmallText::<224>::new();
+            let _ = write!(
+                payload,
+                "{}\n{}\n{}\n",
+                self.doors[k].address.as_str(),
+                self.doors[k].model.as_str(),
+                self.doors[k].key.as_str()
+            );
+            if let Some(ref mut d) = self.disk {
+                let b = payload.as_str().as_bytes();
+                let _ = store::put_stream(d, entry_name.as_str(), b.len() as u64, FLAG_CONFIG, |sink| sink.write(b));
+            }
+        }
+        if self.witness {
+            let mut line = SmallText::<256>::new();
+            let _ = write!(
+                line,
+                "mother: door [{}] saved: {}, the model {}{}\r\n",
+                self.doors[k].name.as_str(),
+                self.doors[k].address.as_str(),
+                self.doors[k].model.as_str(),
+                if self.doors[k].key.is_empty() { "" } else { ", opened with a key" }
+            );
+            hands::send(line.as_str());
+        }
+        self.choose_door(k, true);
     }
 
     fn ask_ai(&mut self, prompt_text: &str, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
@@ -2351,6 +2578,10 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         }
         if let Some(rest) = text.strip_prefix("/door ") {
             let want = rest.trim().trim_start_matches('[').trim_end_matches(']');
+            if want.eq_ignore_ascii_case("set") || want.eq_ignore_ascii_case("setup") {
+                self.begin_door_edit();
+                return;
+            }
             match self.doors[..self.door_count].iter().position(|d| d.name.as_str().eq_ignore_ascii_case(want)) {
                 Some(k) => self.choose_door(k, true),
                 None => {
@@ -2497,19 +2728,25 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
         surface.rect(0, BAR_H - 1, s.width, 1, bar_line);
         let prompt_focused = !self.chat.focused && (!self.web.active || self.web.focus == WebFocus::Prompt);
         let mut pdisplay = SmallText::<180>::new();
-        if self.key_wait {
+        if self.key_wait || self.door_edit == DoorEdit::Key {
             let _ = pdisplay.write_str("key> ");
             for _ in 0..self.prompt.as_str().len().min(160) {
                 let _ = pdisplay.write_str("*");
             }
             let _ = pdisplay.write_str("_");
+        } else if self.door_edit == DoorEdit::Address {
+            let _ = write!(pdisplay, "addr> {}_", self.prompt.as_str());
+        } else if self.door_edit == DoorEdit::Model {
+            let _ = write!(pdisplay, "model> {}_", self.prompt.as_str());
         } else if prompt_focused {
             let _ = write!(pdisplay, "ask> {}_", self.prompt.as_str());
         } else {
             let _ = write!(pdisplay, "ask> {}", self.prompt.as_str());
         }
         let ws_live = self.is_live_workspace();
-        let hints = if self.shelf_mode {
+        let hints = if self.door_edit != DoorEdit::Off || self.key_wait {
+            "[Enter] [Esc]"
+        } else if self.shelf_mode {
             "[Enter] [Del] [Esc]"
         } else if ws_live {
             "[Tab Focus] [F2 Keep] [F3 Shelf] [F4 Chat]"
@@ -2806,9 +3043,28 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
             let _ = write!(inv, "{} {}", if self.door_count > 0 { "AI door:" } else { "AI wire:" }, self.ai_addr.as_str());
             surface.text(tx, y0 + 128, inv.as_str(), teal, tw, font);
 
-            surface.text(tx, y0 + 184, "Type a request or question above and press Enter.", soft, tw, font);
+            if self.door_count > 0 {
+                inv.clear();
+                let _ = write!(inv, "Address: {}", self.doors[self.door_sel].address.as_str());
+                surface.text(tx, y0 + 150, inv.as_str(), soft, tw, font);
+            }
+
+            if self.door_count > 0 && !self.door_configured {
+                surface.text(
+                    tx,
+                    y0 + 178,
+                    "First start: F6 switches doors, F8 sets your address, model, and key.",
+                    accent,
+                    tw,
+                    font,
+                );
+            } else {
+                surface.text(tx, y0 + 184, "Type a request or question above and press Enter.", soft, tw, font);
+            }
             let keys = if self.door_count > 1 {
-                "F2 Keep · F3 Shelf · F4 Chat · F6 Door · /web url · /pair a b"
+                "F2 Keep · F3 Shelf · F4 Chat · F6 Door · F8 Setup · /web url · /pair a b"
+            } else if self.door_count == 1 {
+                "F2 Keep · F3 Shelf · F4 Chat · F8 Setup · /web url · /pair a b"
             } else {
                 "F2 Keep · F3 Shelf · F4 Chat · /web url · /pair a b"
             };
@@ -2990,6 +3246,10 @@ pub fn run(
         key_wait: false,
         pending_ask: SmallText::new(),
         key_ram: core::array::from_fn(|_| SmallText::new()),
+        door_edit: DoorEdit::Off,
+        door_draft_addr: SmallText::new(),
+        door_draft_model: SmallText::new(),
+        door_configured: false,
         prompt: SmallText::new(),
         banner: SmallText::new(),
         live_buf: [0; MAX_FIELD_BYTES],
@@ -3063,6 +3323,7 @@ pub fn run(
             slot.key.set(d.key.unwrap_or(""));
         }
         state.door_count = n;
+        state.load_door_overrides();
         let chosen = state.load_door_choice();
         state.choose_door(chosen, false);
     }
@@ -3159,6 +3420,21 @@ pub fn run(
 
         while let Some(sc) = hands::poll_scancode() {
             let Some(k) = kbd.feed(sc) else { continue };
+            if state.door_edit != DoorEdit::Off {
+                match k {
+                    Key::Char(b) => { state.prompt.push(b); }
+                    Key::Backspace => { state.prompt.pop(); }
+                    Key::Enter => { state.step_door_edit(); }
+                    Key::Escape => {
+                        state.door_edit = DoorEdit::Off;
+                        state.prompt.clear();
+                        state.banner.set("door setup cancelled");
+                    }
+                    _ => {}
+                }
+                dirty = true;
+                continue;
+            }
             if state.key_wait {
                 match k {
                     Key::Char(b) => { state.prompt.push(b); }
@@ -3188,6 +3464,11 @@ pub fn run(
             if matches!(k, Key::F6) && state.door_count > 1 && !state.shelf_mode {
                 let next = state.door_sel + 1;
                 state.choose_door(next, true);
+                dirty = true;
+                continue;
+            }
+            if matches!(k, Key::F8) && state.door_count > 0 && !state.shelf_mode {
+                state.begin_door_edit();
                 dirty = true;
                 continue;
             }
