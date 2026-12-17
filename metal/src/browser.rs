@@ -62,6 +62,7 @@ pub enum Key {
     F6,
     F7,
     F8,
+    F9,
     Delete,
     CtrlL,
 }
@@ -153,6 +154,7 @@ impl Keyboard {
             0x40 => return Some(Key::F6),
             0x41 => return Some(Key::F7),
             0x42 => return Some(Key::F8),
+            0x43 => return Some(Key::F9),
             0x26 if self.ctrl => return Some(Key::CtrlL),
             0x13 if self.ctrl => return Some(Key::F5),
             _ => {}
@@ -507,7 +509,7 @@ impl Shell {
                     false
                 }
             }
-            Key::Left | Key::Right | Key::F2 | Key::F3 | Key::F4 | Key::F6 | Key::F7 | Key::F8 | Key::Delete => false,
+            Key::Left | Key::Right | Key::F2 | Key::F3 | Key::F4 | Key::F6 | Key::F7 | Key::F8 | Key::F9 | Key::Delete => false,
         }
     }
 

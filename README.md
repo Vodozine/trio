@@ -156,6 +156,8 @@ way is decided. The words live in metal's reader, so bare metal holds them
 too. Proved with `desktop/doors.py` (23/23 on Windows) and metal's
 host tests; see GRAMMAR.md, "doors in the border". On each ask, Mother builds the AI's instructions from what she actually holds — her host, machine offers, saved shelf fields, and installed `[mother.<name>]` definitions — rather than a fixed list (proved with `desktop/prompt.py`, 9/9 on Windows).
 
+**Teach Mother.** Trio desktop can hold one field or combine multiple saved fields on Mother's shelf so a user can slowly grow their own big field. When you ask for something Mother does not hold yet, press F9 or type `/teach <topic>`: Trio creates a self-contained lesson folder (`LESSON.md`, `lesson.trio`, `AGENT_PROMPT.txt`, `submit-pr.md`) in your Trio data folder capturing the ask and what Mother holds, ready for any AI coding agent. When the lesson works, type `/pr` to open a pre-filled GitHub Pull Request proposing `fields/<slug>.trio` to `Vodozine/trio`. Proved with `desktop/teach.py` (9/9 on Windows).
+
 **The razor and the eraser.** The video editor is a grammar farm, and its
 words have no verbs. `fields/video-editor-razor.trio` holds a film, a reel,
 pieces in turn, and `a razor` and `an eraser` standing at `the hand, over

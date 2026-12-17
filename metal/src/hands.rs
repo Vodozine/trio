@@ -1475,3 +1475,19 @@ pub fn send(text: &str) {
         outb(COM1, byte);
     }
 }
+
+/// Bare metal has no host filesystem for Teach Mother lesson folders.
+pub fn create_lesson(
+    _topic: &str,
+    _prompt_snapshot: &str,
+    _live_field: &str,
+    _defs: &str,
+    _out_path: &mut [u8],
+) -> Result<usize, &'static str> {
+    Err("Teach Mother needs a desktop folder")
+}
+
+/// Bare metal has no desktop browser for GitHub PR handoff.
+pub fn open_lesson_pr(_lesson_dir: &str, _topic: &str, _out_url: &mut [u8]) -> Result<usize, &'static str> {
+    Err("GitHub PR handoff needs a desktop browser")
+}

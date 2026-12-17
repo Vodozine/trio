@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write as IoWrite};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -264,7 +264,7 @@ fn scripted(h: &mut Hands) {
                     "enter" => Some(MKey::Enter), "esc" => Some(MKey::Escape), "backspace" => Some(MKey::Backspace),
                     "tab" => Some(MKey::Tab), "up" => Some(MKey::Up), "down" => Some(MKey::Down), "left" => Some(MKey::Left),
                     "right" => Some(MKey::Right), "f1" => Some(MKey::F1), "f2" => Some(MKey::F2), "f3" => Some(MKey::F3),
-                    "f4" => Some(MKey::F4), "f5" => Some(MKey::F5), "f6" => Some(MKey::F6), "f7" => Some(MKey::F7), "f8" => Some(MKey::F8), "delete" => Some(MKey::Delete), "space" => Some(MKey::Space), _ => None,
+                    "f4" => Some(MKey::F4), "f5" => Some(MKey::F5), "f6" => Some(MKey::F6), "f7" => Some(MKey::F7), "f8" => Some(MKey::F8), "f9" => Some(MKey::F9), "delete" => Some(MKey::Delete), "space" => Some(MKey::Space), _ => None,
                 };
                 // Space types a letter on a real keyboard (the text callback); a script names it.
                 if let Some((code, ext)) = k.and_then(|k| if k == MKey::Space { Some((0x39, false)) } else { special(k) }) {
@@ -509,4 +509,191 @@ fn us_scancode(c: char) -> Option<(u8, bool)> {
         }
     }
     None
+}
+
+fn lesson_slug(topic: &str) -> String {
+    let mut out = String::new();
+    let mut dash = false;
+    for b in topic.bytes() {
+        if out.len() >= 32 {
+            break;
+        }
+        if b.is_ascii_alphanumeric() {
+            out.push((b as char).to_ascii_lowercase());
+            dash = false;
+        } else if !out.is_empty() && !dash {
+            out.push('-');
+            dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    if out.is_empty() {
+        out.push_str("lesson");
+    }
+    out
+}
+
+fn lessons_root() -> PathBuf {
+    if let Some(p) = std::env::var_os("TRIO_LESSONS_DIR") {
+        return PathBuf::from(p);
+    }
+    let home = |v: &str| std::env::var_os(v).map(PathBuf::from);
+    let base = if cfg!(windows) {
+        home("APPDATA").map(|d| d.join("Trio"))
+    } else if cfg!(target_os = "macos") {
+        home("HOME").map(|d| d.join("Library").join("Application Support").join("Trio"))
+    } else {
+        home("XDG_DATA_HOME")
+            .or_else(|| home("HOME").map(|d| d.join(".local").join("share")))
+            .map(|d| d.join("trio"))
+    };
+    base.unwrap_or_else(|| PathBuf::from(".")).join("lessons")
+}
+
+fn percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 32);
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else if b == b' ' {
+            out.push('+');
+        } else {
+            use std::fmt::Write;
+            let _ = write!(out, "%{:02X}", b);
+        }
+    }
+    out
+}
+
+/// Create a self-contained Teach Mother lesson folder on disk for any AI coding agent.
+pub fn create_lesson(
+    topic: &str,
+    prompt_snapshot: &str,
+    live_field: &str,
+    defs: &str,
+    out_path: &mut [u8],
+) -> Result<usize, &'static str> {
+    let clean_topic = topic.trim();
+    if clean_topic.is_empty() {
+        return Err("name what to teach Mother (e.g. /teach music player)");
+    }
+    let slug = lesson_slug(clean_topic);
+    let dir = lessons_root().join(&slug);
+    std::fs::create_dir_all(&dir).map_err(|_| "cannot create lesson folder")?;
+
+    let field_path = dir.join("lesson.trio");
+    if !field_path.exists() {
+        let starter = if !live_field.trim().is_empty() {
+            live_field.to_string()
+        } else {
+            format!(
+                "field: {}\n\nthere:   the canvas, beneath all\nthat:    a rounded tile of midnight, from 2,2 to 98,98\nresult:  the stage\n",
+                slug
+            )
+        };
+        std::fs::write(&field_path, starter).map_err(|_| "cannot write lesson.trio")?;
+    }
+
+    let lesson_md = format!(
+        "# Teach Mother: {topic}\n\n\
+## What the user asked for\n\
+{topic}\n\n\
+## Two-lane rule (keep Trio clean)\n\
+1. **Pure Trio field lesson (start here):** Compose this in `lesson.trio` using what Mother already holds below. No compiler is needed. Test it in Trio, then type `/pr` inside Trio to open a pre-filled GitHub Pull Request proposing `fields/{slug}.trio` to `https://github.com/Vodozine/trio`.\n\
+2. **Substrate lesson (only if a genuine machine primitive is missing):** Clone `https://github.com/Vodozine/trio`, add the minimal primitive and proof, keep Trio's three-line grammar (`there:` / `that:` / `result:`, no verbs), verify all proofs pass, and open a Pull Request against `master`.\n\n\
+## What Mother currently holds\n\
+```text\n{prompt}\n```\n\n\
+## Installed Mother definitions\n\
+```text\n{defs}\n```\n",
+        topic = clean_topic,
+        slug = slug,
+        prompt = prompt_snapshot.trim(),
+        defs = if defs.trim().is_empty() { "(none installed)" } else { defs.trim() },
+    );
+    std::fs::write(dir.join("LESSON.md"), lesson_md).map_err(|_| "cannot write LESSON.md")?;
+
+    let agent_prompt = format!(
+        "Read LESSON.md in this folder. Teach Trio Mother how to hold: {topic}.\n\
+Start with a pure Trio field in lesson.trio using what Mother already holds; only propose a Rust substrate change if a real machine primitive is missing.\n\
+Follow Trio's three-line grammar (there: / that: / result:, no verbs). When the lesson works, tell the user to run /pr in Trio (or follow submit-pr.md) to propose it to https://github.com/Vodozine/trio.\n",
+        topic = clean_topic
+    );
+    std::fs::write(dir.join("AGENT_PROMPT.txt"), agent_prompt).map_err(|_| "cannot write AGENT_PROMPT.txt")?;
+
+    let pr_base = format!(
+        "https://github.com/Vodozine/trio/new/master?filename=fields/{slug}.trio&message={msg}",
+        slug = slug,
+        msg = percent_encode(&format!("Teach Mother: {}", clean_topic))
+    );
+    let submit_md = format!(
+        "# Submit this lesson to Trio on GitHub\n\n\
+## Option 1 — One-click field PR (no Git needed)\n\
+Run `/pr` in Trio, or open:\n\
+{pr_base}\n\
+Paste `lesson.trio` if it was not pre-filled, click **Propose new file**, then **Create pull request**.\n\n\
+## Option 2 — Full substrate PR (Git + gh CLI)\n\
+```bash\n\
+gh pr create --repo Vodozine/trio --base master --title \"Teach Mother: {topic}\" --body \"Adds lesson {slug} from Teach Mother.\"\n\
+```\n",
+        pr_base = pr_base,
+        topic = clean_topic,
+        slug = slug
+    );
+    std::fs::write(dir.join("submit-pr.md"), submit_md).map_err(|_| "cannot write submit-pr.md")?;
+
+    let s = dir.to_string_lossy();
+    let bytes = s.as_bytes();
+    let n = bytes.len().min(out_path.len());
+    out_path[..n].copy_from_slice(&bytes[..n]);
+    Ok(n)
+}
+
+/// Build a pre-filled GitHub Pull Request handoff URL for the active lesson folder and open it.
+pub fn open_lesson_pr(lesson_dir: &str, topic: &str, out_url: &mut [u8]) -> Result<usize, &'static str> {
+    let dir = PathBuf::from(lesson_dir.trim());
+    let field_path = dir.join("lesson.trio");
+    let content = std::fs::read_to_string(&field_path).map_err(|_| "lesson.trio not found in lesson folder")?;
+    if content.trim().is_empty() {
+        return Err("lesson.trio is empty");
+    }
+    let slug = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.is_empty())
+        .map(lesson_slug)
+        .unwrap_or_else(|| lesson_slug(topic));
+    let msg = percent_encode(&format!("Teach Mother: {}", topic.trim()));
+    let mut url = format!(
+        "https://github.com/Vodozine/trio/new/master?filename=fields/{}.trio&message={}",
+        slug, msg
+    );
+    let encoded_val = percent_encode(&content);
+    if url.len() + encoded_val.len() + 7 <= 3800 {
+        url.push_str("&value=");
+        url.push_str(&encoded_val);
+    }
+    let _ = std::fs::write(dir.join("pr-url.txt"), &url);
+
+    // Open in the user's browser during interactive runs; stay headless under TRIO_SCRIPT proofs.
+    if std::env::var_os("TRIO_SCRIPT").is_none() {
+        #[cfg(windows)]
+        {
+            let _ = std::process::Command::new("cmd").args(["/C", "start", "", &url]).spawn();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("open").arg(&url).spawn();
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+        }
+    }
+
+    let bytes = url.as_bytes();
+    let n = bytes.len().min(out_url.len());
+    out_url[..n].copy_from_slice(&bytes[..n]);
+    Ok(n)
 }

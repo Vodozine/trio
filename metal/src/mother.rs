@@ -162,6 +162,9 @@ struct State<'n, 's, 'w> {
     door_draft_addr: SmallText<96>,
     door_draft_model: SmallText<64>,
     door_configured: bool,
+    last_ask: SmallText<160>,
+    lesson_dir: SmallText<256>,
+    lesson_topic: SmallText<120>,
     prompt: SmallText<160>,
     banner: SmallText<160>,
     live_buf: [u8; MAX_FIELD_BYTES],
@@ -1863,7 +1866,78 @@ there: beneath [page] / that: an honest report of [crossing] and every page feat
         p
     }
 
+    /// Create a Teach Mother lesson folder for `topic` (or the last ask if empty).
+    fn teach_mother(&mut self, topic: &str) {
+        let mut t = SmallText::<120>::new();
+        let trimmed = topic.trim();
+        if !trimmed.is_empty() {
+            t.set(trimmed);
+        } else if !self.last_ask.is_empty() {
+            t.set(self.last_ask.as_str());
+        } else {
+            self.banner.set("type /teach <what to teach Mother>, or ask first then press F9");
+            return;
+        }
+        let prompt_snap = self.build_ai_prompt();
+        let live = if self.live_len > 0 { self.live_str() } else { "" };
+        let mut path_buf = [0u8; 256];
+        match hands::create_lesson(t.as_str(), prompt_snap.as_str(), live, self.definitions.as_str(), &mut path_buf) {
+            Ok(n) => {
+                let path = core::str::from_utf8(&path_buf[..n]).unwrap_or("");
+                self.lesson_dir.set(path);
+                self.lesson_topic.set(t.as_str());
+                self.banner.clear();
+                let _ = write!(self.banner, "lesson ready: {} (type /pr to submit)", path);
+                if self.witness {
+                    let mut line = SmallText::<384>::new();
+                    let _ = write!(line, "mother: lesson created: {} (topic: {})\r\n", path, t.as_str());
+                    hands::send(line.as_str());
+                }
+            }
+            Err(reason) => {
+                self.banner.clear();
+                let _ = write!(self.banner, "teach refused: {}", reason);
+                if self.witness {
+                    let mut line = SmallText::<160>::new();
+                    let _ = write!(line, "mother: teach refused: {}\r\n", reason);
+                    hands::send(line.as_str());
+                }
+            }
+        }
+    }
+
+    /// Open a pre-filled GitHub Pull Request handoff for the active Teach Mother lesson.
+    fn open_lesson_pr(&mut self) {
+        if self.lesson_dir.is_empty() {
+            self.banner.set("no active lesson yet — use /teach <topic> or F9 first");
+            return;
+        }
+        let mut url_buf = [0u8; 4096];
+        match hands::open_lesson_pr(self.lesson_dir.as_str(), self.lesson_topic.as_str(), &mut url_buf) {
+            Ok(n) => {
+                let url = core::str::from_utf8(&url_buf[..n]).unwrap_or("");
+                self.banner.clear();
+                let _ = write!(self.banner, "GitHub PR handoff opened for \"{}\"", self.lesson_topic.as_str());
+                if self.witness {
+                    hands::send("mother: pr handoff: ");
+                    hands::send(url);
+                    hands::send("\r\n");
+                }
+            }
+            Err(reason) => {
+                self.banner.clear();
+                let _ = write!(self.banner, "PR handoff refused: {}", reason);
+                if self.witness {
+                    let mut line = SmallText::<160>::new();
+                    let _ = write!(line, "mother: pr handoff refused: {}\r\n", reason);
+                    hands::send(line.as_str());
+                }
+            }
+        }
+    }
+
     fn ask_ai(&mut self, prompt_text: &str, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
+        self.last_ask.set(prompt_text.trim());
         let door = self.door_count > 0;
         let mut addr_copy = SmallText::<96>::new();
         let mut model = SmallText::<64>::new();
@@ -2600,6 +2674,18 @@ there: beneath [page] / that: an honest report of [crossing] and every page feat
             }
             return;
         }
+        if text.eq_ignore_ascii_case("/pr") || text.eq_ignore_ascii_case("/teach pr") {
+            self.open_lesson_pr();
+            return;
+        }
+        if text.eq_ignore_ascii_case("/teach") {
+            self.teach_mother("");
+            return;
+        }
+        if let Some(rest) = text.strip_prefix("/teach ") {
+            self.teach_mother(rest);
+            return;
+        }
         if let Some(rest) = text.strip_prefix("/door ") {
             let want = rest.trim().trim_start_matches('[').trim_end_matches(']');
             if want.eq_ignore_ascii_case("set") || want.eq_ignore_ascii_case("setup") {
@@ -3086,11 +3172,11 @@ result:  [confession] — broken borders, scripts, styles, and media named plain
                 surface.text(tx, y0 + 184, "Type a request or question above and press Enter.", soft, tw, font);
             }
             let keys = if self.door_count > 1 {
-                "F2 Keep · F3 Shelf · F4 Chat · F6 Door · F8 Setup · /web url · /pair a b"
+                "F2 Keep · F3 Shelf · F4 Chat · F6 Door · F8 Setup · F9 Teach"
             } else if self.door_count == 1 {
-                "F2 Keep · F3 Shelf · F4 Chat · F8 Setup · /web url · /pair a b"
+                "F2 Keep · F3 Shelf · F4 Chat · F8 Setup · F9 Teach"
             } else {
-                "F2 Keep · F3 Shelf · F4 Chat · /web url · /pair a b"
+                "F2 Keep · F3 Shelf · F4 Chat · F9 Teach · /web url · /pair a b"
             };
             surface.text(tx, y0 + 208, keys, dim, tw, font);
         }
@@ -3276,6 +3362,9 @@ pub fn run(
         door_draft_addr: SmallText::new(),
         door_draft_model: SmallText::new(),
         door_configured: false,
+        last_ask: SmallText::new(),
+        lesson_dir: SmallText::new(),
+        lesson_topic: SmallText::new(),
         prompt: SmallText::new(),
         banner: SmallText::new(),
         live_buf: [0; MAX_FIELD_BYTES],
@@ -3496,6 +3585,16 @@ pub fn run(
             }
             if matches!(k, Key::F8) && state.door_count > 0 && !state.shelf_mode {
                 state.begin_door_edit();
+                dirty = true;
+                continue;
+            }
+            if matches!(k, Key::F9) && !state.shelf_mode {
+                let mut draft = SmallText::<120>::new();
+                draft.set(state.prompt.as_str().trim());
+                if !draft.is_empty() {
+                    state.prompt.clear();
+                }
+                state.teach_mother(draft.as_str());
                 dirty = true;
                 continue;
             }
