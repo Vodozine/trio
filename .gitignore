@@ -11,3 +11,5 @@
 *.key
 /metal/target/
 __pycache__/
+/Videofile/
+/designs/
