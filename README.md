@@ -154,7 +154,7 @@ keeps it in Trio's store, never in a field, and never over plain http. The
 field holds 4 of 5. The ChatGPT door is refused by name until its sign-in
 way is decided. The words live in metal's reader, so bare metal holds them
 too. Proved with `desktop/doors.py` (23/23 on Windows) and metal's
-host tests; see GRAMMAR.md, "doors in the border".
+host tests; see GRAMMAR.md, "doors in the border". On each ask, Mother builds the AI's instructions from what she actually holds — her host, machine offers, saved shelf fields, and installed `[mother.<name>]` definitions — rather than a fixed list (proved with `desktop/prompt.py`, 9/9 on Windows).
 
 **The razor and the eraser.** The video editor is a grammar farm, and its
 words have no verbs. `fields/video-editor-razor.trio` holds a film, a reel,

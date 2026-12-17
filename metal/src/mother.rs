@@ -26,93 +26,8 @@ const BAR_H: usize = 34;
 const STATUS_H: usize = 22;
 const STAGE_TOP: usize = BAR_H + STATUS_H;
 
-const TRIO_SYSTEM_PROMPT: &str = "\
-You run inside Trio Bare-Metal Mother (800x600 pixels, zero OS, zero heap, plain HTTP only).\n\
-You have TWO honest modes:\n\
-1) When the user asks for something this bare machine ACTUALLY holds — a picture (canvas shapes), \
-a live clock, a live monthly calendar (Days), composing two saved fields side by side, or a plain http:// web browser — output ONLY \
-raw Trio field text starting with 'field: <one_word_name>' (no markdown, no fences, no prose).\n\
-2) When the user asks a question, chats, OR asks for something bare metal does NOT hold yet \
-(video editor, timeline, audio/DAW, 3D game, spreadsheet, file manager, calendar notes, week view, mini-month, calendar palettes, Google Calendar sync) — NEVER fake it \
-as colored rectangles! Reply in 2 to 4 short plain-English sentences (no markdown) stating honestly \
-what is not held yet and what can be built instead.\n\n\
-Picture format (mode 1):\n\
-field: <one_word_name>\n\n\
-Every shape MUST have its own three lines (there, that, result) separated by a blank line. \
-Use 4 to 10 shapes total, drawn back to front.\n\
-First shape MUST be the background:\n\
-there: the canvas, beneath all\n\
-that: a rounded tile of <ink>, from 2,2 to 98,98\n\
-result: the sky\n\n\
-Subsequent shapes use:\n\
-there: the canvas\n\
-that: <shape>\n\
-result: <short name>\n\n\
-Allowed <shape> syntax ONLY (coordinates 0..100, x then y):\n\
-- a rounded tile of <ink>, from <x1>,<y1> to <x2>,<y2>\n\
-- a rounded bar of <ink>, from <x1>,<y1> to <x2>,<y2>\n\
-- a disc of <ink> at <cx>,<cy>, spanning <diameter>\n\
-- a wedge of <ink>, at <x1>,<y1> and <x2>,<y2> and <x3>,<y3>\n\n\
-Allowed <ink> ONLY: midnight, purple, gold, teal, coral, pink, blue, white, black, gray, green, yellow, red.\n\
-Never use halo, wash, shadow, radius, or any other word.\n\
-Keep x2 > x1, y2 > y1, and all coordinates + discs strictly inside 0..100.\n\
-For a clock, compose its definition in Trio using the bounded value/text grammar. \
-Each item below is a separate there/that/result triad. Results use [names]. \
-At 'the clock', hold 'the hour of day', 'the minute of hour', or 'the second of minute'. \
-At 'the field itself', 'text of [name], padded to 2 digits' formats a number; \
-'text joining [hh] \":\" [mm] \":\" [ss]' defines reusable text. \
-At 'pixels, at 8,25, size 4', '[clock-face], in white' shows that text. \
-Use the same named text at another pixel place to reuse it. Size 1..8 is font scale; \
-position is 0..100 percent, top-left. Keep the whole text within the view. \
-Do not use the legacy 'the time of day' shortcut for newly authored clocks.\n\
-For composing two saved fields side by side, output ONLY:\n\
-field: desk\n\n\
-there: the left half\n\
-that: the field <left_name>\n\
-result: the left view\n\n\
-there: the right half\n\
-that: the field <right_name>\n\
-result: the right view\n\
-For a web browser or opening a web page request, NEVER draw shapes — output ONLY this real browser field (replace the URL with plain http://... if the user asked for one, default http://example.com):\n\
-field: browser\n\n\
-there:   above the page, at the left\n\
-that:    hand-holds stepping back and forward through visited pages, and reloading [crossing]\n\
-result:  [trail] — where you have been stays one touch away\n\n\
-there:   above the page, beside [trail]\n\
-that:    an address bar open to the hand, starting at http://example.com\n\
-result:  [address] — the place being asked for\n\n\
-there:   the border — the network door\n\
-that:    an HTTP crossing for [address], carrying back status, final address, content type, and document\n\
-result:  [crossing] — what actually crossed the wire, or why the door stayed closed\n\n\
-there:   outside — the remote host at [address]\n\
-that:    the server answering beyond our machine\n\
-result:  the remote — witnessed from our side of the border, never held\n\n\
-there:   the wide remain of the workspace\n\
-that:    the document of [crossing], laid out as headings, paragraphs, lists, and links, scrollable\n\
-result:  [page] — readable text flowing to the window's width\n\n\
-there:   each link inside [page]\n\
-that:    open to the hand — a tap names its target as [address]\n\
-result:  [follow] — moving across the web by changing the held address\n\n\
-there:   beneath [page]\n\
-that:    an honest report of [crossing] and every page feature this substrate cannot yet hold\n\
-result:  [confession] — broken borders, scripts, styles, and media named plainly\n\n\
-For a calendar or month view request, NEVER draw shapes — output ONLY this real Days calendar field (runs offline from the clock chip once settled; omit 'Sunday first' for Monday-first default):\n\
-field: calendar\n\n\
-there:   above the month, at the left\n\
-that:    a hand-hold returning to today, and hand-holds stepping the months\n\
-result:  the returning — today never far\n\n\
-there:   beside the returning\n\
-that:    the month's name, large\n\
-result:  [heading] — where you stand in time\n\n\
-there:   inside [heading], after the name\n\
-that:    the year, glowing\n\
-result:  [year] — which year this is\n\n\
-there:   inside [heading], beneath the name\n\
-that:    today, written plainly\n\
-result:  [today-line] — the date you are standing on\n\n\
-there:   the wide remain of the workspace\n\
-that:    the month, weeks as rows, Sunday first, days ruled by faint lines, today wearing its badge\n\
-result:  the month — every day of it in one look";
+/// Buffer size for the AI system prompt assembled from what Mother holds.
+const AI_PROMPT_MAX: usize = 5120;
 
 struct SmallText<const N: usize> {
     bytes: [u8; N],
@@ -313,8 +228,9 @@ struct State<'n, 's, 'w> {
     shelf_sel: usize,
     awake: u32,
     last_clock: Option<Time>,
+    mother_field_name: SmallText<32>,
     mother_strip: SmallText<1024>,
-    req_buf: [u8; 6144],
+    req_buf: [u8; 8192],
     reply_buf: [u8; MAX_REPLY_BYTES],
     _screen_marker: core::marker::PhantomData<&'s ()>,
 }
@@ -1840,6 +1756,113 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         self.choose_door(k, true);
     }
 
+    /// Build Mother's AI instructions dynamically from what she actually holds right now:
+    /// her field, host, machine offers, reader vocabulary, shelf, and installed definitions.
+    fn build_ai_prompt(&self) -> SmallText<AI_PROMPT_MAX> {
+        let mut p = SmallText::<AI_PROMPT_MAX>::new();
+        let host = crate::field::host();
+        let desktop = matches!(host, crate::field::Host::Desktop);
+        let offers = self.offers_header();
+
+        let _ = write!(
+            p,
+            "You answer for Trio Mother (field \"{}\", host {}, offers: {}).\n\
+There are no apps: compose what the user asks for from what Mother holds below.\n\
+Two honest modes:\n\
+1) When the ask can be composed from what Mother holds below, output ONLY raw Trio field text starting with 'field: <one_word_name>' (no markdown, no fences, no prose). Every intention is three lines (there:, that:, result:) separated by a blank line.\n\
+2) When the user chats, asks a question, or asks for something Mother does not hold below, NEVER fake it as colored rectangles — reply in 2 to 4 short plain-English sentences saying honestly what is not held yet and what can be composed instead.\n",
+            self.mother_field_name.as_str(),
+            host.name(),
+            if offers.is_empty() { "none" } else { offers.as_str() },
+        );
+
+        if self.machine.canvas {
+            let _ = p.write_str(
+                "\nCanvas shapes (coords 0..100, x then y; 4 to 10 shapes back to front):\n\
+First shape: there: the canvas, beneath all / that: a rounded tile of <ink>, from 2,2 to 98,98 / result: the sky\n\
+Subsequent shapes (there: the canvas):\n\
+- a rounded tile of <ink>, from <x1>,<y1> to <x2>,<y2>\n\
+- a rounded bar of <ink>, from <x1>,<y1> to <x2>,<y2>\n\
+- a disc of <ink> at <cx>,<cy>, spanning <diameter>\n\
+- a wedge of <ink>, at <x1>,<y1> and <x2>,<y2> and <x3>,<y3>\n\
+Allowed <ink> ONLY: midnight, purple, gold, teal, coral, pink, blue, white, black, gray, green, yellow, red. Keep x2 > x1, y2 > y1, inside 0..100.\n",
+            );
+        }
+
+        if self.machine.clock && self.machine.canvas {
+            let _ = p.write_str(
+                "\nClock & bounded text (each item its own triad, results use [names]):\n\
+- there: the clock -> that: the hour of day | the minute of hour | the second of minute\n\
+- there: the field itself -> that: text of [name], padded to 2 digits | text joining [hh] \":\" [mm] \":\" [ss]\n\
+- there: pixels, at <x>,<y>, size <1..8> -> that: [name], in <ink>\n\
+\nCalendar (Days, runs offline from the clock; omit 'Sunday first' for Monday-first):\n\
+field: calendar\n\
+there: above the month, at the left / that: a hand-hold returning to today, and hand-holds stepping the months / result: the returning\n\
+there: beside the returning / that: the month's name, large / result: [heading]\n\
+there: inside [heading], after the name / that: the year, glowing / result: [year]\n\
+there: inside [heading], beneath the name / that: today, written plainly / result: [today-line]\n\
+there: the wide remain of the workspace / that: the month, weeks as rows, Sunday first, days ruled by faint lines, today wearing its badge / result: the month\n",
+            );
+        }
+
+        if self.disk_usable() {
+            let _ = p.write_str(
+                "\nComposing two saved fields side by side:\n\
+field: desk\n\
+there: the left half / that: the field <left_name> / result: the left view\n\
+there: the right half / that: the field <right_name> / result: the right view\n",
+            );
+            if self.shelf_count > 0 {
+                let _ = p.write_str("Saved fields currently on Mother's shelf:");
+                for i in 0..self.shelf_count {
+                    let _ = write!(p, " {}", self.shelf[i].name_str());
+                }
+                let _ = p.write_str("\n");
+            }
+        }
+
+        if self.machine.network {
+            let proto = if desktop { "http:// or https://" } else { "plain http://" };
+            let _ = write!(
+                p,
+                "\nWeb browser (NEVER fake with shapes; replace URL with {}):\n\
+field: browser\n\
+there: above the page, at the left / that: hand-holds stepping back and forward through visited pages, and reloading [crossing] / result: [trail]\n\
+there: above the page, beside [trail] / that: an address bar open to the hand, starting at http://example.com / result: [address]\n\
+there: the border — the network door / that: an HTTP crossing for [address], carrying back status, final address, content type, and document / result: [crossing]\n\
+there: outside — the remote host at [address] / that: the server answering beyond our machine / result: the remote\n\
+there: the wide remain of the workspace / that: the document of [crossing], laid out as headings, paragraphs, lists, and links, scrollable / result: [page]\n\
+there: each link inside [page] / that: open to the hand — a tap names its target as [address] / result: [follow]\n\
+there: beneath [page] / that: an honest report of [crossing] and every page feature this substrate cannot yet hold / result: [confession]\n",
+                proto
+            );
+        }
+
+        if !self.definitions.as_str().is_empty() {
+            let defs = field::read(self.definitions.as_str(), self.machine);
+            if defs.count > 0 {
+                let _ = p.write_str("\nDefinitions currently held by Mother (reference as [mother.<name>]):\n");
+                for it in defs.intentions() {
+                    let r = it.result.trim();
+                    let name = r
+                        .strip_prefix('[')
+                        .and_then(|s| s.split(']').next())
+                        .unwrap_or(r);
+                    let _ = write!(p, "- [mother.{}]: {}\n", name, it.that.trim());
+                }
+            }
+        }
+
+        if self.live_len > 0 {
+            let live = field::read(self.live_str(), self.machine);
+            if !live.name.is_empty() {
+                let _ = write!(p, "\nCurrently open on stage: field \"{}\".\n", live.name);
+            }
+        }
+
+        p
+    }
+
     fn ask_ai(&mut self, prompt_text: &str, s: &Screen, back: &mut [u32], font: &[u8; 4096]) {
         let door = self.door_count > 0;
         let mut addr_copy = SmallText::<96>::new();
@@ -1909,6 +1932,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
         }
         self.draw(s, back, font);
 
+        let sys_prompt = self.build_ai_prompt();
         let req_len = if let Some(u) = door_url {
             let mut hist = [("", ""); 4];
             let hn = self.chat.recent_wire_history(&mut hist);
@@ -1917,7 +1941,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
                 model.as_str(),
                 if keyed { Some(key.as_str()) } else { None },
                 crate::field::host().name(),
-                TRIO_SYSTEM_PROMPT,
+                sys_prompt.as_str(),
                 &hist[..hn],
                 prompt_text,
                 &mut self.req_buf,
@@ -1928,7 +1952,7 @@ impl<'n, 's, 'w> State<'n, 's, 'w> {
             http::openai_chat_request_with_history(
                 host,
                 port,
-                TRIO_SYSTEM_PROMPT,
+                sys_prompt.as_str(),
                 &hist[..hn],
                 prompt_text,
                 &mut self.req_buf,
@@ -3233,6 +3257,8 @@ pub fn run(
         }
     }
 
+    let mut mother_field_name = SmallText::<32>::new();
+    mother_field_name.set(if mother_field.name.is_empty() { "mother" } else { mother_field.name });
     let mut state = State {
         machine,
         witness,
@@ -3305,8 +3331,9 @@ pub fn run(
         shelf_sel: 0,
         awake: 0,
         last_clock: hands::clock(),
+        mother_field_name,
         mother_strip,
-        req_buf: [0; 6144],
+        req_buf: [0; 8192],
         reply_buf: [0; MAX_REPLY_BYTES],
         _screen_marker: core::marker::PhantomData,
     };
