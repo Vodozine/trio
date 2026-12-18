@@ -12,6 +12,29 @@ executes; a substrate holds the field continuously true. See `SPEC.md`.
 
 **For engineers:** https://vodozine.github.io/trio/ (source: `docs/index.html`).
 
+## Phase One — Figuring out how we speak
+
+How little can you say to change the way an app looks while keeping what it does?
+We asked for a clock icon and lost a working timer. That taught us more than a
+successful render. A valid field can still miss the point.
+
+**[Join the playground](docs/PHASE-ONE.md)** · [Run the countdown](fields/codex-countdown.trio) ·
+[Report an experiment](https://github.com/Vodozine/trio/issues/new?template=experiment.md)
+
+The current experiment lives in the **Rust desktop source on master**. From the
+repository root with Rust and Cargo installed, try it without an AI service:
+
+```sh
+cargo run --manifest-path desktop/Cargo.toml -- --codex fields/codex-countdown.trio
+```
+
+Start it, pause it, change the field. Try to fool a check. Tell us what the
+machine accepted, what you saw and what you meant. The [Codex design notes](docs/CODEX-V1.md)
+describe a larger vocabulary than the desktop can run. The older Windows
+examples below use a different reader.
+
+## Where Trio runs
+
 Trio runs on two substrates: the Windows one below, and `metal/`, which boots a
 bare PC with **no operating system** — no kernel, no processes, no heap. On bare
 metal it browses the web over HTTPS, keeps fields on its own disk, and asks a

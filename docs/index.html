@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Trio — a language with no verbs, on your PC or as the machine</title>
+<title>Trio — Phase One · Figuring out how we speak</title>
+<meta name="description" content="An open language experiment for humans and AI. Explore a countdown, see what Mother checks and share a field that surprised you.">
 <style>
   :root{
     --bg:#07080d; --bg2:#0d0f18; --panel:#11141f; --line:#1e2333;
@@ -21,9 +22,11 @@
   .wrap{max-width:1080px;margin:0 auto;padding:0 28px}
 
   /* ---------- hero ---------- */
-  .hero{position:relative;height:100vh;min-height:640px;display:flex;align-items:center;overflow:hidden}
+  .hero{position:relative;min-height:max(640px,100svh);padding:64px 0 94px;display:flex;align-items:center;overflow:hidden}
   #orbit{position:absolute;inset:0;width:100%;height:100%}
-  .hero .wrap{position:relative;z-index:2}
+  .hero .wrap{position:relative;z-index:2;width:100%}
+  .hero .lede{max-width:min(52vw,560px);text-shadow:0 1px 5px var(--bg)}
+  @media(max-width:860px){.hero .lede{max-width:100%}#orbit{opacity:.25}}
   .eyebrow{font-family:var(--mono);font-size:13px;letter-spacing:.25em;text-transform:uppercase;color:var(--there);opacity:.85}
   h1{font-size:clamp(52px,9vw,112px);line-height:.95;font-weight:800;letter-spacing:-.04em;margin:18px 0 22px}
   h1 .g{background:linear-gradient(100deg,var(--there),var(--that) 50%,var(--result));-webkit-background-clip:text;background-clip:text;color:transparent}
@@ -200,7 +203,23 @@
   .btn.main:hover{box-shadow:0 0 40px -6px var(--there)}
   footer a{color:var(--dim)}
   footer{padding:40px 0 60px;text-align:center;color:var(--faint);font-family:var(--mono);font-size:12.5px}
+  /* Phase One */
+  .trial{margin-top:40px;display:grid;grid-template-columns:1.5fr 1fr;gap:36px;align-items:center}
+  .trial p,.trial figcaption{color:var(--dim)}
+  .trial b{color:var(--text)}
+  .trial .utterance{margin:24px 0;border-left:2px solid var(--there);padding:6px 0 6px 22px;font:clamp(17px,2vw,22px)/1.65 var(--mono);color:var(--text);overflow-wrap:anywhere}
+  .replay{padding:24px 14px;border:1px solid #2a3150;border-radius:20px;text-align:center;background:radial-gradient(ellipse at 50% 44%,#1e2333,var(--panel) 68%)}
+  .replay figcaption{font:14px var(--mono)}
+  .dial{width:min(185px,90%);aspect-ratio:1;position:relative;display:grid;place-items:center;margin:20px auto;font:clamp(32px,4vw,44px) var(--mono)}
+  .dial svg{width:100%;position:absolute;inset:0;fill:none;stroke-width:2}
+  .dial.before svg{visibility:hidden}
+  .replay p{font-size:15px;min-height:3.3em}
+  #advance{cursor:pointer;margin-top:12px}
+  #advance[hidden]{display:none}
+  @media(max-width:760px){.trial{grid-template-columns:1fr;gap:24px}#phase-one{padding:70px 0}.eyebrow{letter-spacing:.15em}}
+  @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.reveal{transition:none}.scroll{animation:none}}
 </style>
+<noscript><style>.reveal{opacity:1;transform:none}</style></noscript>
 </head>
 <body>
 
@@ -209,51 +228,67 @@
   <canvas id="orbit"></canvas>
   <div class="wrap">
     <div class="eyebrow">there · that · result</div>
-    <h1>A language<br>with <span class="g">no verbs.</span></h1>
-    <p class="lede">Trio is an <b>experimental programming language and the place its programs run</b>: an app on an ordinary PC, or the whole machine on a bare PC with no operating system. The same field runs on both, with a small executable subset growing toward the broader design.</p>
-    <p class="lede" style="margin-top:14px">The philosophy behind this experiment is <b>humans and AI writing software together</b>, through a simple logic both can follow: state what should be true, see what holds, and name what doesn't.</p>
-    <div class="btns"><a class="btn main" href="https://github.com/Vodozine/trio"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>View on GitHub</a><a class="btn" href="#desktop-app">Desktop app &amp; Teach Mother</a><a class="btn" href="https://github.com/Vodozine/trio/blob/master/CONTRIBUTING.md">How to contribute</a></div>
+    <h1>Trio<span class="g">.</span></h1>
+    <p class="lede"><b>A language with no verbs.</b> Describe what should be true, where it belongs and how you’d know. Trio is the language and the place those descriptions run.</p>
+    <p class="lede" style="margin-top:14px"><b>Phase One · Figuring out how we speak</b><br>How little can you say to change a running app and still keep the parts you care about?</p>
+    <div class="btns"><a class="btn main" href="#phase-one">Explore Phase One ↓</a><a class="btn" href="https://github.com/Vodozine/trio"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>View on GitHub</a><a class="btn" href="#desktop-app">Windows release</a></div>
   </div>
   <div class="scroll">SCROLL</div>
 </header>
 
+<!-- ================= PHASE ONE ================= -->
+<section id="phase-one" aria-labelledby="phase-title">
+  <div class="wrap">
+    <div class="eyebrow">Phase One · Open playground</div>
+    <h2 id="phase-title">Figuring out how we speak.</h2>
+    <p class="big">We asked for a clock icon beside a running timer. We got the icon and lost the countdown. <b>The screenshot looked right. Waiting one second told a different story.</b></p>
+
+    <div class="trial">
+      <div>
+        <h3>Can we change just the appearance?</h3>
+        <p>In Trio, an app is a <b>field</b> of intentions. A model can describe a change in the language Mother, the host, understands. Here’s the whole visual edit for a countdown we tried next.</p>
+        <p class="utterance"><span class="k-there">visual:</span> a thin gold ring around <span class="k-that">[readout]</span> showing <span class="k-result">[remaining]</span> of <span class="k-result">[duration]</span></p>
+        <p>The field already knows those values. The model can refer to them without rewriting the timer. The same sentence can show a slider’s level. So far this experiment supports one shape, a thin progress ring.</p>
+      </div>
+      <figure class="replay">
+        <figcaption>Illustration · <a href="https://github.com/Vodozine/trio/blob/master/desktop/src/codex_chat.rs">desktop test</a></figcaption>
+        <div class="dial">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="47" stroke="#2a3150"/>
+            <circle id="progress-arc" cx="50" cy="50" r="47" pathLength="300" stroke="var(--result)" stroke-dasharray="150 300" transform="rotate(-90 50 50)"/>
+          </svg>
+          <span id="digits">02:30</span>
+        </div>
+        <p id="evidence" aria-live="polite">Half the time remains. The ring shows half.</p>
+        <button type="button" class="btn" id="advance" hidden>Next tick</button>
+      </figure>
+    </div>
+
+    <div class="legend">
+      <div style="border-color:var(--there)"><b>Follow a question.</b>A hunch is enough. What might we learn even if the experiment fails?</div>
+      <div style="border-color:var(--that)"><b>Listen to the reply.</b>Keep the original ask and Mother’s feedback. Try saying it another way. What changed?</div>
+      <div style="border-color:var(--result)"><b>Check what happened.</b>Try to catch a convincing mistake. A refusal or a broken field can be a useful discovery.</div>
+    </div>
+    <div class="btns">
+      <a class="btn main" href="https://github.com/Vodozine/trio/blob/master/docs/PHASE-ONE.md">Run the countdown · no AI required</a>
+      <a class="btn" href="https://github.com/Vodozine/trio/issues/new?template=experiment.md">Share an experiment</a>
+    </div>
+  </div>
+</section>
+
 <!-- ================= WHY ================= -->
 <section class="alt">
   <div class="wrap reveal">
-    <div class="num">WHY TRIO EXISTS</div>
-    <h2>A feedback loop an AI can follow<br>and a human can read.</h2>
-    <p class="big">Trio explores whether <b>humans and AI can work from the same clear statements</b> of intent and evidence. What should be true, where it belongs, and what actually holds stay explicit as the work changes. Less explanation, repetition and token use may follow from that simplicity; they are consequences to measure, rather than the purpose of the language.</p>
-
-    <div class="loops">
-      <div class="loop">
-        <h3>The usual AI coding loop</h3>
-        <ol>
-          <li>Write code in a general-purpose language.</li>
-          <li>Run it; read a stack trace, a failed test or a compiler error.</li>
-          <li>Re-read the code to work out what the error means.</li>
-          <li>Guess a fix, often adding more than was asked.</li>
-        </ol>
-        <div class="cost">feedback says what broke · in the machine's words · the context fills with code</div>
-      </div>
-      <div class="loop ours">
-        <h3>The trio loop</h3>
-        <ol>
-          <li>Write the field: a few triads saying what should be true, and where.</li>
-          <li>Run it; the strip says <i>N of M held</i>, and names every gap in a sentence.</li>
-          <li>Add only the primitive the confession asks for.</li>
-          <li>Run again. Exit 0 means done.</li>
-        </ol>
-        <div class="cost">feedback says what's missing · in the field's own words · the context holds the field and its confession</div>
-      </div>
-    </div>
-
+    <div class="num">00 — THE FEEDBACK LOOP</div>
+    <h2>A valid field can still<br>miss the point.</h2>
+    <p class="big">In an early spreadsheet trial, the model gave us 50 cells. The reader accepted the field. <b>There was no usable spreadsheet on screen.</b> So now we ask which visible result those cells actually feed.</p>
     <div class="why-points">
-      <div><b>One strip says where you stand.</b>The whole state of a program is one short strip. The AI doesn't re-read code to learn where it stands; it reads which intentions hold and why the others don't.</div>
-      <div><b>No building ahead.</b>Nothing is added until a confession asks for it. On bare metal, the strip said <i>&ldquo;this field uses pixels and a clock &mdash; nothing more&rdquo;</i>, and that sentence was the whole spec.</div>
-      <div><b>The human keeps oversight.</b>The field, the confession and the fix are all readable prose. You can judge what the AI is doing without reading its code.</div>
+      <div><b>The model interprets.</b>For a new desktop app it names a visible output and the dimensions that matter. One readout can depend on input, calculation, action and time together.</div>
+      <div><b>Mother checks.</b>The host traces connections back from that output. An unrelated formula elsewhere in the field cannot satisfy a request for a calculated result. A specific refusal gives the model a chance to try again.</div>
+      <div><b>You try it.</b>Even a connected formula can be wrong. Change an input. Wait a second. Tell us where what you saw diverged from what you meant.</div>
     </div>
-
-    <p class="big" style="margin-top:34px"><b>Who judges.</b> Today one AI writes both the fields and the substrate that confesses about them, so a human has to spot-check that &ldquo;held&rdquo; really means held. The design separates them: once the SDK and compiler carry a large, shared, reviewed set of nouns, <b>the AI writes only fields</b>, in trio, with no C or Rust underneath, and a fixed substrate judges, the way a compiler is trusted by every program it builds. Then the AI can't mark its own homework; it can only read the confession.</p>
+    <p class="big" style="margin-top:34px">Try asking for two editable numbers and their product. Then ask to type your own formula into a cell. The desktop playground can express the first. <b>For the second, we expect an honest refusal.</b></p>
+    <p class="big" style="margin-top:24px">The <a href="https://github.com/Vodozine/trio/blob/master/docs/CODEX-V1.md">Codex</a> is our experimental vocabulary. Desktop chat offers 14 of its 22 building blocks. We’re looking for simple relationships that work across many apps. If a shorter description works, count the setup and retries too.</p>
   </div>
 </section>
 
@@ -563,9 +598,9 @@ Results:    <span class="ok">59 proven</span>, 183 unverified, <span class="ok">
 <!-- ================= DESKTOP APP & TEACH MOTHER ================= -->
 <section id="desktop-app">
   <div class="wrap reveal">
-    <div class="num">NEW DIRECTION — ONE APP, YOUR OWN BIG FIELD</div>
-    <h2>Hook up an LLM.<br>Ask the app to become <span style="color:var(--there)">whatever you need.</span></h2>
-    <p class="big">Alongside bare metal, Trio is exploring a standalone desktop app (2.4&nbsp;MB, built-in Mother field, user store in your data folder) that can hold <b>one field or many fields together</b> — so you can start small, keep what works on Mother's shelf, and slowly build up your own big living field.</p>
+    <div class="num">THE APPLICATION LAYER · WINDOWS RELEASE</div>
+    <h2>One installation.<br><span style="color:var(--there)">Many fields.</span></h2>
+    <p class="big">The aim is to install Trio once, ask for an app and reopen it like any other. The Windows release explores that idea with Mother’s shelf and a workspace that holds several fields. The <a href="#phase-one">Phase One playground</a> runs separately from source on master.</p>
     <div class="btns" style="margin-top:24px"><a class="btn main" href="https://github.com/Vodozine/trio/releases/tag/v0.2.0">Download for Windows (v0.2.0)</a></div>
 
     <div class="loops">
@@ -699,10 +734,11 @@ wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
 <!-- ================= 09 ROADMAP ================= -->
 <section>
   <div class="wrap reveal">
-    <div class="num">09 — THE ROAD</div>
-    <h2>Each step useful on its own.</h2>
+    <div class="num">09 — EARLIER ENGINEERING ROADMAP</div>
+    <h2>How we got here.</h2>
+    <p class="big">These milestones and proposals trace the original substrates. Our current research is <a href="#phase-one">Phase One</a>. The <a href="https://github.com/Vodozine/trio/blob/master/docs/CODEX-V1.md">Rust Codex roadmap</a> has separate engineering stages. Tables, repeated rows and persistence are on hold there.</p>
     <div class="road">
-      <div class="step" style="--c:var(--held)"><div class="tag">NOW · DONE</div><h3>One substrate, one law, real apps</h3><p>A Windows substrate holds 36 fields: a browser, a calendar, a tape deck, a video editor, a drawing system and the games. Brace holds 3 of 3. All 85 conformance checks pass.</p></div>
+      <div class="step" style="--c:var(--held)"><div class="tag">WINDOWS · EARLY MILESTONE</div><h3>One substrate, one law, real apps</h3><p>A Windows substrate holds 36 fields: a browser, a calendar, a tape deck, a video editor, a drawing system and the games. Brace holds 3 of 3. All 85 conformance checks pass.</p></div>
       <div class="step" style="--c:var(--held)"><div class="tag">STEP 1 · DONE</div><h3>The machine as a place</h3><p>The substrate reads what this machine offers (pixels, keys, pointer, sound out, microphone, a clock, a disk, a network) before any field. <code>Trio.exe --machine</code> prints it, and every honesty strip ends with it.</p></div>
       <div class="step" style="--c:var(--held)"><div class="tag">FIRST BOOT · DONE</div><h3>A clock on a machine with no OS</h3><p>The clock and the timer (<code>tests/metal/</code>) boot on a bare PC through <code>metal/</code>, a Rust substrate with no standard library and our own boot sector. Verified in QEMU from CD and disk, then on a live bare x86-64 VM. See <code>docs/METAL-HANDS.md</code>.</p></div>
       <div class="step" style="--c:var(--held)"><div class="tag">STEP 1½ · DONE</div><h3>The border and the browser &mdash; Windows and bare metal</h3><p>Reusable Network Border, HTML-free Flow UI Surface, and <code>fields/browser.trio</code> (<code>6 of 6</code> held, <code>the remote</code> witnessed outside): text-and-link browsing on Windows, on <code>master</code> since <code>7468e0e</code>, with raster image loading underway; and a zero-OS bare-metal HTTP browser (<code>7466ce5</code>) verified in QEMU (13/13) and on a live diskless x86-64 VM (11/11) over PS/2 keys and Intel <code>e1000</code> DHCP/DNS/TCP/HTTP/1.1. Since then: HTTPS on bare metal over TLS 1.3 with a TLS 1.2 fallback, ECDSA and RSA certificate chains checked against 170 roots, proved live on the same VM. All of it is on <code>master</code>.</p></div>
@@ -947,8 +983,9 @@ wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
 <section class="cta">
   <div class="wrap reveal">
     <div class="num">12 — COME BUILD IT</div>
-    <h2>Looking for people who<br>like hard, honest problems.</h2>
-    <p class="big" style="margin:0 auto">The frame is fixed: triads, places, honesty. Everything else is open. Pick a place to stand:</p>
+    <h2>What surprised you?</h2>
+    <p class="big" style="margin:0 auto">Bring a request, what Mother said and what actually happened. You can contribute a discovery without writing a patch.</p>
+    <div class="btns" style="justify-content:center"><a class="btn main" href="https://github.com/Vodozine/trio/issues/new?template=experiment.md">Share a Phase One experiment</a></div>
     <div class="btns" style="justify-content:center"><a class="btn main" href="https://github.com/Vodozine/trio"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>github.com/Vodozine/trio</a></div>
     <div class="roles">
       <span>language &amp; type-system design</span>
@@ -962,7 +999,7 @@ wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
     </div>
     <div class="loops" style="text-align:left;margin-top:48px">
       <div class="loop ours">
-        <h3>How a contribution flows</h3>
+        <h3>Contributing to the classic Windows substrate</h3>
         <ol>
           <li>Write the field you wish existed, in plain triads.</li>
           <li>Run <code>Trio.exe --check</code> and read the confession.</li>
@@ -990,6 +1027,32 @@ wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
 <footer>trio · there · that · result · fields stand in places, and the machine is a place too<br><a href="https://github.com/Vodozine/trio">github.com/Vodozine/trio</a> · Apache-2.0</footer>
 
 <script>
+/* Walk through the assertions in compact_visual_preserves_live_state_and_round_trips.
+   This diagram doesn't run Rust or call a model. */
+(function(){
+  const states=[
+    [150, '150 seconds left. The next tick is due in 250 ms.', 'Add the ring'],
+    [150, 'Half a ring. The next tick is still due in 250 ms.', 'Advance 250 ms'],
+    [149, 'One second elapsed on schedule. The timer kept its place.', 'Pause for 1 s'],
+    [149, 'Paused. The digits and ring both stayed put.', 'Reset timer'],
+    [300, 'Reset. All five minutes are available again.', 'Replay experiment']
+  ];
+  const button=document.getElementById('advance');
+  function show(i){
+    const [seconds,caption,label]=states[i];
+    const pad=n=>String(n).padStart(2,'0');
+    document.getElementById('digits').textContent=pad(Math.floor(seconds/60))+':'+pad(seconds%60);
+    document.querySelector('.dial').classList.toggle('before',i===0);
+    document.getElementById('progress-arc').setAttribute('stroke-dasharray',seconds+' 300');
+    document.getElementById('evidence').textContent=caption;
+    button.textContent=label;
+  }
+  let step=0;
+  show(step);
+  button.hidden=false;
+  button.addEventListener('click',()=>{step=(step+1)%states.length;show(step)});
+})();
+
 /* ---------- hero: brace orbiting trio, fields as children ---------- */
 (function(){
   const c=document.getElementById('orbit'),x=c.getContext('2d');let W,H,dpr;
@@ -1025,13 +1088,14 @@ wire: Intel e1000 <span class="ok">link up</span> · DHCP lease acquired
       x.fillStyle=held?'rgba(200,210,235,.55)':'rgba(251,113,133,.9)';x.font='11px ui-monospace,Consolas,monospace';x.fillText(k.n,px,py-9);
     }
     x.restore();
-    requestAnimationFrame(frame);
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches) requestAnimationFrame(frame);
   }
-  requestAnimationFrame(frame);
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches) frame(0);
+  else requestAnimationFrame(frame);
 })();
 
 /* ---------- reveal on scroll ---------- */
-const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');if(e.target.querySelector('#confess'))runConfess()}}),{threshold:.15});
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');if(e.target.querySelector('#confess'))runConfess()}}),{threshold:0});
 document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
 
 /* ---------- the confession, typed out ---------- */

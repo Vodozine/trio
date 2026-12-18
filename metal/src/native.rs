@@ -15,6 +15,8 @@ use core::ptr::{addr_of_mut, read_volatile, write_volatile};
 /// image (.bss). link.ld asserts the image ends below the stack, so this is real RAM
 /// that overlaps nothing else of hers.
 const CODE: (usize, usize) = (0, 64 * 1024);
+pub const CODE_BYTES: usize = CODE.1;
+const _: () = assert!(CODE.0 == 0 && CODE_BYTES % 4096 == 0);
 // Working memory up to 256 KB: the H.264 ship holds a clip's index, one coded frame
 // and the decoded picture's planes there.
 const SCRATCH: (usize, usize) = (64 * 1024, 256 * 1024);
@@ -70,6 +72,7 @@ impl Instance {
         let code_len = h.payload_len as usize;
         let scratch_len = grant.scratch as usize;
         let payload = &package[ship::HEADER..ship::HEADER + code_len];
+        crate::arena::protect_code(false)?;
         for (i, b) in payload.iter().enumerate() {
             // SAFETY: i < code_len <= CODE.1, inside the code grant.
             unsafe { write_volatile(base(CODE).add(i), *b) }
@@ -78,6 +81,7 @@ impl Instance {
             // SAFETY: i < scratch_len <= SCRATCH.1.
             unsafe { write_volatile(base(SCRATCH).add(i), 0) }
         }
+        crate::arena::protect_code(true)?;
         hold((code_len + scratch_len + ship::CALL) as i64);
         Ok(Instance { code_len, scratch_len, entry: h.entry as usize, started: false, stopped: false, released: false })
     }
@@ -160,10 +164,11 @@ impl Instance {
         Ok(())
     }
 
-    /// Stops, clears every grant and reads it back. Returns bytes verified clear.
+    /// Stops, restores RW on code, clears every grant and reads it back. Returns bytes verified clear.
     pub fn release(mut self) -> Result<usize, &'static str> {
         let _ = self.stop();
         self.released = true;
+        crate::arena::protect_code(false)?;
         let mut cleared = 0;
         for (region, len) in [(CODE, self.code_len), (SCRATCH, self.scratch_len), (RECORD, ship::CALL), (INPUT, INPUT.1), (OUTPUT, OUTPUT.1)] {
             for i in 0..len {

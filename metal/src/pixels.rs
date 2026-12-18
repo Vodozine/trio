@@ -92,7 +92,7 @@ impl<'a> Surface<'a> {
 
     /// Blends an ink pixel with coverage `cov` in `0..=64` over the existing back-buffer pixel.
     #[inline]
-    fn blend(&mut self, idx: usize, color: Rgb, cov: u32) {
+    pub(crate) fn blend(&mut self, idx: usize, color: Rgb, cov: u32) {
         if cov == 0 {
             return;
         }

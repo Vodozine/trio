@@ -1,0 +1,73 @@
+field: countdown
+
+there: memory
+that: cell type=num init=300
+result: [duration] check [duration] > 0
+
+there: memory
+that: cell type=num init=300
+result: [remaining] check [remaining] >= 0
+
+there: memory
+that: cell type=bool init=false
+result: [running]
+
+there: border
+that: tick ms=1000 when=[running]
+result: [second]
+
+there: field
+that: on [second] when [remaining] > 1 -> set [remaining] = [remaining] - 1
+result: [advance]
+
+there: field
+that: on [second] when [remaining] <= 1 -> set [remaining] = 0; set [running] = false
+result: [finish]
+
+there: field
+that: expr floor([remaining] / 60)
+result: [minutes]
+
+there: field
+that: expr [remaining] % 60
+result: [seconds]
+
+there: field
+that: text "[minutes:02]:[seconds:02]"
+result: [digits]
+
+there: workspace
+that: box rect=4,4..96,96 layout=none fill=midnight
+result: [panel]
+
+there: inside [panel]
+that: label value=[digits] rect=5,5..95,80 size=7 ink=white align=center
+result: [readout]
+
+there: inside [panel]
+that: box rect=8,85..92,95 layout=row gap=3
+result: [controls]
+
+there: inside [controls]
+that: button label="Start" key="s"
+result: [start]
+
+there: inside [controls]
+that: button label="Pause" key="p"
+result: [pause]
+
+there: inside [controls]
+that: button label="Reset" key="r"
+result: [reset]
+
+there: field
+that: on [start] when [remaining] > 0 -> set [running] = true
+result: [begin]
+
+there: field
+that: on [pause] -> set [running] = false
+result: [hold]
+
+there: field
+that: on [reset] -> set [remaining] = [duration]; set [running] = false
+result: [restart]

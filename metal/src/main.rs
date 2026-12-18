@@ -10,6 +10,7 @@
 mod browser;
 mod bindings;
 mod chat;
+mod codex;
 mod days;
 mod face;
 mod field;

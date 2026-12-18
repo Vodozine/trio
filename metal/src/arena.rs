@@ -12,3 +12,9 @@ pub fn base() -> *mut u8 {
     // SAFETY: only forms a pointer to the static arena.
     unsafe { addr_of_mut!(ARENA) as *mut u8 }
 }
+
+/// On bare metal memory is identity-mapped with no NX bit yet, so code protection
+/// transitions are a no-op here; `desktop/src/arena.rs` enforces real W^X transitions.
+pub fn protect_code(_exec: bool) -> Result<(), &'static str> {
+    Ok(())
+}

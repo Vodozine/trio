@@ -7,6 +7,18 @@ to pick something to work on.
 
 If you read nothing else, read **The loop** and **Before you open a pull request**.
 
+## Phase One welcomes experiments
+
+**[Figuring out how we speak](docs/PHASE-ONE.md)** is the current research
+phase. Bring an awkward request, a smaller way to say something, a misleading
+success or a refusal that helped you try again. A reproducible observation is a
+contribution in its own right. [Share one here](https://github.com/Vodozine/trio/issues/new?template=experiment.md).
+
+For the Rust Codex playground use the desktop commands in that guide. The
+classic Windows loop below uses a different reader. When proposing a change
+to Codex, show the field that needed it and try the same rule in a second,
+unrelated field. Keep application names out of the primitives.
+
 ---
 
 ## The fixed frame

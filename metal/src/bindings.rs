@@ -285,7 +285,8 @@ mod tests {
         let f = field::read(QUIET, machine());
         assert_eq!(f.held(), 6);
         assert_eq!(text(&f, &settle(&f, Some([4, 6, 8])), "main-face"), "Time 04.06");
-        let chunks: Vec<_> = CLOCK.trim().split("\n\n").skip(1).collect();
+        let clock_lf = CLOCK.replace("\r\n", "\n");
+        let chunks: Vec<_> = clock_lf.trim().split("\n\n").skip(1).collect();
         let reversed = format!("field: renamed\n\n{}", chunks.into_iter().rev().collect::<Vec<_>>().join("\n\n"));
         let reversed = reversed.replace("result: [clock-face]", "result: [clock-face] — this prose is not an instruction");
         let r = field::read(&reversed, machine());
